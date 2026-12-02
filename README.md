@@ -1,11 +1,9 @@
 # judy
 
-**Know whether a search change made search better, before your users tell you.**
+**Measure, judge and improve your Elasticsearch search.**
 
-judy scores a set of judged queries against your search, compares a baseline with a candidate query by query, and tells you
-whether the difference is real or noise. When you have not judged every result, an LLM can label the gaps, and it is never shown
-your search request, so it cannot grade its own homework. It runs the same way on your laptop and in CI, and it is one native
-binary.
+judy scores your search against queries that people have rated. It asks an LLM to rate the results nobody has rated. It tests
+every change before you ship it, and it tells you if the change is real. It runs on your laptop and in CI, as one native binary.
 
 ```text
 $ judy compare lexical hybrid --set wands.judgements.yaml
@@ -23,9 +21,15 @@ in plain words
     you ship: if those are queries your users care about, the average is not the whole story.
 ```
 
-That is a real run against an Elasticsearch Serverless project, on a public example dataset ([WANDS](#try-it-on-an-example-dataset),
-480 queries). judy works against **any index, alias or data stream**: WANDS is only there so you can try it in minutes. Every
-report ends with an `in plain words` block that says what the numbers mean, and `--no-explain` leaves it out.
+That is a real run on a public example dataset ([WANDS](#try-it-on-an-example-dataset), 480 rated queries) against an Elasticsearch
+Serverless project. judy works with any index, alias or data stream: WANDS only lets you try it in minutes. Every report ends with
+an `in plain words` block that says what the numbers mean. `--no-explain` leaves it out.
+
+judy is built for Elasticsearch: it sends Query DSL, ES|QL or your own query-building code. It also scores any search API over
+HTTP, and the run files that other tools write (TREC format).
+
+New to the terms? Read the [glossary](https://judy.nullean.net/concepts/glossary/) and the
+[metrics guide](https://judy.nullean.net/concepts/metrics/).
 
 ## Why judy
 

@@ -15,3 +15,16 @@ Layout and conventions follow [nullean/snapshots](https://github.com/nullean/sna
 - Secrets are `env:` references only and never appear in output.
 - Scripts are bash or POSIX sh and run on macOS's bash 3.2.
 - Every pull request carries exactly one release label. In 0.x, `breaking` bumps the minor version.
+
+## Writing the docs
+
+The docs and the landing page follow the sentence mechanics of ASD-STE100, adapted. The approved word list does not apply.
+
+- Use the active voice and name the actor: "A retry clears the lock", not "The lock is cleared on retry".
+- Write one idea per sentence, with 25 words at most, and six sentences at most per paragraph.
+- Use the present tense for what the code does now. Use the past tense only for what it used to do.
+- Keep noun clusters to three words or fewer. Keep the articles.
+- Use one term for one concept, every time: judgement set, target, query, score, LLM judge. Link the first use to the glossary.
+- Use one subordinate clause per sentence, and no chains of em dashes.
+- Explain a metric or a concept with a picture when one helps. Use Mermaid for flows. Link the definition of a standard term.
+- A rewrite changes prose only. Commands, options, output blocks and numbers stay as they are.
