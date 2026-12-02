@@ -94,6 +94,8 @@ public static class Diagnoser
 					if (m.Snippet is not null)
 						sb.Append("       ").AppendLine(m.Snippet);
 				}
+				if (f.MissingOmitted > 0)
+					sb.Append("  ... and ").Append(f.MissingOmitted).AppendLine(" more relevant documents of lower or equal grade, not listed");
 			}
 		}
 	}

@@ -209,6 +209,37 @@ public class AdvisingTests
 	}
 
 	[Test]
+	public async Task A_query_with_hundreds_of_relevant_documents_lists_only_the_best_ten_and_counts_the_rest()
+	{
+		using var s = new Scratch(queries: 1);
+		var ratings = string.Join(", ", Enumerable.Range(1, 5).Select(i => $"/top{i}: 3").Concat(Enumerable.Range(1, 20).Select(i => $"/low{i}: 1")));
+		File.WriteAllText(Path.Combine(s.Dir, "s.judgements.yaml"), $"name: s\nk: 3\nqueries:\n  - q: query 1\n    id: q1\n    ratings: {{{ratings}}}\n");
+		var chat = new Chat("x");
+
+		var code = await s.Cli((_, _) => new Weak([]), chat).DiagnoseAsync(
+			"s.judgements.yaml",
+			"t",
+			null,
+			null,
+			5,
+			null,
+			null,
+			null,
+			null,
+			false,
+			1,
+			CancellationToken.None
+		);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		var user = chat.Calls[0].User;
+		for (var i = 1; i <= 5; i++)
+			user.Should().Contain($"[3] /top{i}");
+		user.Split('\n').Count(l => l.TrimStart().StartsWith("[1] /low", StringComparison.Ordinal)).Should().Be(FailureSelector.MaxMissing - 5);
+		user.Should().Contain("... and 15 more relevant documents");
+	}
+
+	[Test]
 	public async Task Diagnose_flags_documents_the_lookup_cannot_find_and_dry_run_sends_nothing()
 	{
 		using var s = new Scratch();
