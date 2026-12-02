@@ -29,3 +29,4 @@ validation/live/*.requests.jsonl
 
 # Downloaded datasets
 .cache/
+validation/synthetic/out/

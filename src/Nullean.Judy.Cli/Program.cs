@@ -172,6 +172,61 @@ namespace Nullean.Judy.Cli
 				.SuggestAsync(set, target, config, variants, maxQueries, holdout, metric, provider, model, output, dryRun, concurrency, CancellationToken.None)
 				.ConfigureAwait(false);
 
+		/// <summary>
+		/// Have an LLM write search queries for the documents in a corpus file (JSON lines, or an Elasticsearch bulk file), and
+		/// build a judgement set in which each document is the perfect answer to its own queries. Good for a first look at a
+		/// corpus; the other relevant documents stay unjudged until you run judge.
+		/// </summary>
+		/// <param name="corpus">A JSON-lines file of documents.</param>
+		/// <param name="id">The field holding the document id.</param>
+		/// <param name="title">The field holding the title.</param>
+		/// <param name="text">The fields holding the text (repeatable).</param>
+		/// <param name="perDoc">How many queries to ask for per document.</param>
+		/// <param name="maxDocs">How many documents to use, sampled by a hash of the id.</param>
+		/// <param name="name">The set's name. Defaults to the corpus file's name.</param>
+		/// <param name="output">The file to write. Defaults to {name}.judgements.yaml.</param>
+		/// <param name="provider">anthropic, openai or eis, overriding the configuration.</param>
+		/// <param name="model">The model, overriding the configuration.</param>
+		/// <param name="config">The configuration file with the judge section. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="k">The depth the set measures at.</param>
+		/// <param name="dryRun">Say how many calls it would make, and send nothing.</param>
+		/// <param name="concurrency">How many documents are asked about at once.</param>
+		public static async Task<int> Synthesize(
+			[Argument] string corpus,
+			string id = "id",
+			string? title = null,
+			string[]? text = null,
+			int perDoc = 2,
+			int maxDocs = 50,
+			string? name = null,
+			string? output = null,
+			string? provider = null,
+			string? model = null,
+			string? config = null,
+			int k = 10,
+			bool dryRun = false,
+			int concurrency = 4
+		) =>
+			await Cli()
+				.SynthesizeAsync(
+					corpus,
+					id,
+					title,
+					text,
+					perDoc,
+					maxDocs,
+					name,
+					output,
+					provider,
+					model,
+					config,
+					k,
+					dryRun,
+					concurrency,
+					CancellationToken.None
+				)
+				.ConfigureAwait(false);
+
 		/// <summary>Review LLM labels one by one: approve (it then counts as a human rating), reject (it is ignored and not asked again) or skip.</summary>
 		/// <param name="set">The judgement set.</param>
 		public static int Review([Argument] string set) => Cli().Review(set, null, Console.In);

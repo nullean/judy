@@ -11,6 +11,8 @@ using Nullean.Judy.Model;
 using Nullean.Judy.Reporting;
 using Nullean.Judy.Running;
 using Nullean.Judy.Scoring;
+using Nullean.Judy.Synthesis;
+using Nullean.Judy.Targets;
 using Nullean.Judy.Trec;
 
 namespace Nullean.Judy.Cli;
@@ -262,6 +264,78 @@ internal sealed class JudyCli(
 			output.WriteLine($"reviewed {done}; saved {Relative(path)}");
 			return ExitCode.Ok;
 		});
+
+	/// <summary>Has an LLM write search queries for documents in a corpus file, and builds a judgement set where each document is the perfect answer to its queries.</summary>
+	public async Task<int> SynthesizeAsync(
+		string corpusPath,
+		string idField,
+		string? titleField,
+		string[]? textFields,
+		int perDoc,
+		int maxDocs,
+		string? name,
+		string? outputPath,
+		string? provider,
+		string? model,
+		string? configPath,
+		int k,
+		bool dryRun,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			var fields = new DocFields(idField, titleField, textFields is { Length: > 0 } ? textFields : []);
+			List<Hit> docs = [];
+			var lineNumber = 0;
+			foreach (var line in File.ReadLines(Resolve(corpusPath)))
+			{
+				lineNumber++;
+				if (string.IsNullOrWhiteSpace(line))
+					continue;
+				JsonNode? node;
+				try
+				{
+					node = JsonNode.Parse(line);
+				}
+				catch (JsonException e)
+				{
+					throw new FormatException($"{corpusPath} line {lineNumber} is not JSON: {e.Message}");
+				}
+
+				// Elasticsearch bulk files interleave action lines, which have no document fields
+				if (node is JsonObject obj && fields.ToHit(obj, null) is { } hit)
+					docs.Add(hit);
+			}
+
+			if (docs.Count == 0)
+				throw new FormatException($"{corpusPath} holds no documents with an '{idField}' field. Pass --id, --title and --text for your fields.");
+			var sample = Synthesizer.Sample(docs, maxDocs);
+			if (dryRun)
+			{
+				output.WriteLine(
+					$"would ask the model about {sample.Count} of {docs.Count} documents ({sample.Count} calls) for about {sample.Count * perDoc} queries. Nothing was sent."
+				);
+				return ExitCode.Ok;
+			}
+
+			var config = File.Exists(Resolve(configPath ?? "judy.yaml"))
+				? JudyConfig.Load(Resolve(configPath ?? "judy.yaml"))
+				: JudyConfig.Parse("", currentDirectory);
+			var chat = _createChat(config, provider, model, 2048);
+			List<string> failures = [];
+			var setName = name ?? Path.GetFileNameWithoutExtension(corpusPath);
+			var set = await Synthesizer.BuildAsync(chat, sample, setName, perDoc, k, concurrency, failures, cancellationToken).ConfigureAwait(false);
+			foreach (var failure in failures)
+				error.WriteLine("failed: " + failure);
+			if (set.Queries.Count == 0)
+				throw new InvalidOperationException("The model wrote no usable queries.");
+			var path = Resolve(outputPath ?? (Importers.FileStem(set.Name) + ".judgements.yaml"));
+			Write(path, set.ToYaml());
+			output.WriteLine($"{Relative(path)}: {set.Queries.Count} queries from {sample.Count - failures.Count} documents, written by {chat.Model}");
+			output.WriteLine("Each query's source document is its only judged answer; run 'judy judge' to have other relevant results labelled.");
+			return failures.Count > 0 ? ExitCode.Io : ExitCode.Ok;
+		}).ConfigureAwait(false);
 
 	/// <summary>Converts a folder of docs-builder relevance sets (<c>*.json</c>) into judgement sets.</summary>
 	public int ImportDocsBuilder(string directory, string? outputDirectory) =>

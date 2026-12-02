@@ -1,0 +1,220 @@
+name: synthetic
+description: "Synthetic: an LLM (claude-haiku-5-5) wrote queries for each document, which is its grade 3 answer. Other relevant documents are unjudged."
+k: 5
+queries:
+  - id: s1
+    q: group documents by field value aggregation
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/aggs/terms: 3
+  - id: s2
+    q: terms aggregation example
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/aggs/terms: 3
+  - id: s3
+    q: "how do I count documents grouped by a field's values?"
+    tags:
+      - "style:question"
+    ratings:
+      /docs/aggs/terms: 3
+  - id: s4
+    q: custom analyzer tokenizer filter setup
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/analysis/configure: 3
+  - id: s5
+    q: "how do I set up text analysis with custom tokenizers?"
+    tags:
+      - "style:question"
+    ratings:
+      /docs/analysis/configure: 3
+  - id: s6
+    q: analyzer filters configuration
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/analysis/configure: 3
+  - id: s7
+    q: built-in analyzers list
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/analysis/reference: 3
+  - id: s8
+    q: tokenizers and token filters reference
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/analysis/reference: 3
+  - id: s9
+    q: "what analyzers and tokenizers are available by default for text fields?"
+    tags:
+      - "style:question"
+    ratings:
+      /docs/analysis/reference: 3
+  - id: s10
+    q: stemmer token filter
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/analysis/stemming: 3
+  - id: s11
+    q: reduce words to root form text analysis
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/analysis/stemming: 3
+  - id: s12
+    q: "how do I reduce words to their root form when analyzing text in search?"
+    tags:
+      - "style:question"
+    ratings:
+      /docs/analysis/stemming: 3
+  - id: s13
+    q: serverless elasticsearch
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/cloud/serverless: 3
+  - id: s14
+    q: elasticsearch without managing clusters
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/cloud/serverless: 3
+  - id: s15
+    q: "how do I run elasticsearch without setting up my own cluster?"
+    tags:
+      - "style:question"
+    ratings:
+      /docs/cloud/serverless: 3
+  - id: s16
+    q: automate index rollover and deletion
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/ilm/overview: 3
+  - id: s17
+    q: "how do I delete old indices automatically over time?"
+    tags:
+      - "style:question"
+    ratings:
+      /docs/ilm/overview: 3
+  - id: s18
+    q: ILM policy rollover
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/ilm/overview: 3
+  - id: s19
+    q: bulk index documents
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/index/bulk: 3
+  - id: s20
+    q: how to index many documents in one request
+    tags:
+      - "style:question"
+    ratings:
+      /docs/index/bulk: 3
+  - id: s21
+    q: bulk api indexing
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/index/bulk: 3
+  - id: s22
+    q: elasticsearch field datatypes
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/mapping/fields: 3
+  - id: s23
+    q: "what data types can I assign to fields in an index mapping?"
+    tags:
+      - "style:question"
+    ratings:
+      /docs/mapping/fields: 3
+  - id: s24
+    q: keyword vs text numeric date field
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/mapping/fields: 3
+  - id: s25
+    q: BM25 scoring
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/relevance/scoring: 3
+  - id: s26
+    q: how to tune search relevance ranking
+    tags:
+      - "style:question"
+    ratings:
+      /docs/relevance/scoring: 3
+  - id: s27
+    q: BM25 parameters k1 b tuning
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/relevance/scoring: 3
+  - id: s28
+    q: ESQL match function
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/search/esql: 3
+  - id: s29
+    q: "how to use full text search in ES|QL queries"
+    tags:
+      - "style:question"
+    ratings:
+      /docs/search/esql: 3
+  - id: s30
+    q: elasticsearch esql full text functions
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/search/esql: 3
+  - id: s31
+    q: query DSL bool match term
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/search/query-dsl: 3
+  - id: s32
+    q: "how do I write a bool query in the query DSL?"
+    tags:
+      - "style:question"
+    ratings:
+      /docs/search/query-dsl: 3
+  - id: s33
+    q: term vs match query syntax
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/search/query-dsl: 3
+  - id: s34
+    q: create API key
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/security/api-keys: 3
+  - id: s35
+    q: how do I generate credentials to authenticate API calls
+    tags:
+      - "style:question"
+    ratings:
+      /docs/security/api-keys: 3
+  - id: s36
+    q: manage access tokens for requests
+    tags:
+      - "style:keyword"
+    ratings:
+      /docs/security/api-keys: 3
