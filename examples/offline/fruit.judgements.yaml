@@ -1,0 +1,24 @@
+name: fruit
+description: A tiny example set.
+k: 5
+gates:
+  candidate: {ndcg@5: 0.7, success@1: 0.5}
+queries:
+  - q: yellow fruit
+    id: q1
+    intent: wants fruits that are yellow
+    ratings:
+      /banana: 3
+      /lemon: 2
+      /apple: 0
+  - q: red fruit
+    id: q2
+    ratings:
+      /apple: 3
+      /cherry: 3
+      /banana: 0
+  - q: citrus
+    id: q3
+    ratings:
+      /lemon: 3
+      /orange: 3

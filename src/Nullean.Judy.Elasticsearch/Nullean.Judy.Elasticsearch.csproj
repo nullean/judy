@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Nullean.Judy.Elasticsearch</RootNamespace>
+    <Description>Elasticsearch search targets for Nullean.Judy: Query DSL and ES|QL templates, a dynamic query builder process, and the Elastic Inference Service as an LLM judge.</Description>
+    <PackageTags>search;relevance;elasticsearch;esql;query-dsl;evaluation</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Nullean.Judy/Nullean.Judy.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nullean.Judy.Tests" />
+  </ItemGroup>
+
+</Project>

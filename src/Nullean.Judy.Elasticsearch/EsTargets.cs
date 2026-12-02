@@ -1,0 +1,276 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
+using Nullean.Judy.Running;
+using Nullean.Judy.Targets;
+
+namespace Nullean.Judy.Elasticsearch;
+
+/// <summary>A Query DSL template run against an index. judy renders and sends the request, so it always knows what was sent.</summary>
+public sealed class DslTarget(string name, EsClient client, string index, JsonNode template, DocFields fields) : ISearchTarget
+{
+	/// <inheritdoc />
+	public string Name { get; } = name;
+
+	/// <inheritdoc />
+	public async Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
+	{
+		var body = JsonTemplate.Render(template, request) as JsonObject ?? throw new FormatException("A Query DSL template must be a JSON object.");
+		return await EsExecutor.RunDslAsync(client, index, body, request.Size, fields, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <inheritdoc />
+	public ValueTask DisposeAsync()
+	{
+		client.Dispose();
+		return ValueTask.CompletedTask;
+	}
+}
+
+/// <summary>An ES|QL query with named parameters (<c>?query</c>, <c>?size</c>, <c>?your_param</c>).</summary>
+public sealed class EsqlTarget(string name, EsClient client, string queryTemplate, DocFields fields) : ISearchTarget
+{
+	/// <inheritdoc />
+	public string Name { get; } = name;
+
+	/// <inheritdoc />
+	public Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken) =>
+		EsExecutor.RunEsqlAsync(client, queryTemplate, EsExecutor.Parameters(request), fields, cancellationToken);
+
+	/// <inheritdoc />
+	public ValueTask DisposeAsync()
+	{
+		client.Dispose();
+		return ValueTask.CompletedTask;
+	}
+}
+
+/// <summary>
+/// A query builder that is your own code. judy starts the command once and talks to it in JSON lines: for each query it writes
+/// <c>{"v":1,"id":n,"query":"...","size":10,"queryId":"...","params":{...}}</c> and reads one line back, either
+/// <c>{"id":n,"dsl":{...},"index":"optional"}</c> or <c>{"id":n,"esql":"...","params":[{"name":value}]}</c> or
+/// <c>{"id":n,"error":"why"}</c>. judy then runs the request itself, so it records exactly what was sent.
+/// </summary>
+public sealed class BuilderTarget : ISearchTarget
+{
+	private readonly string _name;
+	private readonly EsClient _client;
+	private readonly string? _defaultIndex;
+	private readonly DocFields _fields;
+	private readonly IReadOnlyList<string> _command;
+	private readonly string? _workingDirectory;
+	private readonly TimeSpan _timeout;
+	private readonly SemaphoreSlim _turn = new(1, 1);
+	private Process? _process;
+	private readonly StringBuilder _stderr = new();
+	private long _next;
+
+	/// <summary>Creates the target; the process starts on the first search.</summary>
+	public BuilderTarget(
+		string name,
+		EsClient client,
+		string? defaultIndex,
+		DocFields fields,
+		IReadOnlyList<string> command,
+		string? workingDirectory,
+		TimeSpan? timeout = null
+	)
+	{
+		_name = name;
+		_client = client;
+		_defaultIndex = defaultIndex;
+		_fields = fields;
+		_command = command;
+		_workingDirectory = workingDirectory;
+		_timeout = timeout ?? TimeSpan.FromSeconds(60);
+	}
+
+	/// <inheritdoc />
+	public string Name => _name;
+
+	/// <inheritdoc />
+	public async Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
+	{
+		JsonObject answer;
+		await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+		try
+		{
+			answer = await AskAsync(request, cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			_turn.Release();
+		}
+
+		if (answer["error"] is { } error)
+			throw new InvalidOperationException($"The query builder reported an error: {error.GetValue<string>()}");
+		if (answer["dsl"] is JsonObject dsl)
+		{
+			var index = answer["index"]?.GetValue<string>() ?? _defaultIndex ??
+				throw new InvalidOperationException("The query builder returned a Query DSL request without an index, and the target sets no index.");
+			return await EsExecutor.RunDslAsync(_client, index, dsl, request.Size, _fields, cancellationToken).ConfigureAwait(false);
+		}
+
+		if (answer["esql"] is { } esql)
+		{
+			List<KeyValuePair<string, JsonNode?>> parameters = [];
+			foreach (var item in answer["params"]?.AsArray() ?? [])
+			{
+				if (item is JsonObject o)
+				{
+					foreach (var (key, value) in o)
+						parameters.Add(new(key, value));
+				}
+			}
+
+			return await EsExecutor.RunEsqlAsync(_client, esql.GetValue<string>(), parameters, _fields, cancellationToken).ConfigureAwait(false);
+		}
+
+		throw new InvalidOperationException("The query builder's answer has none of dsl, esql or error.");
+	}
+
+	private async Task<JsonObject> AskAsync(SearchRequest request, CancellationToken cancellationToken)
+	{
+		var process = EnsureStarted();
+		var id = ++_next;
+		var message = new JsonObject
+		{
+			["v"] = 1,
+			["id"] = id,
+			["query"] = request.Query,
+			["size"] = request.Size,
+			["queryId"] = request.QueryId,
+			["params"] = new JsonObject(request.Params.Select(p => new KeyValuePair<string, JsonNode?>(p.Key, JsonTemplate.Typed(p.Value)))),
+		};
+
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		timeout.CancelAfter(_timeout);
+		try
+		{
+			await process.StandardInput.WriteLineAsync(message.ToJsonString().AsMemory(), timeout.Token).ConfigureAwait(false);
+			await process.StandardInput.FlushAsync(timeout.Token).ConfigureAwait(false);
+			while (true)
+			{
+				var line = await process.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false) ??
+					throw new InvalidOperationException($"The query builder exited ({Describe(process)}) before answering.{StderrTail()}");
+				if (line.Length == 0)
+					continue;
+				JsonObject? answer;
+				try
+				{
+					answer = JsonNode.Parse(line) as JsonObject;
+				}
+				catch (System.Text.Json.JsonException)
+				{
+					throw new InvalidOperationException(
+						$"The query builder wrote a line that is not JSON: {(line.Length <= 120 ? line : line[..120] + "...")}"
+					);
+				}
+
+				if (answer is null)
+					throw new InvalidOperationException("The query builder wrote a line that is not a JSON object.");
+				if (answer["id"]?.GetValue<long>() != id)
+					continue; // an answer to an earlier request that timed out
+				return answer;
+			}
+		}
+		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+		{
+			Kill();
+			throw new TimeoutException($"The query builder did not answer within {_timeout.TotalSeconds:0} seconds; it was stopped.{StderrTail()}");
+		}
+	}
+
+	private Process EnsureStarted()
+	{
+		if (_process is { HasExited: false })
+			return _process;
+		var info = new ProcessStartInfo(_command[0])
+		{
+			RedirectStandardInput = true,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			UseShellExecute = false,
+			StandardInputEncoding = new UTF8Encoding(false),
+			StandardOutputEncoding = Encoding.UTF8,
+		};
+		foreach (var arg in _command.Skip(1))
+			info.ArgumentList.Add(arg);
+		if (_workingDirectory is not null)
+			info.WorkingDirectory = _workingDirectory;
+		Process process;
+		try
+		{
+			process = Process.Start(info) ?? throw new InvalidOperationException("The query builder did not start.");
+		}
+		catch (System.ComponentModel.Win32Exception e)
+		{
+			throw new InvalidOperationException($"The query builder command '{_command[0]}' could not be started: {e.Message}", e);
+		}
+
+		process.ErrorDataReceived += (_, e) =>
+		{
+			if (e.Data is null)
+				return;
+			lock (_stderr)
+			{
+				_stderr.AppendLine(e.Data);
+				if (_stderr.Length > 4000)
+					_stderr.Remove(0, _stderr.Length - 2000);
+			}
+		};
+		process.BeginErrorReadLine();
+		_process = process;
+		return process;
+	}
+
+	private string StderrTail()
+	{
+		lock (_stderr)
+			return _stderr.Length == 0 ? "" : $" Its error output ended with: {_stderr.ToString().Trim()}";
+	}
+
+	private static string Describe(Process process)
+	{
+		try
+		{
+			return process.HasExited ? $"exit code {process.ExitCode}" : "still running";
+		}
+		catch (InvalidOperationException)
+		{
+			return "unknown status";
+		}
+	}
+
+	private void Kill()
+	{
+		try
+		{
+			_process?.Kill(entireProcessTree: true);
+		}
+		catch (InvalidOperationException)
+		{
+			// already gone
+		}
+	}
+
+	/// <inheritdoc />
+	public ValueTask DisposeAsync()
+	{
+		try
+		{
+			_process?.StandardInput.Close();
+			if (_process is { HasExited: false } && !_process.WaitForExit(2000))
+				Kill();
+		}
+		catch (InvalidOperationException)
+		{
+			// already gone
+		}
+
+		_process?.Dispose();
+		_turn.Dispose();
+		_client.Dispose();
+		return ValueTask.CompletedTask;
+	}
+}

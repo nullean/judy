@@ -1,0 +1,8 @@
+# An offline example: the "targets" are TREC run files, so no cluster is needed.
+# Real targets look like:
+#   full: {dsl: {cluster: dev, index: docs, file: queries/full.json}}
+targets:
+  baseline:
+    run: {file: baseline.run}
+  candidate:
+    run: {file: candidate.run}
