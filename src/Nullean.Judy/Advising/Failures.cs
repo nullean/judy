@@ -15,6 +15,15 @@ public sealed record FailedHit(int Rank, string Mark, string Id, string? Title, 
 public sealed record MissingDoc(string Id, int Grade, string? Title, string? Snippet, bool? InIndex);
 
 /// <summary>A query that did not get its best documents on top.</summary>
+/// <param name="Id">The query id.</param>
+/// <param name="Q">The query text.</param>
+/// <param name="Intent">What the searcher wants, when the set says.</param>
+/// <param name="Score">The query's value of the metric.</param>
+/// <param name="FirstRelevantRank">The rank of the first relevant document, when there is one.</param>
+/// <param name="RequestJson">The request judy sent.</param>
+/// <param name="Hits">The returned top k.</param>
+/// <param name="Missing">The best relevant documents that were not returned, at most <see cref="FailureSelector.MaxMissing"/>.</param>
+/// <param name="MissingOmitted">How many more relevant documents were not returned and are not listed.</param>
 public sealed record FailedQuery(
 	string Id,
 	string Q,
@@ -23,12 +32,19 @@ public sealed record FailedQuery(
 	int? FirstRelevantRank,
 	string? RequestJson,
 	IReadOnlyList<FailedHit> Hits,
-	IReadOnlyList<MissingDoc> Missing
+	IReadOnlyList<MissingDoc> Missing,
+	int MissingOmitted = 0
 );
 
 /// <summary>Picks the queries worth looking at.</summary>
 public static class FailureSelector
 {
+	/// <summary>
+	/// The most relevant-but-not-returned documents listed for one query. A query can have hundreds (WANDS has up to a few hundred per
+	/// query), each with a text snippet, which would put the prompt far past any model's limit.
+	/// </summary>
+	public const int MaxMissing = 10;
+
 	/// <summary>The worst scorable queries by <paramref name="metric"/>, below a perfect score, worst first.</summary>
 	/// <param name="card">The scorecard of a run.</param>
 	/// <param name="set">The judgement set.</param>
@@ -65,9 +81,22 @@ public static class FailureSelector
 				.Ratings
 				.Where(r => r.Value >= set.Threshold && !present.Contains(normalizer.Normalize(r.Key)))
 				.OrderByDescending(r => r.Value)
+				.ThenBy(r => r.Key, StringComparer.Ordinal)
 				.Select(r => new MissingDoc(r.Key, r.Value, null, null, null))
 				.ToList();
-			picked.Add(new FailedQuery(query.Id, query.Q, query.Intent, score.Metrics[metric], score.FirstRelevantRank, score.Run.RequestJson, shown, missing));
+			picked.Add(
+				new FailedQuery(
+					query.Id,
+					query.Q,
+					query.Intent,
+					score.Metrics[metric],
+					score.FirstRelevantRank,
+					score.Run.RequestJson,
+					shown,
+					[.. missing.Take(MaxMissing)],
+					Math.Max(0, missing.Count - MaxMissing)
+				)
+			);
 		}
 
 		return picked;
