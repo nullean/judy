@@ -119,6 +119,54 @@ public class ElasticsearchTests
 	}
 
 	[Test]
+	public async Task Describing_an_index_reads_its_mapping_and_settings()
+	{
+		var fake = new Fake(
+			(request, _) => request.RequestUri!.AbsolutePath.EndsWith("/_mapping", StringComparison.Ordinal)
+				? (HttpStatusCode.OK, """{"docs":{"mappings":{"properties":{"title":{"type":"text","analyzer":"english"}}}}}""")
+				: (HttpStatusCode.OK, """{"docs":{"settings":{"index":{"number_of_shards":"1"}}}}""")
+		);
+		var target = new DslTarget("d", Client(fake), "docs", JsonNode.Parse("""{"query":{"match_all":{}}}""")!, Fields);
+
+		var text = await target.DescribeIndexAsync(CancellationToken.None);
+
+		fake.Calls.Select(c => (c.Method, c.Path)).Should().Equal(("GET", "/docs/_mapping"), ("GET", "/docs/_settings"));
+		text.Should().Contain("title: text analyzer=english").And.Contain("number_of_shards: 1");
+	}
+
+	[Test]
+	public async Task An_esql_target_describes_the_index_in_its_from_command_and_not_a_parameter()
+	{
+		var fake = new Fake((_, _) => (HttpStatusCode.OK, "{}"));
+		var named = new EsqlTarget("e", Client(fake), "FROM docs,more METADATA _score\n| WHERE MATCH(title, ?query)", Fields);
+		var parameter = new EsqlTarget("e", Client(fake), "FROM ??idx | LIMIT ?size", Fields);
+
+		await named.DescribeIndexAsync(CancellationToken.None);
+		var none = await parameter.DescribeIndexAsync(CancellationToken.None);
+
+		fake.Calls[0].Path.Should().Be("/docs,more/_mapping");
+		none.Should().BeNull();
+		fake.Calls.Should().HaveCount(2);
+	}
+
+	[Test]
+	public async Task A_refused_read_carries_the_status_and_the_method()
+	{
+		var fake = new Fake((_, _) => (HttpStatusCode.Forbidden, """{"error":{"type":"security_exception","reason":"no view_index_metadata"}}"""));
+		var target = new DslTarget("d", Client(fake), "docs", JsonNode.Parse("{}")!, Fields);
+
+		var act = async () => await target.DescribeIndexAsync(CancellationToken.None);
+
+		(await act.Should().ThrowAsync<HttpRequestException>())
+			.Which
+			.Message
+			.Should()
+			.Contain("GET /docs/_mapping returned 403")
+			.And
+			.Contain("view_index_metadata");
+	}
+
+	[Test]
 	public void Eis_stream_chunks_are_joined_and_truncation_is_detected()
 	{
 		var stream =

@@ -11,6 +11,7 @@ namespace Nullean.Judy.Advising;
 /// <param name="Metric">The metric the failures are ranked by.</param>
 /// <param name="Mean">The mean of that metric over the set.</param>
 /// <param name="Failures">The worst queries.</param>
+/// <param name="IndexInfo">A summary of the index mapping and settings, when the target can describe its index.</param>
 public sealed record DiagnoseContext(
 	string SetName,
 	string TargetName,
@@ -18,7 +19,8 @@ public sealed record DiagnoseContext(
 	string? Template,
 	string Metric,
 	double Mean,
-	IReadOnlyList<FailedQuery> Failures
+	IReadOnlyList<FailedQuery> Failures,
+	string? IndexInfo = null
 );
 
 /// <summary>
@@ -31,7 +33,7 @@ public static class Diagnoser
 	public const string SystemPrompt =
 		"""
 		You are a search relevance engineer. You are given a search request template, queries that rank their relevant documents badly, what the engine returned, and which judged-relevant documents it did not return in the top results. The relevance labels are human or reviewed judgements: grade 3 is a perfect result, 2 relevant, 1 related, 0 irrelevant, ? unjudged.
-		For each query say, briefly and concretely, why the relevant documents rank where they do, citing the field, boost, analyzer or clause in the request that causes it. Then say what pattern the queries share, and propose a small number of specific changes to the request, each with the queries it should help and any it might hurt. Do not invent facts about the index you were not shown; say what you would need to check. Answer in markdown.
+		For each query say, briefly and concretely, why the relevant documents rank where they do, citing the field, boost, analyzer or clause in the request that causes it. Then say what pattern the queries share, and propose a small number of specific changes to the request, each with the queries it should help and any it might hurt. When the index mapping and settings are given, use them: say which analyzer or field type explains a ranking, and which field the request ignores. Do not invent facts about the index you were not shown; say what you would need to check. Answer in markdown.
 		""";
 
 	/// <summary>Builds the user prompt.</summary>
@@ -50,8 +52,22 @@ public static class Diagnoser
 				.AppendLine("```");
 		}
 
+		AppendIndex(sb, context.IndexInfo);
 		AppendFailures(sb, context.Failures);
 		return sb.ToString();
+	}
+
+	/// <summary>Writes the index mapping and settings, when judy has them.</summary>
+	public static void AppendIndex(StringBuilder sb, string? indexInfo)
+	{
+		if (string.IsNullOrWhiteSpace(indexInfo))
+			return;
+		sb
+			.AppendLine()
+			.AppendLine("Index mapping and settings (read from the cluster; fields show their type and analysis):")
+			.AppendLine("```")
+			.AppendLine(indexInfo)
+			.AppendLine("```");
 	}
 
 	/// <summary>Writes the failing queries: the request, what came back and what is missing.</summary>
