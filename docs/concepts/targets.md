@@ -53,11 +53,14 @@ Each result column that matches the `docs:` mapping is read as the id, title or 
 
 ## `builder`: your own code
 
-A long-lived process that builds the request for each query, in any language. judy writes a JSON line per query and reads a JSON
-line back, so the request can depend on anything your code knows. See [dynamic query building](../workflow/dynamic-queries.md).
+Your own code, in any language, builds the request for each query. judy starts the command once per query, gives it the query as
+a JSON line on standard input and as `JUDY_*` environment variables, and reads one JSON line back, so the request can depend on
+anything your code knows. A shell script is enough. See [dynamic query building](../workflow/dynamic-queries.md).
 
 Settings: `command` (the program and its arguments, as a list), `cluster`, `index` (the default index for answers that carry
-none), `cwd` (defaults to the configuration's folder; a relative `./program` resolves against it), `timeout_seconds` (default 60).
+none), `cwd` (defaults to the configuration's folder; a relative `./program` resolves against it), `timeout_seconds` (default 60),
+and `lifetime`: `query` (the default, a new process for each query) or `process` (one long-lived command that reads a line per
+query and echoes its `id`, for builders that are slow to start).
 
 ## `http`: any search API
 

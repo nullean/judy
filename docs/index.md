@@ -7,11 +7,11 @@ you whether the difference is real or noise. It is one native binary that runs t
 
 ```text
 $ judy compare lexical hybrid --set wands.judgements.yaml
-ran 480 queries against lexical in 12.7s
-ran 480 queries against hybrid in 15.9s
+ran 480 queries against lexical in 12.1s
+ran 480 queries against hybrid in 15.4s
 ndcg@10: lexical -> hybrid over 479 paired queries
-  mean 0.594 -> 0.662  (+0.068)
-  241 better, 142 same, 96 worse   p = 0.0001 (a real difference at 5%)
+  mean 0.594 -> 0.661  (+0.067)
+  244 better, 146 same, 89 worse   p = 0.0001 (a real difference at 5%)
 ```
 
 That is a real run on WANDS, Wayfair's public product search dataset: 480 queries, 42,994 products and 231,873 human
@@ -26,8 +26,8 @@ judgements, against an Elasticsearch Serverless project.
   process. See [dynamic query building](workflow/dynamic-queries.md).
 - **Lexical, semantic and hybrid.** judy works out how each query was answered and shows whether a router pays off. See
   [modes](concepts/modes.md).
-- **An LLM that helps without grading its own homework.** The [judge](workflow/judge.md) never sees the request;
-  [diagnose and suggest](workflow/diagnose-suggest.md) see the request and the index mapping, and every proposal is measured on
+- **An LLM that helps without grading its own homework.** The [judge](llm/judging.md) never sees the request;
+  [diagnose and suggest](llm/diagnose.md) see the request and the index mapping, and every proposal is measured on
   queries the model never saw.
 - **Built for CI.** [Gates and exit codes](workflow/ci.md) that mean something.
 

@@ -4,41 +4,43 @@ Most real search is not one static template. The application looks at the query 
 one goes semantic, a filter is added when the user is in a region, a boost depends on the tenant. A static template cannot measure
 that, and a copy of the logic in a test drifts from production.
 
-A `builder` target runs **your query-building code** as a long-lived process. judy writes one JSON line per query to its standard
-input and reads one JSON line back from its standard output. judy then sends the request to Elasticsearch itself, so it always
-knows exactly what was sent, and records it.
+A `builder` target runs **your query-building code**. For every query judy starts your command, hands it the query, and reads
+back the request to send. It can be a bash script, a Node or Python file, or a wrapper around the function your application
+already uses. judy then sends the request to Elasticsearch itself, so it always knows exactly what was sent, and records it.
 
 ```yaml
 targets:
-  router: {builder: {cluster: live, index: judy-wands, command: [./router.sh]}}
+  router: {builder: {cluster: live, index: wands, command: [./router.sh]}, params: {min_words: 3}}
 ```
 
-## The protocol (version 1)
+That is all a builder is, which makes it quick to try an idea: edit a script, run `judy run` or `judy compare`, read the result.
+It is as easy for an agent to experiment with as for you: it can iterate on a query builder in a few lines of bash, measure each
+version, and only then write the real one.
 
-### A request line, from judy
+## What your command receives
 
-```text
-{"v":1,"id":1,"query":"salon chair","size":10,"queryId":"0","params":{}}
-```
+The command is started **once per query**, in the folder of the configuration file (or the target's `cwd`), so `./router.sh`
+works from anywhere. It gets the request in two forms, so use whichever is easier:
 
-| Field | Meaning |
+| | Content |
 |---|---|
-| `v` | the protocol version, `1` |
-| `id` | a number to echo back in the answer |
-| `query` | the query text |
-| `size` | how many results judy wants |
-| `queryId` | the query's id in the judgement set |
-| `params` | the target's [tuning parameters](../concepts/targets.md#tuning-parameters), with numbers and booleans typed |
+| standard input | one JSON line, then end of input: `{"v":1,"id":1,"query":"salon chair","size":10,"queryId":"0","params":{"min_words":3}}` |
+| `JUDY_QUERY` | the query text |
+| `JUDY_SIZE` | how many results judy wants |
+| `JUDY_QUERY_ID` | the query's id in the judgement set |
+| `JUDY_PARAM_<NAME>` | each of the target's [tuning parameters](../concepts/targets.md#tuning-parameters), the name in upper case: `min_words` is `JUDY_PARAM_MIN_WORDS` |
 
-### An answer line, from your code
+A script that answers from the environment need not read standard input at all.
 
-Exactly one line per request, echoing the `id`, with one of:
+## What it prints
+
+The first line of standard output, a JSON object with one of:
 
 | Answer | Meaning |
 |---|---|
-| `{"id":1,"dsl":{…}}` | a Query DSL body, sent to `{index}/_search` |
-| `{"id":1,"esql":"FROM …","params":[{"name":value}]}` | an ES\|QL query with named parameters |
-| `{"id":1,"error":"why"}` | the builder cannot build this query; the run reports it |
+| `{"dsl":{…}}` | a Query DSL body, sent to `{index}/_search` |
+| `{"esql":"FROM …","params":[{"name":value}]}` | an ES\|QL query with named parameters |
+| `{"error":"why"}` | the builder cannot build this query; the run reports it |
 
 And, optionally, next to `dsl` or `esql`:
 
@@ -47,56 +49,118 @@ And, optionally, next to `dsl` or `esql`:
 | `"index"` | the index for this query, overriding the target's `index` (required if the target sets none) |
 | `"mode"` | `"lexical"`, `"semantic"` or `"hybrid"`: what this request is. It wins over what judy infers from the request |
 
-Blank lines are skipped. A line that is not JSON, a builder that exits before answering, or no answer within `timeout_seconds`
-(60 by default) is an error that names the problem and includes the end of the builder's standard error.
+Everything after the first line is ignored. A line that is not JSON, a command that exits without printing, or no answer within
+`timeout_seconds` (60 by default) is an error that names the problem and includes the end of the command's standard error.
+Keep standard output for the answer and write logs to standard error.
 
 ## A builder in a dozen lines
 
-This one is a router: queries of `MIN_WORDS` words (default 3) or more go semantic, the rest lexical. It states its mode. It needs
-`jq`, and any language works the same way.
+This builder is a router: queries of `min_words` words or more go semantic, the rest lexical, and it states its mode. It needs
+`jq` to write JSON safely; any language works the same way.
 
 ```sh
 #!/bin/bash
+# Semantic from min_words words, lexical below that. judy starts this once per query and sets
+# JUDY_QUERY and JUDY_SIZE, and JUDY_PARAM_MIN_WORDS from the target's params.
 SRC='["product_id","product_name","product_class","product_description"]'
-while IFS= read -r line; do
-  echo "$line" | jq -c --argjson min "${MIN_WORDS:-3}" --argjson src "$SRC" '
-    (.query | split(" ") | map(select(length > 0)) | length) as $words
-    | if $words >= $min
-      then {id: .id, mode: "semantic", dsl: {size: .size, _source: $src, query: {semantic: {field: "product_semantic", query: .query}}}}
-      else {id: .id, mode: "lexical", dsl: {size: .size, _source: $src, query: {multi_match: {query: .query, fields: ["product_name^3","product_class^2","category_hierarchy","product_description","product_features"]}}}}
-      end'
-done
+words=$(wc -w <<< "$JUDY_QUERY")
+if [ "$words" -ge "${JUDY_PARAM_MIN_WORDS:-3}" ]; then
+  jq -nc --arg q "$JUDY_QUERY" --argjson size "$JUDY_SIZE" --argjson src "$SRC" \
+    '{mode: "semantic", dsl: {size: $size, _source: $src, query: {semantic: {field: "product_semantic", query: $q}}}}'
+else
+  jq -nc --arg q "$JUDY_QUERY" --argjson size "$JUDY_SIZE" --argjson src "$SRC" \
+    '{mode: "lexical", dsl: {size: $size, _source: $src, query: {multi_match: {query: $q,
+      fields: ["product_name^3","product_class^2","category_hierarchy","product_description","product_features"]}}}}'
+fi
 ```
 
-Asked about a short and a long query, it answers (real output, with the field lists abbreviated):
+Run by hand to see what it builds for a short and a long query (real output, with the field lists abbreviated):
 
 ```text
-{"id":1,"mode":"lexical","dsl":{"size":10,"_source":[…],"query":{"multi_match":{"query":"salon chair","fields":["product_name^3", …]}}}}
-{"id":2,"mode":"semantic","dsl":{"size":10,"_source":[…],"query":{"semantic":{"field":"product_semantic","query":"low profile loveseat recliner"}}}}
+$ JUDY_QUERY="salon chair" JUDY_SIZE=10 ./router.sh
+{"mode":"lexical","dsl":{"size":10,"_source":[…],"query":{"multi_match":{"query":"salon chair","fields":["product_name^3", …]}}}}
+$ JUDY_QUERY="low profile loveseat recliner" JUDY_SIZE=10 ./router.sh
+{"mode":"semantic","dsl":{"size":10,"_source":[…],"query":{"semantic":{"field":"product_semantic","query":"low profile loveseat recliner"}}}}
 ```
+
+## Tuning a builder without editing it
+
+Parameters make the logic itself something you can sweep. `--target router:min_words=2` runs the same builder with another value:
+
+```sh
+judy compare router router:min_words=2 --set wands.judgements.yaml
+```
+
+Real output on the WANDS set, 480 queries (the "in plain words" block is added after the numbers):
+
+```text
+ran 480 queries against router in 15.5s
+ran 480 queries against router:min_words=2 in 16.7s
+ndcg@10: router -> router:min_words=2 over 479 paired queries
+  mean 0.631 -> 0.645  (+0.014)
+  49 better, 394 same, 36 worse   p = 0.0688 (not distinguishable from noise)
+  108 queries were sent a different search request
+  1 queries could not be paired
+
+most improved
+   +1.000  0.000 -> 1.000  oriental vanity
+   +0.760  0.066 -> 0.826  togo chair
+   +0.740  0.000 -> 0.740  nautical platters
+   +0.719  0.281 -> 1.000  beaded curtains
+   +0.716  0.284 -> 1.000  china clock
+
+most regressed
+   -0.875  0.958 -> 0.083  malachi sled
+   -0.797  1.000 -> 0.203  delta trinsic
+   -0.752  0.812 -> 0.060  zachary 72.5
+   -0.722  0.932 -> 0.209  verden callan
+   -0.622  0.841 -> 0.219  mystic swivel
+
+in plain words
+  No reliable difference: ndcg@10 moved by +0.014 on average (2% more than the baseline's 0.631),
+    but that is within what chance produces on these queries (p = 0.0688). Treat the two as equal
+    unless you have another reason.
+  49 of 479 queries improved (10%), 36 got worse (8%) and 394 did not change.
+```
+
+The two settings are not distinguishable here (p = 0.07): 49 queries improved and 36 got worse, which is what noise looks like.
 
 ## Wrapping your real query builder
 
-The point of a builder is that it is the code your application runs. Whatever language you build queries in, a wrapper that reads
-a line, calls the query-building function and prints the request is enough. In pseudo-code:
+The point of a builder is that it is the code your application runs. Whatever language you build queries in, a thin wrapper that
+reads the request, calls your query-building function and prints the request is enough. In pseudo-code:
 
 ```text
-for each line on stdin:
-    request = parse(line)
-    body    = build_search_request(request.query, request.params)   # your application's function
-    print(json({id: request.id, dsl: body}))
+request = parse(stdin)                       # or read JUDY_QUERY, JUDY_SIZE, JUDY_PARAM_*
+body    = build_search_request(request.query, request.params)   # your application's function
+print(json({dsl: body}))
 ```
 
-A few rules keep it reliable:
-
-- **Echo the `id`.** judy matches answers to requests by it.
-- **One line, flushed.** Write the answer as a single line and flush standard output.
-- **Keep standard output for answers.** Log to standard error, which judy shows when something fails.
 - **Do not search.** Return the request. judy sends it, so it can record exactly what was sent and talks to the cluster the
   same way as for every other target.
+- **Report what you cannot build** with `{"error":"why"}` instead of exiting silently.
 
-judy sends a builder one query at a time and starts the process on the first query, once per run. The command resolves against
-the folder of the configuration file (or the target's `cwd`), so `./router.sh` works from anywhere.
+## When starting the command is too slow: `lifetime: process`
+
+Starting a process per query is fine for a script. If your builder is an application that takes seconds to start, or holds state
+worth keeping (a loaded model, a cache), ask for one long-lived process:
+
+```yaml
+targets:
+  app: {builder: {cluster: live, index: wands, command: [node, build-query.js], lifetime: process}}
+```
+
+judy then starts the command once and speaks in lines. It writes one request line per query to standard input, and reads one
+answer line from standard output for each. The request line is the same JSON as above, and **the answer must echo the `id`** so
+judy can match the two:
+
+```text
+{"v":1,"id":1,"query":"salon chair","size":10,"queryId":"0","params":{}}
+{"id":1,"dsl":{…}}
+```
+
+Write each answer as a single line and flush standard output. The `JUDY_*` environment variables are not set in this mode, since
+the process outlives the query: read the request line instead. judy sends a long-lived builder one query at a time.
 
 ## What you get
 

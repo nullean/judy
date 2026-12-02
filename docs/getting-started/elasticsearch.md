@@ -3,52 +3,44 @@
 [WANDS](https://github.com/wayfair/WANDS) is Wayfair's product search dataset (MIT licence): 480 queries, 42,994 products and
 231,873 human judgements (Exact, Partial, Irrelevant). It is a good first test because the answers are not obvious.
 
-## 1. Get the data and convert it
+## 1. Download, index and load, in one command
 
-`judy import wands` writes the judgement set and an Elasticsearch bulk file:
+[WANDS](https://github.com/wayfair/WANDS) is only an example: judy works against any index, alias or data stream. This command
+downloads the dataset at a pinned commit, writes the judgement set, creates an index and loads the products into it:
 
 ```sh
-COMMIT=3b74dcf4ba29ab8ff3e6a50b5b09fc627cb882b5
-mkdir wands && for f in query label product; do
-  curl -fsSL -o wands/$f.csv "https://raw.githubusercontent.com/wayfair/WANDS/$COMMIT/dataset/$f.csv"
-done
-judy import wands wands --output .
+export ES_URL=https://… ES_API_KEY=…
+judy import wands --url env:ES_URL --api-key env:ES_API_KEY
 ```
 
 ```text
+downloading WANDS at 3b74dcf from github.com/wayfair/WANDS
 wands.judgements.yaml: 480 queries, 231873 judgements
-wands.products.ndjson: 42994 products
 1575 products were labelled twice for the same query (16 with different labels; the higher grade was kept)
+loading 42994 products into judy-wands with a semantic_text field, which runs inference over every product (a few minutes)
+  4500/42994
+  …
+judy-wands: 42994 products
 ```
 
-Exact becomes grade 3, Partial grade 1, Irrelevant grade 0.
+Exact becomes grade 3, Partial grade 1, Irrelevant grade 0. The index gets a `semantic_text` field `product_semantic`, fed by
+`copy_to` from the name, class and description, so you can compare lexical, semantic and hybrid search. It took 2 minutes 45
+seconds here.
 
-## 2. Index the products
+| Option | Meaning |
+|---|---|
+| `--cluster <name>` | a cluster from `judy.yaml`, instead of `--url` and `--api-key` |
+| `--index <name>` | the index to create (default `judy-wands`) |
+| `--no-semantic` | leave out the `semantic_text` field, so loading runs no inference |
+| `--inference-id <id>` | the inference endpoint for `semantic_text` (default: the cluster's default) |
+| `--commit <ref>` | another revision of `wayfair/WANDS` |
+| `--recreate` | delete the index first. Without it judy stops when the index exists |
+| `<directory>` | a folder that already holds `query.csv`, `label.csv` and `product.csv`, instead of downloading |
 
-Set `ES_URL` and `ES_API_KEY`. The mapping adds a `semantic_text` field fed from the name, class and description, so you can
-compare lexical, semantic and hybrid search. It runs inference over every product, so loading takes a few minutes. If your
-cluster has no inference endpoint, leave out `product_semantic` and the semantic and hybrid targets.
+Without `--url` or `--cluster` the command writes the judgement set and loads nothing.
 
-```sh
-curl -s -X PUT "$ES_URL/judy-wands" -H "Authorization: ApiKey $ES_API_KEY" -H 'Content-Type: application/json' -d '{
-  "mappings": {"properties": {
-    "product_id": {"type": "keyword"},
-    "product_name": {"type": "text", "copy_to": "product_semantic"},
-    "product_class": {"type": "text", "copy_to": "product_semantic"},
-    "category_hierarchy": {"type": "text"},
-    "product_description": {"type": "text", "copy_to": "product_semantic"},
-    "product_features": {"type": "text"},
-    "product_semantic": {"type": "semantic_text"}}}}'
+## 2. Describe your search
 
-mkdir chunks && split -l 2000 wands.products.ndjson chunks/c-
-for c in chunks/c-*; do
-  curl -s -X POST "$ES_URL/judy-wands/_bulk" -H "Authorization: ApiKey $ES_API_KEY" \
-    -H 'Content-Type: application/x-ndjson' --data-binary @"$c" -o /dev/null -w '%{http_code}\n'
-done
-curl -s -X POST "$ES_URL/judy-wands/_refresh" -H "Authorization: ApiKey $ES_API_KEY"
-```
-
-## 3. Describe your search
 
 A target is a Query DSL body with `{{query}}` and `{{size}}` placeholders. Write secrets as `env:` references so the file can be committed:
 
@@ -73,21 +65,21 @@ EOF
 The `docs:` line tells judy how to read an id, a title and text from each hit. The id must be the same value your judgements use
 (here the WANDS `product_id`).
 
-## 4. Score it
+## 3. Score it
 
 ```text
 $ judy run wands.judgements.yaml --target lexical
-ran 480 queries against lexical in 12.2s
+ran 480 queries against lexical in 12.4s
 set wands  target lexical  labels human
 queries 480 (479 scorable)
 
 all
-  success@1  0.820
+  success@1  0.818
   success@3  0.900
-  mrr@10     0.860
+  mrr@10     0.859
   ndcg@10    0.594
-  recall@10  0.057
-  err@10     0.540
+  recall@10  0.058
+  err@10     0.539
   judged@10  0.865
 
 tag words:1
@@ -97,10 +89,10 @@ tag words:1
   ndcg@10    0.900
 …
 tag words:3+
-  success@1  0.813
-  success@3  0.902
+  success@1  0.810
+  success@3  0.905
   mrr@10     0.858
-  ndcg@10    0.566
+  ndcg@10    0.567
 …
 misses: no relevant result in the top 10 (32)
   beds that have leds
@@ -108,7 +100,23 @@ misses: no relevant result in the top 10 (32)
   non slip shower floor tile
   medium size chandelier
   nautical platters
-  ... and 27 more
+  palram harmony greenhouses
+  low profile loveseat recliner
+  wishbone chair
+  star wars rug
+  promo codes or discounts
+  ... and 22 more
+
+in plain words
+  For 82% of queries the first result is relevant (success@1), and 90% have a relevant result in the
+    first three (success@3).
+  ndcg@10 is 0.594: the top 10 earns 59% of what a perfect ordering of the judged documents would
+    (1.0 is perfect). Use it to compare against a baseline: what is achievable depends on your data.
+  …
+  32 of 479 queries (7%) returned nothing relevant in the top 10. These are the clearest failures:
+    start with the misses listed above.
+  By words, words:3+ scores lowest on ndcg@10 (0.567) and words:1 highest (0.900): look at words:3+
+    first.
 wrote wands.lexical.results.yaml
 ```
 
@@ -116,13 +124,14 @@ What one command gives you:
 
 - **Headline metrics.** Seven numbers, so a change that trades one for another is visible.
 - **Automatic groups.** judy tags every query with its length (`words:1`, `words:2`, `words:3+`) and how it was answered
-  (`mode:lexical`). A one-word query scores 0.900 and a three-word query 0.566: the long queries are where this search is weak.
+  (`mode:lexical`). A one-word query scores 0.900 and a three-word query 0.567: the long queries are where this search is weak.
 - **Misses.** The 32 queries with nothing relevant in the top ten, named. Start there.
+- **In plain words.** What the numbers mean for someone new to them, added after the numbers. `--no-explain` leaves it out.
 - **A results file.** `wands.lexical.results.yaml` holds every query's metrics and ranked ids, so later comparisons need no
   cluster. `wands.lexical.requests.jsonl` holds the exact request sent for each query.
 
 `judged@10  0.865` says 86.5% of what the search returned in the top ten has a judgement. The rest counts as not relevant, so
-keep an eye on it, especially for semantic search, which surfaces documents nobody labelled. The [judge](../workflow/judge.md)
+keep an eye on it, especially for semantic search, which surfaces documents nobody labelled. The [judge](../llm/judging.md)
 fills those gaps.
 
 ## Next

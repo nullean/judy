@@ -1,8 +1,12 @@
 # Lexical, semantic and hybrid
 
 Metrics only look at the ranked list, so they score every retrieval mode alike. What judy adds around that is knowing *how* each
-query was answered, so you can ask whether lexical, semantic or hybrid retrieval does better, for which queries, and whether a
-router picks well.
+query was answered, so you can ask whether lexical, semantic or hybrid retrieval does better, for which queries, and whether
+routing pays off.
+
+**A router** is whatever decides, for each query, how to search it. A common one: short keyword queries go lexical and longer,
+natural-language ones go semantic or hybrid. It might be an `if` in your application, a classifier, or a rule you are considering.
+In judy a router is a [builder](../workflow/dynamic-queries.md) target: your code looks at the query and returns the request.
 
 ## How judy knows the mode
 
@@ -45,38 +49,50 @@ tag words:3+
 On WANDS a one-word query scores 0.900 with lexical search and a three-word query 0.566: where the search is weak is a fact you
 get without asking.
 
-## `judy modes`: is your router worth it?
+## `judy modes`: is routing worth it?
 
-A *router* picks a retrieval mode per query. "Only go semantic above two words" is a common one, and a plausible one.
-`judy modes` runs targets that each retrieve one way, and optionally a router, and compares them query by query:
+"Only go semantic above two words" is a plausible router. `judy modes` runs targets that each retrieve one way, and optionally a
+router, and compares them query by query, so you can see whether any routing beats simply always using the best mode:
 
 ```text
 $ judy modes wands.judgements.yaml --target lexical --target semantic --target hybrid --router router
 ndcg@10 over 479 queries
 
-  lexical                  0.594  (lexical)
-  semantic                 0.635  (semantic)
-  hybrid                   0.662  (hybrid)
-  oracle (best per query)  0.728
-  router (router)          0.624
+  lexical                  0.595  (lexical)
+  semantic                 0.641  (semantic)
+  hybrid                   0.666  (hybrid)
+  oracle (best per query)  0.733
+  router (router)          0.631
 
-router vs oracle: -0.104 (perfect routing would add 0.104)
-router vs best single target (hybrid): -0.038
-…
+router vs oracle: -0.102 (perfect routing would add 0.102)
+router vs best single target (hybrid): -0.036
 routed by mode:
-  lexical      131 queries  0.667
-  semantic     348 queries  0.608
+  lexical      131 queries  0.669
+  semantic     348 queries  0.617
 
 by query length (best target, and the oracle for that group)
-  words:1     23 queries  lexical 0.900  semantic 0.823  hybrid 0.907*  router 0.900  oracle 0.938
-  words:2    108 queries  lexical 0.617  semantic 0.684  hybrid 0.694*  router 0.617  oracle 0.778
-  words:3+   348 queries  lexical 0.566  semantic 0.608  hybrid 0.636*  router 0.608  oracle 0.698
+  words:1     23 queries  lexical 0.906  semantic 0.819  hybrid 0.922*  router 0.906  oracle 0.929
+  words:2    108 queries  lexical 0.619  semantic 0.681  hybrid 0.692*  router 0.619  oracle 0.779
+  words:3+   348 queries  lexical 0.567  semantic 0.617  hybrid 0.642*  router 0.617  oracle 0.705
+
+in plain words
+  On its own, hybrid is the best way to search here (0.666 ndcg@10) and lexical the weakest (0.595).
+    A router is the logic that picks lexical, semantic or hybrid for each query; the numbers above
+    say whether one is worth having.
+  If every query used whichever way scored best for it (the oracle, 0.733), the score would be
+    +0.066 above always using hybrid. That is the most any rule for choosing could add.
+  Your router (router) scores 0.631, 0.036 below always using hybrid: on this data routing does not
+    pay off. Running hybrid for every query is simpler and scores higher.
+  It leaves 0.102 of the oracle's potential on the table, so a better rule has room to win.
 ```
 
+These numbers were measured after [`judy judge`](../llm/judging.md) had added 178 labels, so they differ slightly from the
+human-only 0.594 and 0.661.
+
 - **Oracle.** The best fixed target for every query. It is the ceiling for any router built from those modes.
-- **Router vs oracle.** How much a perfect router would add (here 0.104).
+- **Router vs oracle.** How much a perfect router would add (here 0.102).
 - **Router vs best single target.** Whether routing beats simply always running the best mode. Here it does not: hybrid wins by
-  0.038.
+  0.036.
 - **Routed by mode.** How the router actually split the queries, and what each half scored.
 - **By query length.** The best target in each bucket (marked `*`), next to the oracle for that bucket.
 
@@ -91,4 +107,4 @@ command exits 3, never as a score of zero.
 
 Semantic retrieval surfaces documents nobody judged, and unjudged documents count as not relevant. A semantic or hybrid target can
 therefore look worse than it is. `judy compare` warns when the two sides judged noticeably different shares of their top results,
-and [`judy judge`](../workflow/judge.md) fills the gaps.
+and [`judy judge`](../llm/judging.md) fills the gaps.

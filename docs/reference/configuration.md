@@ -41,7 +41,7 @@ A map of names to a target. Each has one kind key (`dsl`, `esql`, `builder`, `ht
 |---|---|
 | `dsl` | `cluster`, `index`, `file` (a Query DSL template) |
 | `esql` | `cluster`, and exactly one of `query` (inline) or `file` |
-| `builder` | `command` (a list), `cluster`, `index`, `cwd`, `timeout_seconds` |
+| `builder` | `command` (a list), `cluster`, `index`, `cwd`, `timeout_seconds`, `lifetime` (`query`, the default, or `process`) |
 | `http` | `url`, `method`, `headers`, `body_file`, `hits`, `id`, `title`, `text`, `score` |
 | `run` | `file` (a TREC run file) |
 

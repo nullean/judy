@@ -24,7 +24,7 @@ exact request judy sent for each query, so a surprising score can always be trac
 ## How judy decides what is relevant
 
 Only the judgement set says. A document the target returns that the set does not mention counts as not relevant, and
-[Judged@k](metrics.md) tells you how many that is. The LLM [judge](../workflow/judge.md) can fill those gaps, and its labels are
+[Judged@k](metrics.md) tells you how many that is. The LLM [judge](../llm/judging.md) can fill those gaps, and its labels are
 kept apart (`{set}.llm.yaml`) so you can always score with or without them (`--labels human`).
 
 ## Where to go next

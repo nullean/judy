@@ -25,6 +25,7 @@ judy built the request, `{set}.{target}.requests.jsonl`. Appends markdown to `$G
 | `--labels all\|human` | `all` counts cached LLM labels where no human rating exists; `human` ignores them |
 | `--k <n>` | the depth, overriding the set's |
 | `--concurrency <n>` | how many queries run at once (default 4) |
+| `--no-explain` | leave out the [plain-words reading](../concepts/reading-output.md) that follows the numbers |
 
 ## `judy compare <baseline> <candidate>`
 
@@ -40,6 +41,7 @@ losses, the most improved and regressed queries and a paired randomization test.
 | `--max-regression <n>` | exit 1 when the candidate's mean is lower by more than `n` |
 | `--format text\|md\|json` | the output |
 | `--concurrency <n>` | how many queries run at once |
+| `--no-explain` | leave out the [plain-words reading](../concepts/reading-output.md) |
 
 ## `judy modes <set>`
 
@@ -51,11 +53,12 @@ Compares retrieval modes query by query. See [Modes](../concepts/modes.md).
 | `--router <name>` | a target that chooses its mode per query, usually a builder |
 | `--config`, `--metric`, `--labels`, `--concurrency` | as for `compare` |
 | `--format text\|json` | the output |
+| `--no-explain` | leave out the [plain-words reading](../concepts/reading-output.md) |
 
 ## `judy judge <set>`
 
 Has the LLM label the unjudged documents a target returns, into `{set}.llm.yaml`. The model sees the query, the intent and the
-document text, never the request, scores or ranks. See [the judge](../workflow/judge.md).
+document text, never the request, scores or ranks. See [the judge](../llm/judging.md).
 
 | Option | Meaning |
 |---|---|
@@ -73,7 +76,7 @@ Reviews LLM labels one by one: approve (it then counts as a human rating), rejec
 
 Has an LLM say why the worst queries rank their relevant documents badly. It sees the request, what came back, the judged documents
 that did not and the index mapping and settings. Writes `{set}.{target}.diagnosis.md`. See
-[Diagnose and suggest](../workflow/diagnose-suggest.md).
+[Diagnose](../llm/diagnose.md) and [suggest](../llm/suggest.md).
 
 | Option | Meaning |
 |---|---|
@@ -122,7 +125,7 @@ which each document is the perfect answer to its own queries, tagged `style:keyw
 
 | Command | Converts |
 |---|---|
-| `judy import wands <directory>` | the WANDS dataset (`query.csv`, `label.csv`, `product.csv`) into `wands.judgements.yaml` and an Elasticsearch bulk file `wands.products.ndjson`. `--output <folder>` |
+| `judy import wands` | the WANDS example dataset: downloads it, writes `wands.judgements.yaml`, and with `--cluster` or `--url` creates an index and loads the products. See [below](#judy-import-wands) |
 | `judy import trec` | TREC topics and qrels into a judgement set |
 | `judy import docs-builder` | a folder of docs-builder relevance sets (`*.json`) into judgement sets; a floor becomes gates |
 | `judy import website-search` | website-search's `judgements.csv` into a judgement set |
@@ -133,3 +136,31 @@ which each document is the perfect answer to its own queries, tagged `style:keyw
 |---|---|
 | `judy export trec` | a judgement set's topics and qrels in TREC format |
 | `judy export run` | the run behind a results file, in `trec_eval`'s format, to check judy's numbers with `trec_eval` or `ranx` |
+
+### `judy import wands`
+
+[WANDS](https://github.com/wayfair/WANDS) is Wayfair's product search dataset (MIT licence): 480 judged queries and 42,994 products.
+judy uses it as an example; everything else works against your own index, alias or data stream.
+
+```sh
+judy import wands --cluster live --index wands
+```
+
+With no folder judy downloads the three files at the commit it was built against. It converts the judgements (Exact is grade 3,
+Partial 1, Irrelevant 0). When a cluster is named it creates the index, with a `semantic_text` field `product_semantic` fed from the
+name, class and description, and bulk loads the products.
+
+| Option | Meaning |
+|---|---|
+| `<directory>` | a folder that already holds `query.csv`, `label.csv` and `product.csv`, instead of downloading |
+| `--commit <ref>` | a commit, tag or branch of `wayfair/WANDS` to download (default: the one judy was built against) |
+| `--output <folder>` | where to write `wands.judgements.yaml` (default: the current folder) |
+| `--cluster <name>` | a cluster from `judy.yaml` to load the products into |
+| `--url <url>`, `--api-key <key>` | a cluster without a configuration file. Both accept `env:NAME` |
+| `--config <file>` | the configuration file for `--cluster` |
+| `--index <name>` | the index to create (default `judy-wands`) |
+| `--no-semantic` | leave out the `semantic_text` field, so loading runs no inference and is much faster |
+| `--inference-id <id>` | the inference endpoint for the `semantic_text` field (default: the cluster's default) |
+| `--recreate` | delete the index first when it exists. Without it an existing index is an error and nothing is changed |
+
+Without `--cluster` or `--url` judy writes the products to `wands.products.ndjson` instead, for you to load yourself.

@@ -38,7 +38,7 @@ more than a grade-1 one); the other metrics only need relevant or not.
 
 ## Intent
 
-`intent` says in a sentence what the searcher wants. The [LLM judge](../workflow/judge.md) reads it next to the query. It helps
+`intent` says in a sentence what the searcher wants. The [LLM judge](../llm/judging.md) reads it next to the query. It helps
 with ambiguous queries ("jaguar").
 
 ## Tags
@@ -70,7 +70,7 @@ See [In CI](../workflow/ci.md).
 - **`judy synthesize`** has an LLM write queries for the documents of a corpus: each document is the grade-3 answer to its own
   queries. It is quick, and it flatters retrieval, because the queries come from the documents' own words. Use it for a first
   look, then replace it with real judgements.
-- **`judy judge`** adds LLM labels for documents nobody judged (see [the judge](../workflow/judge.md)). They live in
+- **`judy judge`** adds LLM labels for documents nobody judged (see [the judge](../llm/judging.md)). They live in
   `{set}.llm.yaml`, never in your set.
 
 `judy export trec` writes topics and qrels for `trec_eval` or `ranx`; `judy export run` writes a results file's run.
