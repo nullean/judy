@@ -33,8 +33,9 @@ report ends with an `in plain words` block that says what the numbers mean, and 
   counts as not relevant. `judy judge` has a model label them from the query and the document text alone. It works with the
   **Elastic Inference Service**, **Anthropic**, and **any OpenAI-compatible endpoint**. Labels are cached, never overwrite a human
   rating, and you can approve them with `judy review`. See [LLM as a judge](#llm-as-a-judge).
-- **Help finding what to change.** `judy diagnose` explains why the worst queries fail, with the index mapping in view, and
-  `judy suggest` tries its ideas against your judgements, including queries the model never saw.
+- **A loop an agent can run.** `judy diagnose` explains why the worst queries fail, with the index mapping in view, and
+  `judy suggest` tries its ideas against your judgements, including queries the model never saw. Judge, diagnose, suggest and a
+  gated compare make [one scriptable loop](#the-improvement-loop): the model proposes, judy decides, the same way every time.
 - **Numbers you can trust.** nDCG, MRR, ERR, Success@k, Precision@k and Recall@k, plus Judged@k, which tells you how much of your
   top results anyone has actually judged. On the validation set, judy's mean nDCG@5 is `0.9237767155100333` and Elasticsearch's own
   `_rank_eval` says `0.923776715535`.
@@ -304,6 +305,41 @@ They both use a model, and they answer different questions, so they see differen
 
 The judge must not know how the engine answered, or it would grade its own homework. The advisor must know, because its job is the
 engine's behaviour. Use the judge first, so the scores are fair, then diagnose the worst queries.
+
+## The improvement loop
+
+Judge, diagnose and suggest are three steps of one loop, and the loop is built to be driven by a script or an agent:
+
+![The loop: measure with judy run, judge, diagnose, suggest, test on held-out queries with judy compare, adopt only a measured win, repeat](docs/images/improvement-loop.svg)
+
+The model does the creative part: it labels, explains and proposes. judy does the part that has to be trusted. It runs every
+proposal against your judgements, on queries the model never saw, and answers with a number, a p-value and an exit code. A bad
+idea cannot get through by sounding good.
+
+```sh
+# 1-2. measure, then label what nobody rated
+judy run   wands.judgements.yaml --target lexical
+judy judge wands.judgements.yaml --target lexical --max-calls 100
+# 3-4. why do the worst queries fail? what would help?
+judy diagnose wands.judgements.yaml --target lexical
+judy suggest  wands.judgements.yaml --target lexical --variants 3
+# 5. add the best variant as a target in judy.yaml, then gate it
+judy compare lexical candidate --set wands.judgements.yaml --max-regression 0.01 && adopt || discard   # exit 0 or 1
+```
+
+- **Deterministic where it counts.** The proposals vary from run to run. The measurement does not: the same requests against the
+  same judgements give the same numbers and the same p-value, from a fixed seed.
+- **Scriptable end to end.** Every step has `--format json`, `--dry-run` or `--max-calls`, and an exit code.
+- **Proposals are files, not edits.** Nothing in your configuration changes until your script or agent copies a variant over a
+  template, after the gate says yes.
+- **The model sees only what it needs.** The judge never sees the request. The advisors do, and the index mapping, but never the
+  held-out queries.
+
+![Three suggested variants measured on queries the model saw and on 144 it did not: min-should-match-75 loses 0.049 ndcg@10, the semantic_text variant gains 0.037](docs/images/holdout.svg)
+
+That is a real `judy suggest` run on WANDS: the sensible-sounding idea lost on queries the model never saw, and the one that used
+the unused `semantic_text` field won on both halves. Judged queries wear out, though: a holdout you reuse every round stops being
+held out, so bring fresh judged queries now and then.
 
 ## Dynamic query building
 

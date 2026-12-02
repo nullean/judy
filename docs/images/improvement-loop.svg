@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 400" role="img" aria-labelledby="t d" font-family="JetBrains Mono, ui-monospace, Menlo, monospace">
+<title id="t">The judy improvement loop</title>
+<desc id="d">Five steps in a loop: measure with judy run, judge with an LLM, diagnose with an LLM, suggest with an LLM, then test with judy compare on held-out queries. Only a measured win is adopted, then the loop starts again.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#A39B8D"/></marker></defs>
+<rect width="1100" height="400" rx="14" fill="#12100C"/>
+<g font-size="12" fill="#A39B8D"><text x="40" y="40" fill="#F2B84B" font-size="13">● the model proposes</text><text x="260" y="40" fill="#6EE7B7" font-size="13">● judy decides, the same way every time</text></g>
+<g stroke-width="1.6" fill="#1E1A14">
+<rect x="40"  y="80" width="176" height="150" rx="10" stroke="#6EE7B7"/>
+<rect x="244" y="80" width="176" height="150" rx="10" stroke="#F2B84B"/>
+<rect x="448" y="80" width="176" height="150" rx="10" stroke="#F2B84B"/>
+<rect x="652" y="80" width="176" height="150" rx="10" stroke="#F2B84B"/>
+<rect x="856" y="80" width="204" height="150" rx="10" stroke="#6EE7B7"/>
+</g>
+<g font-size="12" fill="#EFEAE1" text-anchor="middle">
+<text x="128" y="112" fill="#6EE7B7" font-size="11">1 · MEASURE</text><text x="128" y="140" font-size="15" font-weight="700">judy run</text>
+<text x="128" y="170" fill="#A39B8D">score every query,</text><text x="128" y="188" fill="#A39B8D">name the misses</text>
+<text x="332" y="112" fill="#F2B84B" font-size="11">2 · JUDGE</text><text x="332" y="140" font-size="15" font-weight="700">judy judge</text>
+<text x="332" y="170" fill="#A39B8D">label what nobody</text><text x="332" y="188" fill="#A39B8D">rated; blind to the</text><text x="332" y="206" fill="#A39B8D">request</text>
+<text x="536" y="112" fill="#F2B84B" font-size="11">3 · DIAGNOSE</text><text x="536" y="140" font-size="15" font-weight="700">judy diagnose</text>
+<text x="536" y="170" fill="#A39B8D">why do the worst fail?</text><text x="536" y="188" fill="#A39B8D">sees request and</text><text x="536" y="206" fill="#A39B8D">index mapping</text>
+<text x="740" y="112" fill="#F2B84B" font-size="11">4 · SUGGEST</text><text x="740" y="140" font-size="15" font-weight="700">judy suggest</text>
+<text x="740" y="170" fill="#A39B8D">new request</text><text x="740" y="188" fill="#A39B8D">templates, as files</text>
+<text x="958" y="112" fill="#6EE7B7" font-size="11">5 · TEST</text><text x="958" y="140" font-size="15" font-weight="700">judy compare</text>
+<text x="958" y="170" fill="#A39B8D">held-out queries, p-value,</text><text x="958" y="188" fill="#A39B8D">gate, exit code 0 or 1</text>
+</g>
+<g stroke="#A39B8D" stroke-width="1.6" fill="none" marker-end="url(#a)">
+<path d="M216 155H240"/><path d="M420 155H444"/><path d="M624 155H648"/><path d="M828 155H852"/>
+<path d="M958 230V300Q958 330 928 330H170Q128 330 128 300V234"/>
+</g>
+<g font-size="13" text-anchor="middle"><text x="543" y="322" fill="#EFEAE1">adopt only a measured win, then go again</text>
+<text x="543" y="362" fill="#877F71" font-size="12">An agent can run every step from a shell: --format json, --dry-run, --max-calls, exit codes.</text></g>
+</svg>
