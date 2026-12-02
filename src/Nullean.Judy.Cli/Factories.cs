@@ -96,7 +96,12 @@ internal static class Factories
 
 	/// <summary>Creates the LLM judge from the configuration, with optional overrides from the command line.</summary>
 	/// <exception cref="FormatException">The judge is not configured or lacks a credential or model.</exception>
-	public static LlmJudge CreateJudge(JudyConfig config, string? provider, string? model)
+	public static LlmJudge CreateJudge(JudyConfig config, string? provider, string? model) =>
+		new(CreateChat(config, provider, model, 2048), config.Judge?.BatchSize ?? 5);
+
+	/// <summary>Creates the chat client behind the judge, diagnose and suggest, with room for a long answer when asked.</summary>
+	/// <exception cref="FormatException">No judge is configured, or it lacks a credential or model.</exception>
+	public static IChatClient CreateChat(JudyConfig config, string? provider, string? model, int maxTokens)
 	{
 		var j = config.Judge ?? new JudgeConfig(
 			provider ?? throw new FormatException("No judge is configured. Add a judge: section to judy.yaml, or pass --provider."),
@@ -113,36 +118,64 @@ internal static class Factories
 		switch (kind)
 		{
 			case "anthropic":
-				return new LlmJudge(
-					new AnthropicChat(
-						new HttpClient { Timeout = TimeSpan.FromMinutes(5) },
-						ConfigValue.Require(j.ApiKey ?? "env:ANTHROPIC_API_KEY", "judge.api_key"),
-						modelName ?? "claude-haiku-5-5",
-						j.BaseUrl ?? "https://api.anthropic.com",
-						j.Effort
-					),
-					j.BatchSize
+				return new AnthropicChat(
+					new HttpClient { Timeout = TimeSpan.FromMinutes(5) },
+					ConfigValue.Require(j.ApiKey ?? "env:ANTHROPIC_API_KEY", "judge.api_key"),
+					modelName ?? "claude-haiku-5-5",
+					j.BaseUrl ?? "https://api.anthropic.com",
+					j.Effort,
+					maxTokens
 				);
 			case "openai":
-				return new LlmJudge(
-					new OpenAiChat(
-						new HttpClient { Timeout = TimeSpan.FromMinutes(5) },
-						ConfigValue.Resolve(j.ApiKey, "judge.api_key"),
-						modelName ?? throw new FormatException("judge.model is required for an OpenAI-compatible endpoint."),
-						j.BaseUrl ?? "https://api.openai.com/v1"
-					),
-					j.BatchSize
+				return new OpenAiChat(
+					new HttpClient { Timeout = TimeSpan.FromMinutes(5) },
+					ConfigValue.Resolve(j.ApiKey, "judge.api_key"),
+					modelName ?? throw new FormatException("judge.model is required for an OpenAI-compatible endpoint."),
+					j.BaseUrl ?? "https://api.openai.com/v1",
+					maxTokens
 				);
 			case "eis":
 				var inference = j.InferenceId ??
 					throw new FormatException("judge.inference_id is required for eis, for example .anthropic-claude-4.5-haiku-chat_completion.");
-				return new LlmJudge(
-					new EisChat(CreateClient(config.Cluster(j.Cluster, "judge"), $"clusters.{j.Cluster}"), inference, modelName ?? inference),
-					j.BatchSize
-				);
+				return new EisChat(CreateClient(config.Cluster(j.Cluster, "judge"), $"clusters.{j.Cluster}"), inference, modelName ?? inference, maxTokens);
 			default:
 				throw new FormatException($"Unknown judge provider '{kind}'; use anthropic, openai or eis.");
 		}
+	}
+
+	/// <summary>The query template of a dsl or esql target as text, or null for other kinds.</summary>
+	public static string? TemplateOf(JudyConfig config, TargetConfig target)
+	{
+		var s = target.Settings;
+		var what = $"targets.{target.Name.Split(':')[0]}.{target.Kind}";
+		return target.Kind switch
+		{
+			"dsl" => File.ReadAllText(config.ResolvePath(Need(s, "file", what))),
+			"esql" =>
+				s["query"].AsString($"{what}.query") ?? (s["file"].AsString($"{what}.file") is { } file ? File.ReadAllText(config.ResolvePath(file)) : null),
+			_ => null,
+		};
+	}
+
+	/// <summary>Creates a dsl or esql target like <paramref name="target"/> but with another template.</summary>
+	/// <exception cref="FormatException">The target is not a dsl or esql target.</exception>
+	public static ISearchTarget CreateWithTemplate(JudyConfig config, TargetConfig target, string name, string template)
+	{
+		var s = target.Settings;
+		var what = $"targets.{target.Name.Split(':')[0]}.{target.Kind}";
+		return target.Kind switch
+		{
+			"dsl" =>
+				new DslTarget(
+					name,
+					Cluster(config, s, what),
+					Need(s, "index", what),
+					JsonNode.Parse(template) ?? throw new FormatException("The variant is empty."),
+					config.Docs
+				),
+			"esql" => new EsqlTarget(name, Cluster(config, s, what), template, config.Docs),
+			_ => throw new FormatException($"suggest works on dsl and esql targets; {target.Name} is {target.Kind}."),
+		};
 	}
 
 	private static string Need(YamlMap map, string key, string what) => map[key].AsString($"{what}.{key}") ?? throw new FormatException($"{what} needs {key}.");

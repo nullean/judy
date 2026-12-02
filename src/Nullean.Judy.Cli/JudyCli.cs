@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nullean.Judy.Advising;
 using Nullean.Judy.Comparing;
 using Nullean.Judy.Configuration;
 using Nullean.Judy.Import;
@@ -36,11 +37,15 @@ internal sealed class JudyCli(
 	string currentDirectory,
 	Func<string, string?> environment,
 	Func<JudyConfig, TargetConfig, ISearchTarget>? createTarget = null,
-	Func<JudyConfig, string?, string?, LlmJudge>? createJudge = null
+	Func<JudyConfig, string?, string?, LlmJudge>? createJudge = null,
+	Func<JudyConfig, string?, string?, int, IChatClient>? createChat = null,
+	Func<JudyConfig, TargetConfig, string, string, ISearchTarget>? createVariant = null
 )
 {
 	private readonly Func<JudyConfig, TargetConfig, ISearchTarget> _createTarget = createTarget ?? Factories.CreateTarget;
 	private readonly Func<JudyConfig, string?, string?, LlmJudge> _createJudge = createJudge ?? Factories.CreateJudge;
+	private readonly Func<JudyConfig, string?, string?, int, IChatClient> _createChat = createChat ?? Factories.CreateChat;
+	private readonly Func<JudyConfig, TargetConfig, string, string, ISearchTarget> _createVariant = createVariant ?? Factories.CreateWithTemplate;
 
 	/// <summary>Runs a set against a target, writes the results file and prints the scorecard.</summary>
 	public async Task<int> RunAsync(
@@ -331,6 +336,213 @@ internal sealed class JudyCli(
 			return ExitCode.Ok;
 		});
 
+	/// <summary>Has an LLM look at the queries that rank their relevant documents badly and say why. It sees the request.</summary>
+	public async Task<int> DiagnoseAsync(
+		string setPath,
+		string targetSpec,
+		string? configPath,
+		string[]? queryIds,
+		int maxQueries,
+		string? metric,
+		string? provider,
+		string? model,
+		string? outputDirectory,
+		bool dryRun,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			var (config, set, cache) = Load(setPath, configPath);
+			var targetConfig = config.Target(targetSpec);
+			await using var target = _createTarget(config, targetConfig);
+			var executed = await ExecuteOnAsync(config, set, cache, target, targetConfig.Params, "all", null, concurrency, cancellationToken).ConfigureAwait(
+				false
+			);
+			var name = metric ?? DefaultMetric(executed.Data);
+			var only = queryIds is { Length: > 0 } ? queryIds.ToHashSet(StringComparer.Ordinal) : null;
+			var failures = FailureSelector.Pick(executed.Card, set, config.Normalizer, name, maxQueries, only);
+			if (failures.Count == 0)
+			{
+				output.WriteLine($"no query scores below 1 on {name}; nothing to diagnose");
+				return ExitCode.Ok;
+			}
+
+			failures = await WithMissingDocsAsync(failures, target as IDocLookup, config.Normalizer, cancellationToken).ConfigureAwait(false);
+			var context = new DiagnoseContext(
+				set.Name,
+				targetConfig.Name,
+				targetConfig.Kind,
+				Factories.TemplateOf(config, targetConfig),
+				name,
+				executed.Data.Scorecard.GetValueOrDefault(name),
+				failures
+			);
+			if (dryRun)
+			{
+				output.WriteLine(
+					$"would send {failures.Count} queries ({Diagnoser.BuildPrompt(context).Length} characters of prompt, which includes the request) to the model. Nothing was sent."
+				);
+				return ExitCode.Ok;
+			}
+
+			var chat = _createChat(config, provider, model, 8192);
+			var text = await Diagnoser.RunAsync(chat, context, cancellationToken).ConfigureAwait(false);
+			output.WriteLine(text);
+			var directory = outputDirectory is null ? Path.GetDirectoryName(Path.GetFullPath(Resolve(setPath)))! : Resolve(outputDirectory);
+			Directory.CreateDirectory(directory);
+			var path = Path.Combine(directory, StemOf(setPath) + "." + Sanitize(targetSpec) + ".diagnosis.md");
+			Write(path, text + "\n");
+			error.WriteLine($"wrote {Relative(path)} (by {chat.Model})");
+			return ExitCode.Ok;
+		}).ConfigureAwait(false);
+
+	/// <summary>
+	/// Has an LLM propose variants of a dsl or esql target's template, runs each against the set and compares it with the
+	/// current one. The model only sees queries outside the holdout, so the holdout shows whether a gain carries over.
+	/// </summary>
+	public async Task<int> SuggestAsync(
+		string setPath,
+		string targetSpec,
+		string? configPath,
+		int variants,
+		int maxQueries,
+		double holdout,
+		string? metric,
+		string? provider,
+		string? model,
+		string? outputDirectory,
+		bool dryRun,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			var (config, set, cache) = Load(setPath, configPath);
+			var targetConfig = config.Target(targetSpec);
+			var template = Factories.TemplateOf(config, targetConfig) ??
+				throw new FormatException($"suggest works on dsl and esql targets; {targetConfig.Name} is {targetConfig.Kind}.");
+			var kind = targetConfig.Kind;
+			await using var target = _createTarget(config, targetConfig);
+			var baseline = await ExecuteOnAsync(config, set, cache, target, targetConfig.Params, "all", null, concurrency, cancellationToken).ConfigureAwait(
+				false
+			);
+			var name = metric ?? DefaultMetric(baseline.Data);
+			var (train, held) = HoldoutSplit.Split(set.Queries.Select(q => q.Id), holdout);
+			var failures = FailureSelector.Pick(baseline.Card, set, config.Normalizer, name, maxQueries, train);
+			if (failures.Count == 0)
+			{
+				output.WriteLine($"no training query scores below 1 on {name}; nothing to improve");
+				return ExitCode.Ok;
+			}
+
+			failures = await WithMissingDocsAsync(failures, target as IDocLookup, config.Normalizer, cancellationToken).ConfigureAwait(false);
+			var prompt = Suggester.BuildPrompt(kind, template, name, baseline.Data.Scorecard.GetValueOrDefault(name), failures, variants);
+			if (held.Count == 0)
+				error.WriteLine("warning: fewer than 4 queries, so there is no holdout and any gain is measured on queries the model saw");
+			if (dryRun)
+			{
+				output.WriteLine(
+					$"would send {failures.Count} failing queries ({prompt.Length} characters, including the request) and run up to {variants} variants against {set.Queries.Count} queries. Nothing was sent."
+				);
+				return ExitCode.Ok;
+			}
+
+			var chat = _createChat(config, provider, model, 8192);
+			var answer = await chat.CompleteAsync(Suggester.SystemPrompt(kind), prompt, cancellationToken).ConfigureAwait(false);
+			var proposed = Suggester.Parse(answer, kind, template, out var rejected);
+			foreach (var why in rejected)
+				error.WriteLine("dropped: " + why);
+			if (proposed.Count == 0)
+				throw new InvalidOperationException("The model proposed no variant that could be run.");
+
+			var directory = outputDirectory is null ? Path.GetDirectoryName(Path.GetFullPath(Resolve(setPath)))! : Resolve(outputDirectory);
+			Directory.CreateDirectory(directory);
+			var stem = StemOf(setPath) + "." + Sanitize(targetSpec);
+			output.WriteLine(
+				$"{name} on {targetConfig.Name}: {baseline.Data.Scorecard.GetValueOrDefault(name):0.000}; model {chat.Model} saw {failures.Count} of {train.Count} training queries; holdout {held.Count} queries"
+			);
+			output.WriteLine();
+			output.WriteLine($"{"variant",-28} {"train",-22} {"holdout",-22} verdict");
+			foreach (var variant in proposed.Take(variants))
+			{
+				var file = Path.Combine(directory, $"{stem}.{variant.Name}{(kind == "esql" ? ".esql" : ".json")}");
+				Write(file, variant.Template + "\n");
+				await using var candidate = _createVariant(config, targetConfig, targetConfig.Name + "+" + variant.Name, variant.Template);
+				var run = await ExecuteOnAsync(config, set, cache, candidate, targetConfig.Params, "all", null, concurrency, cancellationToken).ConfigureAwait(
+					false
+				);
+				if (run.Data.Errors > 0)
+				{
+					output.WriteLine(
+						$"{variant.Name,-28} failed: {run.Data.Errors} queries errored, first: {run.Data.Items.First(i => i.Error is not null).Error}"
+					);
+					continue;
+				}
+
+				var onTrain = Comparison.Compute(baseline.Data.Only(train), run.Data.Only(train), name);
+				var onHeld = held.Count == 0 ? null : Comparison.Compute(baseline.Data.Only(held), run.Data.Only(held), name);
+				var verdict = Verdict(onTrain, onHeld);
+				output.WriteLine($"{variant.Name,-28} {Describe(onTrain),-22} {(onHeld is null ? "-" : Describe(onHeld)),-22} {verdict}");
+				output.WriteLine($"{"",-28} {variant.Rationale}");
+				output.WriteLine($"{"",-28} {Relative(file)}");
+			}
+
+			output.WriteLine();
+			output.WriteLine(
+				"Nothing was changed in your configuration. To adopt a variant, copy its file over the target's template and confirm with: judy compare <results> <results>."
+			);
+			return ExitCode.Ok;
+		}).ConfigureAwait(false);
+
+	private static string DefaultMetric(ResultsData data) =>
+		data.Scorecard.Keys.FirstOrDefault(m => m.StartsWith("ndcg@", StringComparison.Ordinal)) ?? data.Scorecard.Keys.FirstOrDefault() ??
+			throw new FormatException("The run has no metrics.");
+
+	private static string Describe(Comparison c) => $"{c.MeanDelta:+0.000;-0.000;0.000} ({c.Wins}w {c.Losses}l, p={c.PValue:0.00})";
+
+	/// <summary>Says whether a variant's gain on the queries the model saw carries to the ones it did not.</summary>
+	private static string Verdict(Comparison train, Comparison? held) =>
+		held is null
+			? train.MeanDelta > 1e-9 ? "better on seen queries only" : "no gain"
+			: train.MeanDelta > 1e-9 && held.MeanDelta > 1e-9
+				? "better on both"
+				: train.MeanDelta > 1e-9 && held.MeanDelta >= -1e-9
+					? "better on seen queries, flat on holdout"
+					: train.MeanDelta > 1e-9 ? "likely overfit: worse on holdout" : held.MeanDelta > 1e-9 ? "better on holdout only" : "no gain";
+
+	private static async Task<IReadOnlyList<FailedQuery>> WithMissingDocsAsync(
+		IReadOnlyList<FailedQuery> failures,
+		IDocLookup? lookup,
+		IdNormalizer normalizer,
+		CancellationToken cancellationToken
+	)
+	{
+		if (lookup is null)
+			return failures;
+		var ids = failures.SelectMany(f => f.Missing.Select(m => m.Id)).Distinct(StringComparer.Ordinal).ToList();
+		var found = (await lookup.LookupAsync(ids, cancellationToken).ConfigureAwait(false)).GroupBy(
+			h => normalizer.Normalize(h.Id),
+			StringComparer.Ordinal
+		).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+		return [
+			.. failures.Select(
+				f =>
+					f with
+					{
+						Missing =
+						[
+							.. f.Missing.Select(
+								m => found.TryGetValue(normalizer.Normalize(m.Id), out var hit)
+									? m with { Title = hit.Title, Snippet = FailureSelector.Clip(hit.Text), InIndex = true }
+									: m with { InIndex = false }
+							)
+						],
+					}
+			)
+		];
+	}
+
 	private sealed record Executed(ResultsData Data, RunResult Run, Scorecard Card);
 
 	private async Task<Executed> ExecuteAsync(
@@ -344,19 +556,34 @@ internal sealed class JudyCli(
 		CancellationToken cancellationToken
 	)
 	{
-		if (labels is not ("human" or "all"))
-			throw new FormatException("--labels must be human or all.");
 		var targetConfig = config.Target(targetSpec);
 		await using var target = _createTarget(config, targetConfig);
+		return await ExecuteOnAsync(config, set, cache, target, targetConfig.Params, labels, k, concurrency, cancellationToken).ConfigureAwait(false);
+	}
+
+	private async Task<Executed> ExecuteOnAsync(
+		JudyConfig config,
+		JudgementSet set,
+		JudgeCache cache,
+		ISearchTarget target,
+		IReadOnlyDictionary<string, string> parameters,
+		string labels,
+		int? k,
+		int concurrency,
+		CancellationToken cancellationToken
+	)
+	{
+		if (labels is not ("human" or "all"))
+			throw new FormatException("--labels must be human or all.");
 		var clock = Stopwatch.StartNew();
 		var run = await SetRunner.RunAsync(
 			set,
 			target,
 			config.Normalizer,
-			new RunOptions { Concurrency = concurrency, Params = targetConfig.Params, K = k },
+			new RunOptions { Concurrency = concurrency, Params = parameters, K = k },
 			cancellationToken
 		).ConfigureAwait(false);
-		error.WriteLine($"ran {run.Queries.Count} queries against {targetConfig.Name} in {clock.Elapsed.TotalSeconds:0.0}s");
+		error.WriteLine($"ran {run.Queries.Count} queries against {target.Name} in {clock.Elapsed.TotalSeconds:0.0}s");
 
 		var book = LabelBook.Create(set, config.Normalizer, cache, includeLlm: labels == "all");
 		var card = Scorecard.Compute(set, run, book);

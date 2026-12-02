@@ -1,0 +1,189 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Nullean.Judy.Advising;
+
+/// <summary>One proposed replacement for the request template.</summary>
+/// <param name="Name">A short slug, unique within the answer.</param>
+/// <param name="Rationale">Why the model thinks it helps.</param>
+/// <param name="Template">A Query DSL body as JSON text, or an ES|QL query.</param>
+public sealed record Variant(string Name, string Rationale, string Template);
+
+/// <summary>The model's answer did not hold usable variants.</summary>
+public sealed class SuggestFormatException(string message) : Exception(message);
+
+/// <summary>Asks an LLM for variants of a query template, which judy then runs and compares; it never trusts a variant's own claims.</summary>
+public static partial class Suggester
+{
+	/// <summary>The instructions.</summary>
+	public static string SystemPrompt(string kind) => (kind == "esql" ? EsqlPrompt : DslPrompt) + CommonPrompt;
+
+	private const string DslPrompt =
+		"""
+		You are a search relevance engineer improving an Elasticsearch Query DSL search body. You are given the current template, queries that rank their relevant documents badly, what the engine returned and what is missing. Relevance labels are human or reviewed: grade 3 perfect, 2 relevant, 1 related, 0 irrelevant, ? unjudged.
+		Keep the placeholders "{{query}}" for the user's text and "{{size}}" for the number of results; they are replaced for every query.
+		Answer with a JSON array and nothing else: [{"name": "short-slug", "rationale": "one or two sentences", "template": {the whole search body as a JSON object}}]
+		""";
+
+	private const string EsqlPrompt =
+		"""
+		You are a search relevance engineer improving an Elasticsearch ES|QL query. You are given the current query, queries that rank their relevant documents badly, what the engine returned and what is missing. Relevance labels are human or reviewed: grade 3 perfect, 2 relevant, 1 related, 0 irrelevant, ? unjudged.
+		Keep the named parameters ?query for the user's text and ?size for the number of results.
+		Answer with a JSON array and nothing else: [{"name": "short-slug", "rationale": "one or two sentences", "template": "the whole ES|QL query as a string"}]
+		""";
+
+	private const string CommonPrompt =
+		"""
+
+		Propose variants that you expect to improve those queries without hurting the others. Change one idea per variant (a boost, a field, a phrase or minimum_should_match clause, a rescore) so the effect can be told apart. Only use fields that appear in the current template or in the documents shown. The variants are run against a labelled set and kept only if they measurably help, so be specific and do not hedge.
+		""";
+
+	/// <summary>Builds the user prompt.</summary>
+	public static string BuildPrompt(string kind, string template, string metric, double mean, IReadOnlyList<FailedQuery> failures, int variants)
+	{
+		var sb = new StringBuilder();
+		sb
+			.Append("Current ")
+			.Append(kind == "esql" ? "ES|QL query" : "search body template")
+			.AppendLine(":")
+			.AppendLine("```")
+			.AppendLine(template)
+			.AppendLine("```");
+		sb.Append("Mean ").Append(metric).Append(" over the set: ").AppendLine(mean.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture));
+		sb.Append("Propose ").Append(variants).AppendLine(" variants.");
+		Diagnoser.AppendFailures(sb, failures);
+		return sb.ToString();
+	}
+
+	/// <summary>Reads the model's answer and drops variants that cannot be run or do not use the query.</summary>
+	/// <param name="answer">The model's text, a JSON array possibly in a code fence.</param>
+	/// <param name="kind">dsl or esql.</param>
+	/// <param name="current">The current template, so a variant identical to it is dropped.</param>
+	/// <param name="rejected">Why each dropped variant was dropped.</param>
+	/// <exception cref="SuggestFormatException">The answer holds no JSON array.</exception>
+	public static IReadOnlyList<Variant> Parse(string answer, string kind, string current, out IReadOnlyList<string> rejected)
+	{
+		var start = answer.IndexOf('[', StringComparison.Ordinal);
+		var end = answer.LastIndexOf(']');
+		if (start < 0 || end <= start)
+			throw new SuggestFormatException("The answer holds no JSON array.");
+		JsonArray array;
+		try
+		{
+			array = JsonNode.Parse(answer[start..(end + 1)]) as JsonArray ?? throw new SuggestFormatException("The answer is not a JSON array.");
+		}
+		catch (System.Text.Json.JsonException e)
+		{
+			throw new SuggestFormatException($"The answer is not valid JSON: {e.Message}");
+		}
+
+		List<Variant> variants = [];
+		List<string> why = [];
+		var currentNormalized = Normalize(kind, current);
+		foreach (var item in array)
+		{
+			var name = Slug(item?["name"] is JsonValue n && n.TryGetValue<string>(out var nameText) ? nameText : null, variants.Count + why.Count + 1);
+			var reason = item?["rationale"] is JsonValue r && r.TryGetValue<string>(out var rationale) ? rationale : "";
+			string? template = item?["template"] switch
+			{
+				JsonValue v when v.TryGetValue<string>(out var s) => s,
+				JsonObject o => o.ToJsonString(),
+				_ => null,
+			};
+			if (template is null)
+			{
+				why.Add($"{name}: no template");
+				continue;
+			}
+
+			var problem = Check(kind, template);
+			if (problem is null && Normalize(kind, template) == currentNormalized)
+				problem = "identical to the current template";
+			if (problem is null && variants.Any(v => v.Name == name))
+				name = $"{name}-{variants.Count + 1}";
+			if (problem is not null)
+			{
+				why.Add($"{name}: {problem}");
+				continue;
+			}
+
+			variants.Add(new Variant(name, reason, kind == "esql" ? template.Trim() : JsonNode.Parse(template)!.ToJsonString(Pretty)));
+		}
+
+		rejected = why;
+		return variants;
+	}
+
+	private static readonly System.Text.Json.JsonSerializerOptions Pretty = new() { WriteIndented = true };
+
+	/// <summary>Why a template cannot be run, or null when it can.</summary>
+	public static string? Check(string kind, string template)
+	{
+		if (kind == "esql")
+		{
+			if (!EsqlStart().IsMatch(template))
+				return "an ES|QL query must start with FROM";
+			if (!template.Contains("?query", StringComparison.Ordinal))
+				return "it never uses ?query";
+			return null;
+		}
+
+		JsonNode? node;
+		try
+		{
+			node = JsonNode.Parse(template);
+		}
+		catch (System.Text.Json.JsonException e)
+		{
+			return $"not valid JSON ({e.Message})";
+		}
+
+		if (node is not JsonObject obj)
+			return "a search body must be a JSON object";
+		if (!obj.ContainsKey("query") && !obj.ContainsKey("retriever"))
+			return "it has no query or retriever";
+		if (!template.Contains("{{query}}", StringComparison.Ordinal) && !template.Contains("{{ query }}", StringComparison.Ordinal))
+			return "it never uses {{query}}";
+		foreach (Match m in Placeholder().Matches(template))
+		{
+			var name = m.Groups[1].Value.Trim();
+			if (name is not ("query" or "size") && !name.StartsWith("params.", StringComparison.Ordinal))
+				return $"unknown placeholder {{{{{name}}}}}";
+		}
+
+		return null;
+	}
+
+	private static string Normalize(string kind, string text)
+	{
+		if (kind == "esql")
+			return string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+		try
+		{
+			return JsonNode.Parse(text)?.ToJsonString() ?? "";
+		}
+		catch (System.Text.Json.JsonException)
+		{
+			return text;
+		}
+	}
+
+	private static string Slug(string? raw, int position)
+	{
+		var sb = new StringBuilder();
+		foreach (var c in (raw ?? "").ToLowerInvariant())
+			sb.Append(char.IsAsciiLetterOrDigit(c) ? c : '-');
+		var slug = Dashes().Replace(sb.ToString(), "-").Trim('-');
+		return slug.Length == 0 ? $"variant-{position}" : slug.Length > 40 ? slug[..40].TrimEnd('-') : slug;
+	}
+
+	[GeneratedRegex("-+")]
+	private static partial Regex Dashes();
+
+	[GeneratedRegex(@"^\s*FROM\s", RegexOptions.IgnoreCase)]
+	private static partial Regex EsqlStart();
+
+	[GeneratedRegex(@"\{\{\s*([^{}]+?)\s*\}\}")]
+	private static partial Regex Placeholder();
+}

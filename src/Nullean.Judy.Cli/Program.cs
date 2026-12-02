@@ -105,6 +105,73 @@ namespace Nullean.Judy.Cli
 			int concurrency = 4
 		) => await Cli().JudgeAsync(set, target, config, provider, model, maxCalls, dryRun, concurrency, CancellationToken.None).ConfigureAwait(false);
 
+		/// <summary>
+		/// Have an LLM say why the worst queries rank their relevant documents badly. Unlike judge, it sees the search request,
+		/// what came back and the judged documents that did not (their text is fetched from a dsl target). Writes {set}.{target}.diagnosis.md.
+		/// </summary>
+		/// <param name="set">The judgement set.</param>
+		/// <param name="target">The target to run.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="query">Only diagnose these query ids (repeatable).</param>
+		/// <param name="maxQueries">How many of the worst queries to send.</param>
+		/// <param name="metric">The metric that ranks the queries. Defaults to nDCG.</param>
+		/// <param name="provider">anthropic, openai or eis, overriding the configuration.</param>
+		/// <param name="model">The model, overriding the configuration.</param>
+		/// <param name="output">The folder for the diagnosis. Defaults to the set's folder.</param>
+		/// <param name="dryRun">Say what would be sent, and send nothing.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Diagnose(
+			[Argument] string set,
+			string target,
+			string? config = null,
+			string[]? query = null,
+			int maxQueries = 5,
+			string? metric = null,
+			string? provider = null,
+			string? model = null,
+			string? output = null,
+			bool dryRun = false,
+			int concurrency = 4
+		) =>
+			await Cli()
+				.DiagnoseAsync(set, target, config, query, maxQueries, metric, provider, model, output, dryRun, concurrency, CancellationToken.None)
+				.ConfigureAwait(false);
+
+		/// <summary>
+		/// Have an LLM propose variants of a dsl or esql target's template, run each against the set and compare it with the
+		/// current one. The model only sees queries outside the holdout, so the holdout shows whether a gain carries over.
+		/// Variants are written next to the set; nothing in your configuration changes.
+		/// </summary>
+		/// <param name="set">The judgement set.</param>
+		/// <param name="target">A dsl or esql target.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="variants">How many variants to ask for.</param>
+		/// <param name="maxQueries">How many of the worst training queries the model sees.</param>
+		/// <param name="holdout">The share of queries kept from the model, chosen by a hash of the id.</param>
+		/// <param name="metric">The metric to improve. Defaults to nDCG.</param>
+		/// <param name="provider">anthropic, openai or eis, overriding the configuration.</param>
+		/// <param name="model">The model, overriding the configuration.</param>
+		/// <param name="output">The folder for the variants. Defaults to the set's folder.</param>
+		/// <param name="dryRun">Say what would be sent, and send nothing.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Suggest(
+			[Argument] string set,
+			string target,
+			string? config = null,
+			int variants = 3,
+			int maxQueries = 8,
+			double holdout = 0.3,
+			string? metric = null,
+			string? provider = null,
+			string? model = null,
+			string? output = null,
+			bool dryRun = false,
+			int concurrency = 4
+		) =>
+			await Cli()
+				.SuggestAsync(set, target, config, variants, maxQueries, holdout, metric, provider, model, output, dryRun, concurrency, CancellationToken.None)
+				.ConfigureAwait(false);
+
 		/// <summary>Review LLM labels one by one: approve (it then counts as a human rating), reject (it is ignored and not asked again) or skip.</summary>
 		/// <param name="set">The judgement set.</param>
 		public static int Review([Argument] string set) => Cli().Review(set, null, Console.In);

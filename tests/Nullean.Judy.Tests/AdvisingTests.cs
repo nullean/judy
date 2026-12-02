@@ -1,0 +1,413 @@
+using AwesomeAssertions;
+using Nullean.Judy.Advising;
+using Nullean.Judy.Cli;
+using Nullean.Judy.Configuration;
+using Nullean.Judy.Judging;
+using Nullean.Judy.Running;
+
+namespace Nullean.Judy.Tests;
+
+public class AdvisingTests
+{
+	private const string Template = """{"query":{"match":{"title":"{{query}}"}}}""";
+
+	[Test]
+	public void Holdout_split_is_deterministic_disjoint_and_sized()
+	{
+		var ids = Enumerable.Range(1, 20).Select(i => $"q{i}").ToList();
+
+		var (train, held) = HoldoutSplit.Split(ids, 0.3);
+		var (train2, held2) = HoldoutSplit.Split(ids.AsEnumerable().Reverse(), 0.3);
+
+		held.Count.Should().Be(6);
+		train.Count.Should().Be(14);
+		train.Intersect(held).Should().BeEmpty();
+		held.Should().BeEquivalentTo(held2);
+		train.Should().BeEquivalentTo(train2);
+	}
+
+	[Test]
+	public void Holdout_split_has_no_holdout_for_tiny_sets_or_zero_fraction()
+	{
+		HoldoutSplit.Split(["a", "b", "c"], 0.5).Holdout.Should().BeEmpty();
+		HoldoutSplit.Split(["a", "b", "c", "d"], 0).Holdout.Should().BeEmpty();
+		var (train, held) = HoldoutSplit.Split(["a", "b", "c", "d"], 0.99);
+		train.Should().NotBeEmpty();
+		held.Should().NotBeEmpty();
+	}
+
+	[Test]
+	public void Parse_accepts_dsl_variants_as_objects_or_strings_inside_a_code_fence()
+	{
+		var answer =
+			"""
+			Here you go:
+			```json
+			[{"name":"Boost the title!","rationale":"titles matter","template":{"query":{"match":{"title":{"query":"{{query}}","boost":3}}}}},
+			 {"name":"as text","rationale":"r","template":"{\"query\":{\"match\":{\"body\":\"{{query}}\"}},\"size\":\"{{size}}\"}"}]
+			```
+			""";
+
+		var variants = Suggester.Parse(answer, "dsl", Template, out var rejected);
+
+		rejected.Should().BeEmpty();
+		variants.Select(v => v.Name).Should().Equal("boost-the-title", "as-text");
+		variants[0].Template.Should().Contain("\"boost\": 3");
+	}
+
+	[Test]
+	public void Parse_drops_variants_that_cannot_run_or_ignore_the_query()
+	{
+		var answer =
+			"""
+			[{"name":"bad-json","template":"{nope"},
+			 {"name":"no-query-clause","template":{"size":3}},
+			 {"name":"ignores-user-text","template":{"query":{"match":{"title":"fixed"}}}},
+			 {"name":"unknown-placeholder","template":{"query":{"match":{"title":"{{query}} {{secret}}"}}}},
+			 {"name":"same","template":{"query":{"match":{"title":"{{query}}"}}}},
+			 {"name":"no-template"},
+			 {"name":"fine","template":{"query":{"match":{"title":"{{query}}"}},"size":"{{size}}","x":"{{params.boost}}"}}]
+			""";
+
+		var variants = Suggester.Parse(answer, "dsl", Template, out var rejected);
+
+		variants.Select(v => v.Name).Should().Equal("fine");
+		rejected.Should().HaveCount(6);
+		rejected.Should().Contain(r => r.Contains("unknown placeholder")).And.Contain(r => r.Contains("identical"));
+	}
+
+	[Test]
+	public void Parse_checks_esql_variants()
+	{
+		var answer =
+			"""
+			[{"name":"ok","rationale":"r","template":"FROM docs METADATA _score | WHERE MATCH(title, ?query) | LIMIT ?size"},
+			 {"name":"no-from","template":"ROW a = 1"},
+			 {"name":"no-query","template":"FROM docs | LIMIT ?size"}]
+			""";
+
+		var variants = Suggester.Parse(answer, "esql", "FROM docs METADATA _score | WHERE MATCH(body, ?query) | LIMIT ?size", out var rejected);
+
+		variants.Should().ContainSingle().Which.Name.Should().Be("ok");
+		rejected.Should().HaveCount(2);
+	}
+
+	[Test]
+	public void Parse_rejects_an_answer_without_json()
+	{
+		var act = () => Suggester.Parse("I cannot help", "dsl", Template, out _);
+		act.Should().Throw<SuggestFormatException>();
+	}
+
+	[Test]
+	public void The_diagnose_prompt_shows_the_request_hits_and_missing_documents()
+	{
+		var failure = new FailedQuery(
+			"q1",
+			"text analysis",
+			"wants the how-to",
+			0.5,
+			2,
+			"""{"query":{"match":{"title":"text analysis"}}}""",
+			[new FailedHit(1, "? /ref", "/ref", "Reference", "all the analyzers")],
+			[new MissingDoc("/howto", 3, "How to", "step by step", true), new MissingDoc("/ghost", 2, null, null, false)]
+		);
+
+		var prompt = Diagnoser.BuildPrompt(new DiagnoseContext("s", "t", "dsl", Template, "ndcg@10", 0.5, [failure]));
+
+		prompt.Should().Contain("Request sent:").And.Contain("\"title\":\"text analysis\"").And.Contain("all the analyzers");
+		prompt.Should().Contain("[3] /howto - How to").And.Contain("(not found in the index");
+		prompt.Should().Contain("wants the how-to").And.Contain(Template);
+	}
+
+	// --- end to end with a scripted model and delegate targets ---
+
+	private sealed class Scratch : IDisposable
+	{
+		public string Dir { get; } = Directory.CreateTempSubdirectory("judy-adv-").FullName;
+		public StringWriter Out { get; } = new();
+		public StringWriter Err { get; } = new();
+
+		public Scratch(string kind = "dsl", int queries = 8)
+		{
+			File.WriteAllText(
+				Path.Combine(Dir, "judy.yaml"),
+				kind == "dsl"
+					? "clusters: {c: {url: \"http://es.test\"}}\ntargets: {t: {dsl: {cluster: c, index: i, file: q.json}}}\n"
+					: "targets: {r: {run: {file: x.run}}}\n"
+			);
+			File.WriteAllText(Path.Combine(Dir, "q.json"), Template);
+			File.WriteAllText(Path.Combine(Dir, "x.run"), "");
+			var rows = string.Concat(Enumerable.Range(1, queries).Select(i => $"  - q: query {i}\n    id: q{i}\n    ratings: {{/good: 3, /other: 1}}\n"));
+			File.WriteAllText(Path.Combine(Dir, "s.judgements.yaml"), $"name: s\nk: 3\nqueries:\n{rows}");
+		}
+
+		public JudyCli Cli(
+			Func<JudyConfig, TargetConfig, ISearchTarget> target,
+			IChatClient chat,
+			Func<JudyConfig, TargetConfig, string, string, ISearchTarget>? variant = null
+		) => new(Out, Err, Dir, _ => null, target, null, (_, _, _, _) => chat, variant);
+
+		public void Dispose() => Directory.Delete(Dir, true);
+	}
+
+	private static SearchOutcome Hits(params string[] ids) => new([.. ids.Select(i => new Hit(i, "T " + i, "text of " + i, null))], """{"request":"sent"}""");
+
+	private sealed class Chat(string answer) : IChatClient
+	{
+		public List<(string System, string User)> Calls { get; } = [];
+
+		public string Model => "scripted";
+
+		public Task<string> CompleteAsync(string system, string user, CancellationToken cancellationToken)
+		{
+			Calls.Add((system, user));
+			return Task.FromResult(answer);
+		}
+	}
+
+	private sealed class Weak(IReadOnlyList<Hit> missing) : ISearchTarget, IDocLookup
+	{
+		public string Name => "t";
+
+		public Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken) => Task.FromResult(Hits("/bad", "/other"));
+
+		public Task<IReadOnlyList<Hit>> LookupAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken) => Task.FromResult(missing);
+
+		public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+	}
+
+	[Test]
+	public async Task Diagnose_sends_the_request_hits_and_fetched_missing_documents_and_writes_the_answer()
+	{
+		using var s = new Scratch();
+		var chat = new Chat("Your title match misses /good.");
+		var weak = new Weak([new Hit("/good", "Good page", "the full text of the good page", null)]);
+
+		var code = await s.Cli((_, _) => weak, chat).DiagnoseAsync(
+			"s.judgements.yaml",
+			"t",
+			null,
+			null,
+			2,
+			null,
+			null,
+			null,
+			null,
+			false,
+			1,
+			CancellationToken.None
+		);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		chat.Calls.Should().ContainSingle();
+		var user = chat.Calls[0].User;
+		user.Should().Contain("Request sent:").And.Contain("\"request\":\"sent\"").And.Contain(Template);
+		user.Should().Contain("[3] /good - Good page").And.Contain("the full text of the good page");
+		s.Out.ToString().Should().Contain("Your title match misses /good.");
+		File.ReadAllText(Path.Combine(s.Dir, "s.t.diagnosis.md")).Should().Contain("misses /good");
+	}
+
+	[Test]
+	public async Task Diagnose_flags_documents_the_lookup_cannot_find_and_dry_run_sends_nothing()
+	{
+		using var s = new Scratch();
+		var chat = new Chat("x");
+
+		var dry = await s.Cli((_, _) => new Weak([]), chat).DiagnoseAsync(
+			"s.judgements.yaml",
+			"t",
+			null,
+			["q1"],
+			5,
+			null,
+			null,
+			null,
+			null,
+			true,
+			1,
+			CancellationToken.None
+		);
+		dry.Should().Be(ExitCode.Ok);
+		chat.Calls.Should().BeEmpty();
+		s.Out.ToString().Should().Contain("Nothing was sent");
+
+		await s.Cli((_, _) => new Weak([]), chat).DiagnoseAsync(
+			"s.judgements.yaml",
+			"t",
+			null,
+			["q1"],
+			5,
+			null,
+			null,
+			null,
+			null,
+			false,
+			1,
+			CancellationToken.None
+		);
+		chat.Calls[0].User.Should().Contain("not found in the index").And.Contain("## Query q1").And.NotContain("## Query q2");
+	}
+
+	[Test]
+	public async Task Suggest_runs_the_variants_and_reports_train_and_holdout_separately()
+	{
+		using var s = new Scratch();
+		var answer = """[{"name":"boost-title","rationale":"titles win","template":{"query":{"match":{"title":{"query":"{{query}}","boost":3}}}}}]""";
+		var chat = new Chat(answer);
+		string? receivedTemplate = null;
+
+		ISearchTarget Variant(JudyConfig c, TargetConfig t, string name, string template)
+		{
+			receivedTemplate = template;
+			return new DelegateTarget(name, (_, _) => Task.FromResult(Hits("/good", "/other")));
+		}
+
+		var code = await s.Cli((_, _) => new DelegateTarget("t", (_, _) => Task.FromResult(Hits("/bad", "/good", "/other"))), chat, Variant).SuggestAsync(
+			"s.judgements.yaml",
+			"t",
+			null,
+			3,
+			8,
+			0.25,
+			null,
+			null,
+			null,
+			null,
+			false,
+			1,
+			CancellationToken.None
+		);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		receivedTemplate.Should().Contain("\"boost\": 3");
+		var text = s.Out.ToString();
+		text.Should().Contain("boost-title").And.Contain("better on both").And.Contain("holdout 2 queries");
+		File.ReadAllText(Path.Combine(s.Dir, "s.t.boost-title.json")).Should().Contain("boost");
+		// the model saw only training queries, never a holdout one
+		var (_, held) = HoldoutSplit.Split(Enumerable.Range(1, 8).Select(i => $"q{i}"), 0.25);
+		foreach (var h in held)
+			chat.Calls[0].User.Should().NotContain($"## Query {h}:");
+		// nothing in the configuration changed
+		File.ReadAllText(Path.Combine(s.Dir, "q.json")).Should().Be(Template);
+	}
+
+	[Test]
+	public async Task Suggest_calls_a_gain_only_on_seen_queries_overfit()
+	{
+		using var s = new Scratch();
+		var chat = new Chat("""[{"name":"v","rationale":"r","template":{"query":{"match":{"title":"{{query}}"}},"size":"{{size}}"}}]""");
+		var (_, held) = HoldoutSplit.Split(Enumerable.Range(1, 8).Select(i => $"q{i}"), 0.25);
+		// better for training queries, worse for the holdout ones
+		ISearchTarget Variant(JudyConfig c, TargetConfig t, string name, string template) =>
+			new DelegateTarget(name, (r, _) => Task.FromResult(held.Contains(r.QueryId!) ? Hits("/bad", "/other", "/good") : Hits("/good", "/other")));
+
+		await s.Cli((_, _) => new DelegateTarget("t", (_, _) => Task.FromResult(Hits("/bad", "/good", "/other"))), chat, Variant).SuggestAsync(
+			"s.judgements.yaml",
+			"t",
+			null,
+			3,
+			8,
+			0.25,
+			null,
+			null,
+			null,
+			null,
+			false,
+			1,
+			CancellationToken.None
+		);
+
+		s.Out.ToString().Should().Contain("likely overfit");
+	}
+
+	[Test]
+	public async Task Suggest_reports_a_variant_elasticsearch_rejects_and_refuses_other_target_kinds()
+	{
+		using var s = new Scratch();
+		var chat = new Chat("""[{"name":"v","rationale":"r","template":{"query":{"match":{"title":{"query":"{{query}}","boost":2}}}}}]""");
+
+		ISearchTarget Broken(JudyConfig c, TargetConfig t, string name, string template) =>
+			new DelegateTarget(name, (_, _) => throw new HttpRequestException("400 parsing_exception"));
+
+		var code = await s.Cli((_, _) => new DelegateTarget("t", (_, _) => Task.FromResult(Hits("/bad", "/good"))), chat, Broken).SuggestAsync(
+			"s.judgements.yaml",
+			"t",
+			null,
+			3,
+			8,
+			0.25,
+			null,
+			null,
+			null,
+			null,
+			false,
+			1,
+			CancellationToken.None
+		);
+		code.Should().Be(ExitCode.Ok);
+		s.Out.ToString().Should().Contain("failed:").And.Contain("parsing_exception");
+
+		using var other = new Scratch("run");
+		var refused = await other.Cli((_, _) => new DelegateTarget("r", (_, _) => Task.FromResult(Hits("/bad"))), chat).SuggestAsync(
+			"s.judgements.yaml",
+			"r",
+			null,
+			3,
+			8,
+			0.25,
+			null,
+			null,
+			null,
+			null,
+			false,
+			1,
+			CancellationToken.None
+		);
+		refused.Should().Be(ExitCode.Usage);
+		other.Err.ToString().Should().Contain("dsl and esql");
+	}
+
+	[Test]
+	public async Task Suggest_dry_run_and_a_perfect_target_send_nothing()
+	{
+		using var s = new Scratch();
+		var chat = new Chat("[]");
+
+		await s.Cli((_, _) => new DelegateTarget("t", (_, _) => Task.FromResult(Hits("/good", "/other"))), chat).SuggestAsync(
+			"s.judgements.yaml",
+			"t",
+			null,
+			3,
+			8,
+			0.25,
+			null,
+			null,
+			null,
+			null,
+			false,
+			1,
+			CancellationToken.None
+		);
+		s.Out.ToString().Should().Contain("nothing to improve");
+
+		s.Out.GetStringBuilder().Clear();
+		await s.Cli((_, _) => new DelegateTarget("t", (_, _) => Task.FromResult(Hits("/bad", "/good"))), chat).SuggestAsync(
+			"s.judgements.yaml",
+			"t",
+			null,
+			3,
+			8,
+			0.25,
+			null,
+			null,
+			null,
+			null,
+			true,
+			1,
+			CancellationToken.None
+		);
+		s.Out.ToString().Should().Contain("Nothing was sent");
+		chat.Calls.Should().BeEmpty();
+	}
+}

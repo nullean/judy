@@ -6,13 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 : "${ES_URL:?set ES_URL in mise.local.env}" "${ES_API_KEY:?set ES_API_KEY in mise.local.env}"
 JUDY=${JUDY:-../../.artifacts/bin/Nullean.Judy.Cli/release/judy}
-IDX=judy-validation-docs
-es() { curl -sS -f -H "Authorization: ApiKey $ES_API_KEY" "$@"; }
-json='Content-Type: application/json'
-trap 'es -X DELETE "$ES_URL/$IDX" >/dev/null || true' EXIT
-es -X DELETE "$ES_URL/$IDX" >/dev/null 2>&1 || true
-es -X PUT "$ES_URL/$IDX" -H "$json" --data-binary @mapping.json >/dev/null
-es -X POST "$ES_URL/$IDX/_bulk?refresh=wait_for" -H 'Content-Type: application/x-ndjson' --data-binary @docs.ndjson | jq -e '.errors == false' >/dev/null
+trap './index.sh delete >/dev/null || true' EXIT
+./index.sh create
 rc=0
 mkdir -p out
 for t in dsl esql builder; do
