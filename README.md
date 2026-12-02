@@ -40,6 +40,8 @@ mise run delete-index     # when you are done
 | `judy run <set> --target t` | Runs the set, prints the scorecard (`--format text\|md\|json`), writes `{set}.{target}.results.yaml` and, when judy built the request, `.requests.jsonl`. Exit 1 when a gate is breached, 3 when searches failed. Appends markdown to `$GITHUB_STEP_SUMMARY` when set. |
 | `judy compare <baseline> <candidate>` | Each side is a results file, or a target to run now (needs `--set`). Per-query deltas, wins/losses, a paired randomization test, `--max-regression` for a CI gate. `name:key=value` runs a target with a parameter changed. |
 | `judy judge <set> --target t` | The LLM labels unjudged top-k documents into `{set}.llm.yaml`. `--dry-run` counts calls first; `--max-calls` caps spend. |
+| `judy diagnose <set> --target t` | An LLM explains why the worst queries rank their relevant documents badly. Unlike `judge` it sees the request, what came back, and the judged documents that did not (text fetched from a `dsl` target, with ids that match nothing flagged). Writes `{set}.{target}.diagnosis.md`. `--dry-run`, `--query`, `--max-queries`. |
+| `judy suggest <set> --target t` | An LLM proposes variants of a `dsl` or `esql` target's template. judy validates them (must parse, use `{{query}}`/`?query`, differ from the current one), runs each against the whole set and compares it with the current template on the queries the model saw and on a hash-chosen holdout (`--holdout 0.3`) it did not. A gain on seen queries only is reported as likely overfit. Variants are written next to the set; your configuration is never changed. |
 | `judy review <set>` | Approve, reject or skip each LLM label. An approved label counts as a human rating. |
 | `judy import docs-builder\|website-search\|trec` | Convert older judgement lists. |
 | `judy export trec\|run` | Write topics/qrels, or a results file's run, for trec_eval or ranx. |
@@ -92,7 +94,8 @@ or ranks.
 
 - Documents that are judged but absent from the index are not detected; they count as misses.
 - Imported alternates (website-search) all get grade 3.
-- No JUnit output, `diagnose` or `--calibrate` yet.
+- No JUnit output or `--calibrate` yet.
+- `suggest` only works on `dsl` and `esql` targets, and `diagnose` can only fetch missing documents from a `dsl` target. A variant that scores better is a hypothesis: with a small set the p-values stay high, so check it on queries the set does not hold.
 
 ## Develop
 

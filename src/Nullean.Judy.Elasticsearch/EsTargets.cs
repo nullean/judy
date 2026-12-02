@@ -7,7 +7,7 @@ using Nullean.Judy.Targets;
 namespace Nullean.Judy.Elasticsearch;
 
 /// <summary>A Query DSL template run against an index. judy renders and sends the request, so it always knows what was sent.</summary>
-public sealed class DslTarget(string name, EsClient client, string index, JsonNode template, DocFields fields) : ISearchTarget
+public sealed class DslTarget(string name, EsClient client, string index, JsonNode template, DocFields fields) : ISearchTarget, IDocLookup
 {
 	/// <inheritdoc />
 	public string Name { get; } = name;
@@ -17,6 +17,19 @@ public sealed class DslTarget(string name, EsClient client, string index, JsonNo
 	{
 		var body = JsonTemplate.Render(template, request) as JsonObject ?? throw new FormatException("A Query DSL template must be a JSON object.");
 		return await EsExecutor.RunDslAsync(client, index, body, request.Size, fields, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <inheritdoc />
+	public async Task<IReadOnlyList<Hit>> LookupAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken)
+	{
+		if (ids.Count == 0)
+			return [];
+		var body = new JsonObject
+		{
+			["size"] = ids.Count,
+			["query"] = new JsonObject { ["terms"] = new JsonObject { [fields.Id] = new JsonArray([.. ids.Select(i => (JsonNode?)JsonValue.Create(i))]) } },
+		};
+		return (await EsExecutor.RunDslAsync(client, index, body, ids.Count, fields, cancellationToken).ConfigureAwait(false)).Hits;
 	}
 
 	/// <inheritdoc />

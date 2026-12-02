@@ -79,6 +79,23 @@ public sealed class ResultsData
 			],
 		};
 
+	/// <summary>The same run restricted to some queries, for comparing a part of a set (the means in <see cref="Scorecard"/> are left as they were).</summary>
+	public ResultsData Only(IReadOnlySet<string> ids) =>
+		new()
+		{
+			Set = Set,
+			Target = Target,
+			K = K,
+			Labels = Labels,
+			Queries = Items.Count(i => ids.Contains(i.Id)),
+			Scorable = Scorable,
+			Errors = Errors,
+			Scorecard = Scorecard,
+			HumanScorecard = HumanScorecard,
+			ByTag = ByTag,
+			Items = [.. Items.Where(i => ids.Contains(i.Id))],
+		};
+
 	/// <summary>Writes the results as YAML.</summary>
 	public string ToYaml()
 	{
