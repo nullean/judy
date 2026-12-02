@@ -84,13 +84,13 @@ public sealed partial class EsqlTarget(string name, EsClient client, string quer
 }
 
 /// <summary>
-/// A query builder that is your own code. judy starts the command once and talks to it in JSON lines: for each query it writes
+/// A query builder that is your own code. By default judy starts the command once for each query, gives it the request on
+/// standard input (closed after the line) and as environment variables, and stops it after its first line of output; the answer's
+/// <c>id</c> is optional then. That is slower, but a shell script can be a builder. With <c>longLived</c> judy instead starts the
+/// command once and talks to it in JSON lines: for each query it writes
 /// <c>{"v":1,"id":n,"query":"...","size":10,"queryId":"...","params":{...}}</c> and reads one line back, either
 /// <c>{"id":n,"dsl":{...},"index":"optional"}</c> or <c>{"id":n,"esql":"...","params":[{"name":value}]}</c> or
 /// <c>{"id":n,"error":"why"}</c>. judy then runs the request itself, so it records exactly what was sent.
-/// With <c>perQuery</c> the command is instead started once for each query, given that one line on standard input (which is then
-/// closed) and as environment variables, and stopped after its first line of output; the answer's <c>id</c> is optional then.
-/// That is slower, but a shell script can be a builder.
 /// </summary>
 public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 {
@@ -120,10 +120,10 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 		IReadOnlyList<string> command,
 		string? workingDirectory,
 		TimeSpan? timeout = null,
-		bool perQuery = false
+		bool longLived = false
 	)
 	{
-		_perQuery = perQuery;
+		_perQuery = !longLived;
 		_name = name;
 		_client = client;
 		_defaultIndex = defaultIndex;

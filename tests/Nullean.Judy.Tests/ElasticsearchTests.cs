@@ -202,7 +202,16 @@ public class ElasticsearchTests
 		);
 		try
 		{
-			await using var target = new BuilderTarget("b", Client(fake), "docs", Fields, ["bash", script], Path.GetTempPath(), TimeSpan.FromSeconds(10));
+			await using var target = new BuilderTarget(
+				"b",
+				Client(fake),
+				"docs",
+				Fields,
+				["bash", script],
+				Path.GetTempPath(),
+				TimeSpan.FromSeconds(10),
+				longLived: true
+			);
 
 			var outcome = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("q", 3, new Dictionary<string, string>()), CancellationToken.None);
 
@@ -232,7 +241,7 @@ public class ElasticsearchTests
 		{
 			// judy's own working directory is not the builder's folder
 			Directory.GetCurrentDirectory().Should().NotBe(dir);
-			await using var target = new BuilderTarget("b", Client(fake), "docs", Fields, ["./builder.sh"], dir, TimeSpan.FromSeconds(10));
+			await using var target = new BuilderTarget("b", Client(fake), "docs", Fields, ["./builder.sh"], dir, TimeSpan.FromSeconds(10), longLived: true);
 
 			var outcome = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("q", 3, new Dictionary<string, string>()), CancellationToken.None);
 
@@ -259,16 +268,7 @@ public class ElasticsearchTests
 		);
 		try
 		{
-			await using var target = new BuilderTarget(
-				"b",
-				Client(fake),
-				"docs",
-				Fields,
-				["bash", script],
-				Path.GetTempPath(),
-				TimeSpan.FromSeconds(10),
-				perQuery: true
-			);
+			await using var target = new BuilderTarget("b", Client(fake), "docs", Fields, ["bash", script], Path.GetTempPath(), TimeSpan.FromSeconds(10));
 			var parameters = new Dictionary<string, string> { ["title-boost"] = "3" };
 
 			var first = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("red chair", 7, parameters, "q1"), CancellationToken.None);
@@ -298,16 +298,7 @@ public class ElasticsearchTests
 		);
 		try
 		{
-			await using var target = new BuilderTarget(
-				"b",
-				Client(fake),
-				"docs",
-				Fields,
-				["bash", script],
-				Path.GetTempPath(),
-				TimeSpan.FromSeconds(10),
-				perQuery: true
-			);
+			await using var target = new BuilderTarget("b", Client(fake), "docs", Fields, ["bash", script], Path.GetTempPath(), TimeSpan.FromSeconds(10));
 
 			var outcome = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("lamp", 3, new Dictionary<string, string>()), CancellationToken.None);
 
