@@ -56,7 +56,7 @@ Exit codes: 0 ok, 1 a gate breached or a comparison regressed, 2 usage or an inv
 |---|---|---|
 | `examples/offline` | nothing | Two TREC run files and a tiny set |
 | `validation/synthetic` | a cluster (`run.sh`) | 36 LLM-written queries (keyword and question styles) for the 12-document validation corpus, generated with `judy synthesize` |
-| `validation/wands` | a cluster, 100 MB | WANDS: 480 queries, 42,994 products, 231,873 graded judgements (Exact 3, Partial 1, Irrelevant 0). `mise run fetch-wands` downloads it pinned and checksummed into `.cache/`; `mise run load-wands` loads `judy-wands`. MIT licence, (c) Wayfair, https://github.com/wayfair/WANDS. It is not stored in this repository |
+| `validation/wands` | a cluster, 100 MB | WANDS: 480 queries, 42,994 products, 231,873 graded judgements (Exact 3, Partial 1, Irrelevant 0). `mise run fetch-wands` downloads it pinned and checksummed into `.cache/`; `mise run load-wands` loads `judy-wands` with a `product_semantic` `semantic_text` field (it runs inference over every product, a few minutes). Then `judy modes .cache/wands/wands.judgements.yaml --target lexical --target semantic --target hybrid --router router --config validation/wands/judy.yaml` compares the modes; the router goes semantic from `MIN_WORDS` words (default 3). MIT licence, (c) Wayfair, https://github.com/wayfair/WANDS. It is not stored in this repository |
 | `validation/semantic` | a cluster | `run.sh` compares lexical, semantic and hybrid retrieval and a word-count router on a `semantic_text` index |
 
 NFCorpus and SciFact were considered and left out: NFCorpus has no clear licence and SciFact is non-commercial.

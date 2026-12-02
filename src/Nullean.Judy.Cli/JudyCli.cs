@@ -182,6 +182,11 @@ internal sealed class JudyCli(
 			var routed = router is null
 				? null
 				: (await ExecuteAsync(config, set, cache, router, labels, null, concurrency, cancellationToken).ConfigureAwait(false)).Data;
+			var failed = fixedRuns.Concat(routed is null ? [] : [routed]).Where(r => r.Errors > 0).ToList();
+			foreach (var run in failed)
+				error.WriteLine($"error: {run.Target}: {run.Errors} of {run.Queries} queries failed, first: {run.Items.First(i => i.Error is not null).Error}");
+			if (failed.Count > 0)
+				return ExitCode.Io;
 			var report = ModeAnalysis.Compute(fixedRuns, routed, metric ?? DefaultMetric(fixedRuns[0]));
 			if (format == "json")
 				output.WriteLine(ModesJson(report).ToJsonString(Indented));

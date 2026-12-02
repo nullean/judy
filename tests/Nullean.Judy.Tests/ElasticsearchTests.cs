@@ -166,4 +166,34 @@ public class ElasticsearchTests
 			File.Delete(script);
 		}
 	}
+
+	[Test]
+	public async Task A_relative_builder_command_is_resolved_against_the_targets_folder()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+		var fake = new Fake((_, _) => (HttpStatusCode.OK, """{"hits":{"hits":[{"_id":"1","_source":{"url":"/rel","title":"T"}}]}}"""));
+		var dir = Directory.CreateTempSubdirectory("judy-rel-").FullName;
+		var script = Path.Combine(dir, "builder.sh");
+		await File.WriteAllTextAsync(
+			script,
+			"#!/bin/bash\nwhile IFS= read -r line; do id=$(echo \"$line\" | sed -E 's/.*\"id\":([0-9]+).*/\\1/'); echo \"{\\\"id\\\":$id,\\\"mode\\\":\\\"semantic\\\",\\\"dsl\\\":{\\\"query\\\":{\\\"match_all\\\":{}}}}\"; done\n"
+		);
+		File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		try
+		{
+			// judy's own working directory is not the builder's folder
+			Directory.GetCurrentDirectory().Should().NotBe(dir);
+			await using var target = new BuilderTarget("b", Client(fake), "docs", Fields, ["./builder.sh"], dir, TimeSpan.FromSeconds(10));
+
+			var outcome = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("q", 3, new Dictionary<string, string>()), CancellationToken.None);
+
+			outcome.Hits.Single().Id.Should().Be("/rel");
+			outcome.Mode.Should().Be("semantic");
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
 }
