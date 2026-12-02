@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="judy: search relevance, measured">
+<defs><radialGradient id="c1" cx=".1" cy=".05" r="1.1"><stop offset="0" stop-color="#2a2114"/><stop offset=".5" stop-color="#12100c"/><stop offset="1" stop-color="#0b0a08"/></radialGradient>
+<linearGradient id="cf" x1="0" y1=".2" x2="1" y2=".8"><stop offset=".44" stop-color="#f2b84b"/><stop offset=".56" stop-color="#6ee7b7"/></linearGradient>
+<linearGradient id="ca" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f2b84b"/><stop offset="1" stop-color="#f8d27f"/></linearGradient>
+<radialGradient id="cg" cx=".18" cy=".12" r="1.2"><stop offset="0" stop-color="#1e1a14"/><stop offset=".55" stop-color="#12100c"/><stop offset="1" stop-color="#0b0a08"/></radialGradient></defs>
+<rect width="1200" height="630" fill="url(#c1)"/>
+<g transform="translate(88 88) scale(2.4)"><rect width="96" height="96" rx="10" fill="url(#cf)"/><rect x="5" y="5" width="86" height="86" rx="5" fill="url(#cg)"/>
+<rect x="20" y="22" width="50" height="10" rx="5" fill="url(#ca)"/><circle cx="80" cy="27" r="4.5" fill="#6ee7b7"/><rect x="20" y="36" width="42" height="10" rx="5" fill="#5a5144"/><rect x="20" y="50" width="34" height="10" rx="5" fill="#4a4338"/><rect x="20" y="64" width="26" height="10" rx="5" fill="#3b362d"/></g>
+<g font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-weight="700"><text x="364" y="196" font-size="110" letter-spacing="-4" fill="#ffffff">judy<tspan fill="#f2b84b">.</tspan></text></g>
+<g font-family="Space Grotesk, system-ui, sans-serif" font-weight="700"><text x="364" y="262" font-size="40" fill="#efeae1">Search relevance, measured.</text></g>
+<g font-family="Space Grotesk, system-ui, sans-serif" font-weight="500" fill="#a39b8d" font-size="28"><text x="88" y="408">Score judged queries, compare a change query by query,</text><text x="88" y="448">and know whether the difference is real. One native binary.</text></g>
+<rect x="88" y="494" width="1024" height="84" rx="10" fill="#12100c" stroke="#3a3122"/>
+<g font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="27" font-weight="500"><text x="116" y="546" fill="#a39b8d">ndcg@10  lexical <tspan fill="#f2b84b">0.594</tspan> -&gt; hybrid <tspan fill="#6ee7b7">0.662</tspan>   p = 0.0001</text></g>
+</svg>

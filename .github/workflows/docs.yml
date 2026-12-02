@@ -1,0 +1,58 @@
+name: docs
+
+# Pull requests build the site to prove it builds. A push to main builds it again and, only when the repository variable
+# DOCS_DEPLOY is 'true', publishes it to GitHub Pages: nothing is published until someone turns that on (and enables Pages).
+on:
+  pull_request:
+    paths: ['docs/**', 'scripts/docs*', '.github/workflows/docs.yml']
+  push:
+    branches: [main]
+    paths: ['docs/**', 'scripts/docs*', '.github/workflows/docs.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The design-system layout is behind a feature flag, read from the environment only.
+      - name: Build documentation
+        uses: elastic/docs-builder@036a375759d876e2df67955ebec0382cd6b09249 # v1
+        env:
+          FEATURE_NAVIGATION_PREVIEW: true
+
+      - name: Theme and landing page
+        run: scripts/docs-finish.sh .artifacts/docs/html
+
+      # Only a push or a manual run uploads the site, for the deploy job: a pull request only needs to prove it builds.
+      - name: Upload the site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: .artifacts/docs/html
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DOCS_DEPLOY == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

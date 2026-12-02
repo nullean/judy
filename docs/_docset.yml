@@ -1,0 +1,37 @@
+project: 'judy'
+max_toc_depth: 2
+dev_docs: true
+
+branding:
+  icon: images/brand/mark.svg
+  favicon: images/brand/png/mark-32.png
+  og-image: images/brand/png/social-card.png
+  apple-touch-icon: images/brand/png/mark-180.png
+
+toc:
+  - file: index.md
+  - folder: getting-started
+    children:
+      - file: index.md
+      - file: elasticsearch.md
+  - folder: concepts
+    children:
+      - file: index.md
+      - file: judgements.md
+      - file: metrics.md
+      - file: targets.md
+      - file: modes.md
+  - folder: workflow
+    children:
+      - file: index.md
+      - file: compare.md
+      - file: ci.md
+      - file: judge.md
+      - file: diagnose-suggest.md
+      - file: dynamic-queries.md
+  - folder: reference
+    children:
+      - file: index.md
+      - file: commands.md
+      - file: configuration.md
+      - file: formats.md

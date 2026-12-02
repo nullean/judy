@@ -83,3 +83,7 @@ run = "validation/wands/load.sh create"
 [tasks.delete-wands]
 description = "Delete the judy-wands index"
 run = "validation/wands/load.sh delete"
+
+[tasks.docs]
+description = "Build the documentation site and serve it on http://localhost:4000 (needs docs-builder: set DOCS_BUILDER or put it on the PATH)"
+run = "scripts/docs.sh"

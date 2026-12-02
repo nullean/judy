@@ -1,0 +1,21 @@
+# Workflow
+
+How people use judy day to day, from the first measurement to a gate in CI.
+
+| Step | Command | Page |
+|---|---|---|
+| Measure a target | `judy run` | [Getting started](../getting-started/index.md) |
+| Decide whether a change is real | `judy compare` | [Comparing changes](compare.md) |
+| Stop regressions | gates, `--max-regression`, exit codes | [In CI](ci.md) |
+| Fill the unjudged gaps | `judy judge`, `judy review` | [The LLM judge](judge.md) |
+| Understand and fix bad queries | `judy diagnose`, `judy suggest` | [Diagnose and suggest](diagnose-suggest.md) |
+| Measure queries your code builds | a `builder` target | [Dynamic query building](dynamic-queries.md) |
+| Choose between retrieval modes | `judy modes` | [Modes](../concepts/modes.md) |
+
+A typical loop on a search change:
+
+1. Keep a results file from the main branch: `judy run set.yaml --target prod`.
+2. Change the query. Run the same set against the new query.
+3. `judy compare` the two results. Read the most regressed queries, not only the mean.
+4. If the new target returns documents nobody judged (`judged@k` dropped), run `judy judge` and compare again.
+5. In CI, gate on `ndcg` and fail the build on a regression.
