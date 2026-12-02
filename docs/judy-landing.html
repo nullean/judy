@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>judy — Search relevance, measured</title>
+<meta name="description" content="Score judged queries against Elasticsearch, your own query builder or an HTTP API, compare a change query by query, and know whether the difference is real. One native binary."/>
+
+<!-- This page is copied verbatim over the generated index.html by scripts/docs-finish.sh, so it never goes through
+     docs-builder's own head generation and carries its metadata by hand. Its links are relative, so it works under any path. -->
+<meta property="og:type" content="website"/>
+<meta property="og:title" content="judy — Search relevance, measured"/>
+<meta property="og:description" content="Know whether a search change made search better: paired comparison, a randomization test, lexical/semantic/hybrid analysis and an LLM that has to prove its suggestions."/>
+<meta name="twitter:card" content="summary_large_image"/>
+<link rel="icon" type="image/svg+xml" href="images/brand/mark-small.svg"/>
+<link rel="icon" type="image/png" sizes="32x32" href="images/brand/png/mark-32.png"/>
+<link rel="apple-touch-icon" sizes="180x180" href="images/brand/png/mark-180.png"/>
+<meta name="theme-color" content="#0B0A08"/>
+
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet"/>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0B0A08;
+    --bg2:       #12100C;
+    --bg3:       #1E1A14;
+    --accent:     #F2B84B;
+    --accent-hi:  #F8D27F;
+    --accent-dim: #2A2214;
+    --accent-2:   #6EE7B7;
+    --accent-2-hi:#A7F3D0;
+    --accent-2-dim:#14261F;
+    --text:      #EFEAE1;
+    --muted:     #A39B8D;
+    --dim:       #877F71;   /* 4.8:1 on the panels, WCAG AA */
+    --bad:       #FF8A7A;
+    --line:      rgba(242,184,75,0.14);
+    --line-soft: rgba(242,184,75,0.07);
+    --mono:      'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --display:   'Space Grotesk', system-ui, sans-serif;
+    --maxw:      1180px;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* Two quiet glows, amber and mint, fixed behind the page. */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(at 10% 12%, rgba(242,184,75,0.12) 0, transparent 52%),
+      radial-gradient(at 90% 8%, rgba(110,231,183,0.08) 0, transparent 48%),
+      radial-gradient(at 70% 85%, rgba(242,184,75,0.05) 0, transparent 55%);
+  }
+
+  a { color: inherit; text-decoration: none; }
+  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
+  code { color: var(--text); }
+
+  nav {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(11,10,8,0.72);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line-soft);
+  }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  nav .links { display: flex; gap: 28px; font-size: 13px; color: var(--muted); align-items: center; }
+  nav .links a:hover { color: var(--accent-hi); }
+  .nav-lockup { display: block; width: 138px; height: 48px; }
+  .icon-link { display: inline-flex; align-items: center; gap: 6px; }
+  .icon-link svg { width: 16px; height: 16px; }
+  .footer-links { display: inline-flex; gap: 16px; align-items: center; }
+
+  .hero { padding: 96px 0 72px; }
+  .hero .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 56px; align-items: center; }
+  .kicker { color: var(--accent); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }
+  h1 {
+    font-family: var(--display);
+    font-size: clamp(36px, 5vw, 56px);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    margin: 18px 0 22px;
+  }
+  h1 em { font-style: normal; color: var(--accent); }
+  .lead { color: var(--muted); font-size: 16px; max-width: 34em; }
+  .actions { display: flex; gap: 14px; margin-top: 32px; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 12px 20px; border-radius: 6px; font-size: 14px; font-weight: 500;
+    border: 1px solid var(--line);
+  }
+  .btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .btn.primary:hover { background: var(--accent-hi); }
+  .btn:not(.primary):hover { border-color: var(--accent); color: var(--accent-hi); }
+  .status { margin-top: 22px; font-size: 12.5px; color: var(--dim); }
+
+  .panel {
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 24px 60px -20px rgba(0,0,0,0.7);
+    overflow: hidden;
+  }
+  .panel + .panel { margin-top: 18px; }
+  .panel-bar { display: flex; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); font-size: 12px; color: var(--dim); }
+  .panel-bar span { margin-left: auto; }
+  pre { padding: 18px 20px; font-size: 12.5px; line-height: 1.65; overflow-x: auto; white-space: pre; tab-size: 2; }
+  .two .panel pre { font-size: 11px; }
+  .t-dim { color: var(--dim); }
+  .t-mut { color: var(--muted); }
+  .t-del { color: var(--accent); }
+  .t-add { color: var(--accent-2); }
+  .t-bad { color: var(--bad); }
+  .t-hi  { color: var(--text); font-weight: 500; }
+
+  section.band { padding: 72px 0; border-top: 1px solid var(--line-soft); }
+  h2 { font-family: var(--display); font-size: 30px; letter-spacing: -0.02em; margin-bottom: 10px; }
+  .sub { color: var(--muted); max-width: 44em; margin-bottom: 18px; }
+  .sub a { color: var(--accent); }
+  .sub a:hover { color: var(--accent-hi); }
+  ul.facts { list-style: none; max-width: 44em; margin: 0 0 22px; }
+  ul.facts li { color: var(--muted); font-size: 14px; padding: 7px 0 7px 22px; position: relative; }
+  ul.facts li::before { content: '›'; position: absolute; left: 4px; color: var(--accent); }
+  ul.facts strong { color: var(--text); font-weight: 500; }
+
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 30px; }
+  .card {
+    background: rgba(18,16,12,0.7);
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
+    padding: 22px;
+    transition: border-color .15s, transform .15s;
+  }
+  a.card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .card-kicker { font-size: 11px; color: var(--accent-2); letter-spacing: 0.08em; text-transform: uppercase; }
+  .card-title { font-family: var(--display); font-size: 19px; margin: 8px 0 10px; line-height: 1.25; }
+  .card p { color: var(--muted); font-size: 13.5px; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin: 34px 0 0; }
+  .stat { border-top: 1px solid var(--line); padding-top: 14px; }
+  .stat b { display: block; overflow-wrap: anywhere; font-family: var(--display); font-size: clamp(24px, 4.6vw, 34px); letter-spacing: -0.02em; color: var(--accent); line-height: 1.1; }
+  .stat b.mint { color: var(--accent-2); }
+  .stat span { color: var(--muted); font-size: 12.5px; }
+
+  .table-scroll { overflow-x: auto; }
+  table.formats { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .formats th, .formats td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  .formats th { color: var(--dim); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .formats td:first-child { color: var(--accent); white-space: nowrap; }
+  .formats td { color: var(--muted); }
+
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+
+  footer { padding: 40px 0 56px; border-top: 1px solid var(--line-soft); color: var(--dim); font-size: 13px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  footer a:hover { color: var(--accent-hi); }
+
+  @media (max-width: 900px) {
+    .hero .wrap, .two { grid-template-columns: minmax(0, 1fr); }
+    .cards { grid-template-columns: minmax(0, 1fr); }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    nav .links { gap: 16px; }
+    .hero { padding: 56px 0 48px; }
+  }
+  @media (max-width: 560px) {
+    nav .links a.hide-sm { display: none; }
+    .stats { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    a.card { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a href="./" aria-label="judy home"><svg class="nav-lockup" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 276 96" width="138" height="48" role="img" aria-label="judy"><style>.oA{animation:oa 4.6s cubic-bezier(.45,0,.25,1) infinite}.oB{animation:ob 4.6s cubic-bezier(.45,0,.25,1) infinite}@keyframes oa{0%,10%{transform:translateY(42px)}38%,46%{transform:translateY(0)}74%,100%{transform:translateY(42px)}}@keyframes ob{0%,10%{transform:translateY(-14px)}38%,46%{transform:translateY(0)}74%,100%{transform:translateY(-14px)}}@media (prefers-reduced-motion:reduce){.oA,.oB{animation:none}}</style><defs><linearGradient id="of" x1="0" y1=".2" x2="1" y2=".8"><stop offset=".44" stop-color="#f2b84b"/><stop offset=".56" stop-color="#6ee7b7"/></linearGradient><radialGradient id="og" cx=".18" cy=".12" r="1.2"><stop offset="0" stop-color="#1e1a14"/><stop offset=".55" stop-color="#12100c"/><stop offset="1" stop-color="#0b0a08"/></radialGradient><linearGradient id="oa" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f2b84b"/><stop offset="1" stop-color="#f8d27f"/></linearGradient></defs><rect width="276" height="96" rx="10" fill="url(#of)"/><rect x="5" y="5" width="266" height="86" rx="5" fill="url(#og)"/><g transform="translate(0 0)"><g class="oA"><rect x="20" y="22" width="50" height="10" rx="5" fill="url(#oa)"/><circle cx="80" cy="27" r="4.5" fill="#6ee7b7"/></g><rect class="oB" x="20" y="36" width="42" height="10" rx="5" fill="#5a5144"/><rect class="oB" x="20" y="50" width="34" height="10" rx="5" fill="#4a4338"/><rect class="oB" x="20" y="64" width="26" height="10" rx="5" fill="#3b362d"/></g><g font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace" font-weight="700"><text x="104" y="58" font-size="30" letter-spacing="-1" fill="#ffffff">judy<tspan fill="#f2b84b">.</tspan></text></g></svg></a>
+    <div class="links">
+      <a href="getting-started/">Get started</a>
+      <a href="workflow/compare/" class="hide-sm">Compare</a>
+      <a href="workflow/dynamic-queries/" class="hide-sm">Dynamic queries</a>
+      <a href="reference/commands/" class="hide-sm">Reference</a>
+      <a class="icon-link" href="getting-started/" aria-label="Documentation" title="Documentation"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M0 1.75A.75.75 0 0 1 .75 1h4.253c1.227 0 2.317.59 3 1.501A3.743 3.743 0 0 1 11.006 1h4.245a.75.75 0 0 1 .75.75v10.5a.75.75 0 0 1-.75.75h-4.507a2.25 2.25 0 0 0-1.591.659l-.622.621a.75.75 0 0 1-1.06 0l-.622-.621A2.25 2.25 0 0 0 5.258 13H.75a.75.75 0 0 1-.75-.75Zm7.251 10.324.004-5.073-.002-2.253A2.25 2.25 0 0 0 5.003 2.5H1.5v9h3.757a3.75 3.75 0 0 1 1.994.574ZM8.755 4.75l-.004 7.322a3.752 3.752 0 0 1 1.992-.572H14.5v-9h-3.495a2.25 2.25 0 0 0-2.25 2.25Z"/></svg></a>
+      <a class="icon-link" href="https://github.com/nullean/judy" aria-label="GitHub" title="GitHub"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a>
+    </div>
+  </div>
+</nav>
+
+<main>
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <div class="kicker">Query DSL · ES|QL · your own query builder · TREC · HTTP</div>
+      <h1>Know if a search change made search <em>better</em></h1>
+      <p class="lead">
+        judy scores a set of judged queries against your search, compares a baseline with a candidate query by query,
+        and tells you whether the difference is real or noise. One native binary, on your laptop and in CI.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="getting-started/">Get started →</a>
+        <a class="btn" href="workflow/compare/">See a comparison</a>
+      </div>
+      <p class="status">Pre-release: not on NuGet yet. Build it from source for now.</p>
+    </div>
+    <div class="panel" aria-label="judy compare on the WANDS dataset">
+      <div class="panel-bar">● ● ●<span>judy compare lexical hybrid --set wands.judgements.yaml</span></div>
+<pre><span class="t-dim">ran 480 queries against lexical in 12.7s</span>
+<span class="t-dim">ran 480 queries against hybrid in 15.9s</span>
+<span class="t-hi">ndcg@10: lexical -&gt; hybrid over 479 paired queries</span>
+  mean <span class="t-del">0.594</span> -&gt; <span class="t-add">0.662</span>  (+0.068)
+  <span class="t-add">241 better</span>, 142 same, <span class="t-bad">96 worse</span>   p = 0.0001 <span class="t-dim">(a real difference at 5%)</span>
+
+<span class="t-hi">most improved</span>
+   <span class="t-add">+0.789</span>  0.000 -&gt; 0.789  donaldson teak couch
+   <span class="t-add">+0.780</span>  0.220 -&gt; 1.000  black fluffy stool
+   <span class="t-add">+0.738</span>  0.000 -&gt; 0.738  nautical platters
+
+<span class="t-hi">most regressed</span>
+   <span class="t-bad">-0.721</span>  0.950 -&gt; 0.228  board game storage cabinet
+   <span class="t-bad">-0.569</span>  1.000 -&gt; 0.431  jordanna solid wood rocking
+   <span class="t-bad">-0.540</span>  0.958 -&gt; 0.418  malachi sled</pre>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="facts">
+  <div class="wrap">
+    <h2>Measured, not guessed</h2>
+    <p class="sub">A real run on WANDS, Wayfair's public product search dataset (MIT): 42,994 products, 480 queries, 231,873 human judgements, on Elasticsearch Serverless.</p>
+    <div class="stats">
+      <div class="stat"><b>12 s</b><span>to score 480 queries against one target</span></div>
+      <div class="stat"><b class="mint">p = 0.0001</b><span>lexical to hybrid, paired over 479 queries</span></div>
+      <div class="stat"><b>9 MB</b><span>native AOT binary on macOS arm64, no runtime</span></div>
+      <div class="stat"><b class="mint">0.923776715510</b><span>judy's mean nDCG@5 against <code>_rank_eval</code>'s 0.923776715535</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="why">
+  <div class="wrap">
+    <h2>What you get</h2>
+    <p class="sub">Everything runs from the command line, on files you can commit.</p>
+    <div class="cards">
+      <a class="card" href="concepts/metrics/">
+        <div class="card-kicker">metrics</div>
+        <div class="card-title">Seven numbers, so a trade-off shows</div>
+        <p>Success@k, Precision, Recall, MRR, nDCG, ERR and Judged@k, which says how much of your top results anyone has judged.</p>
+      </a>
+      <a class="card" href="workflow/compare/">
+        <div class="card-kicker">paired</div>
+        <div class="card-title">Differences, not just scores</div>
+        <p>Per-query wins and losses, the most improved and most regressed queries, and a randomization test that says when a gain is noise.</p>
+      </a>
+      <a class="card" href="concepts/targets/">
+        <div class="card-kicker">targets</div>
+        <div class="card-title">Your search, however you build it</div>
+        <p>Query DSL, ES|QL, an HTTP API, a TREC run file, or your own query-building code as a long-lived process.</p>
+      </a>
+      <a class="card" href="concepts/modes/">
+        <div class="card-kicker">modes</div>
+        <div class="card-title">Lexical, semantic or hybrid, per query</div>
+        <p>judy works out how each query was answered, groups results by mode and length, and shows what a router is worth.</p>
+      </a>
+      <a class="card" href="workflow/diagnose-suggest/">
+        <div class="card-kicker">LLM, checked</div>
+        <div class="card-title">Suggestions that have to win</div>
+        <p>The advisor sees the request and the index mapping. judy runs every proposal and measures it on queries the model never saw.</p>
+      </a>
+      <a class="card" href="workflow/ci/">
+        <div class="card-kicker">CI</div>
+        <div class="card-title">Gates and exit codes that mean something</div>
+        <p>A gate per target, <code>--max-regression</code>, a markdown step summary, and distinct exit codes for a breach and a failed search.</p>
+      </a>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="noise">
+  <div class="wrap two">
+    <div>
+      <h2>Is the difference real?</h2>
+      <p class="sub">
+        An average hides what happened. judy pairs every query with itself, so you see how many got better and how many got worse, and a
+        randomization test says whether the difference could be chance.
+      </p>
+      <ul class="facts">
+        <li><strong>Small sets are honest.</strong> Three queries that all improved still come back <code>p = 0.25</code>: not distinguishable from noise.</li>
+        <li><strong>Big sets are decisive.</strong> 479 paired queries and a +0.068 mean come back <code>p = 0.0001</code>.</li>
+        <li><strong>Regressions are listed.</strong> 96 of those 479 queries got worse. You get the worst five by name, before you ship.</li>
+      </ul>
+      <p class="sub"><a href="workflow/compare/">Comparing changes →</a></p>
+    </div>
+    <div>
+      <div class="panel" aria-label="A three-query comparison">
+        <div class="panel-bar">● ● ●<span>judy compare fruit.baseline.results.yaml fruit.candidate.results.yaml</span></div>
+<pre><span class="t-hi">ndcg@5: baseline -&gt; candidate over 3 paired queries</span>
+  mean <span class="t-del">0.638</span> -&gt; <span class="t-add">1.000</span>  (+0.362)
+  <span class="t-add">3 better</span>, 0 same, 0 worse   p = 0.25 <span class="t-dim">(not distinguishable from noise)</span></pre>
+      </div>
+      <div class="panel" aria-label="A gate breach">
+        <div class="panel-bar">● ● ●<span>judy run … --target baseline   (exit 1)</span></div>
+<pre><span class="t-hi">gates</span>
+  <span class="t-bad">FAIL</span> ndcg@5 0.638 &lt; 0.800
+  <span class="t-bad">FAIL</span> success@1 0.333 &lt; 0.500</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="dynamic">
+  <div class="wrap two">
+    <div>
+      <h2>Measure the queries you really send</h2>
+      <p class="sub">
+        Real search is rarely one static template. The application looks at the query and decides: short queries go lexical, long ones
+        semantic, a filter is added for the region, a boost depends on the tenant. A copy of that logic in a test drifts from production.
+      </p>
+      <p class="sub">
+        judy runs <strong>your query-building code</strong> as a long-lived process and talks to it in JSON lines: a query in, a Query DSL
+        body (or an ES|QL query) out. judy sends the request itself, so it always knows exactly what was sent, and any language works.
+      </p>
+      <ul class="facts">
+        <li><strong>One line in, one line out.</strong> The answer echoes the <code>id</code>, so a slow query cannot be mistaken for another.</li>
+        <li><strong>States its mode.</strong> A builder may add <code>"mode": "semantic"</code>, which wins over what judy infers.</li>
+        <li><strong>The request is recorded.</strong> <code>*.requests.jsonl</code> holds the exact request for every query.</li>
+      </ul>
+      <p class="sub"><a href="workflow/dynamic-queries/">Dynamic query building →</a></p>
+    </div>
+    <div>
+      <div class="panel" aria-label="A query builder's conversation">
+        <div class="panel-bar">● ● ●<span>judy ⇄ ./router.sh</span></div>
+<pre><span class="t-dim">judy →</span> {"v":1,"id":1,"query":"salon chair","size":10,…}
+<span class="t-dim">← builder</span> {"id":1,<span class="t-add">"mode":"lexical"</span>,"dsl":{"size":10,"query":{
+  "multi_match":{"query":"salon chair","fields":["product_name^3", …]}}}}
+
+<span class="t-dim">judy →</span> {"v":1,"id":2,"query":"low profile loveseat recliner",…}
+<span class="t-dim">← builder</span> {"id":2,<span class="t-add">"mode":"semantic"</span>,"dsl":{"size":10,"query":{
+  "semantic":{"field":"product_semantic",
+              "query":"low profile loveseat recliner"}}}}</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="modes">
+  <div class="wrap two">
+    <div>
+      <h2>Does your router pay off?</h2>
+      <p class="sub">
+        "Only go semantic above two words" is a common pattern. <code>judy modes</code> runs each retrieval mode on its own, then your
+        router, and reports the oracle: the best mode for every query, which is the ceiling for any router.
+      </p>
+      <ul class="facts">
+        <li><strong>On WANDS, hybrid wins every length bucket</strong> and beats the router by 0.038 nDCG@10.</li>
+        <li><strong>Lexical beats semantic only on one-word queries</strong> (0.900 against 0.823, over 23 queries).</li>
+        <li><strong>Perfect routing would add 0.104.</strong> A smarter router has headroom; always running hybrid already captures most of it.</li>
+      </ul>
+      <p class="sub">Your data will differ. The point is that finding out takes a minute and a real number. <a href="concepts/modes/">Lexical, semantic and hybrid →</a></p>
+    </div>
+    <div class="panel" aria-label="judy modes">
+      <div class="panel-bar">● ● ●<span>judy modes … --router router</span></div>
+<pre><span class="t-hi">ndcg@10 over 479 queries</span>
+
+  lexical                  <span class="t-del">0.594</span>
+  semantic                 <span class="t-del">0.635</span>
+  hybrid                   <span class="t-add">0.662</span>
+  oracle (best per query)  0.728
+  router                   0.624
+
+router vs oracle: -0.104 <span class="t-dim">(perfect routing would add 0.104)</span>
+router vs best single target (hybrid): <span class="t-bad">-0.038</span>
+
+<span class="t-hi">by query length</span>
+  words:1    23  lexical 0.900  semantic 0.823  hybrid <span class="t-add">0.907*</span>  router 0.900
+  words:2   108  lexical 0.617  semantic 0.684  hybrid <span class="t-add">0.694*</span>  router 0.617
+  words:3+  348  lexical 0.566  semantic 0.608  hybrid <span class="t-add">0.636*</span>  router 0.608</pre>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="llm">
+  <div class="wrap two">
+    <div>
+      <h2>An LLM that has to show its work</h2>
+      <p class="sub">
+        <code>judy diagnose</code> asks why the worst queries rank badly. <code>judy suggest</code> proposes new request templates.
+        Both see the request and the index mapping and settings, so they can say what is wrong with the <em>index</em> too.
+      </p>
+      <ul class="facts">
+        <li><strong>Shown the mapping, the model noticed</strong> that the index has a populated <code>semantic_text</code> field the query never used.</li>
+        <li><strong>The model only sees training queries.</strong> judy holds out 30%, runs every variant on both halves and flags a gain that does not carry over as likely overfit.</li>
+        <li><strong>Bad ideas are caught.</strong> <code>min-should-match-75</code> sounded sensible and lost 0.049 nDCG on the held-out queries (p = 0.03).</li>
+        <li><strong>Your configuration never changes.</strong> Variants are files next to the set.</li>
+      </ul>
+      <p class="sub"><a href="workflow/diagnose-suggest/">Diagnose and suggest →</a> · <a href="workflow/judge/">The judge, which never sees the request →</a></p>
+    </div>
+    <div class="panel" aria-label="judy suggest">
+      <div class="panel-bar">● ● ●<span>judy suggest wands.judgements.yaml --target lexical</span></div>
+<pre><span class="t-dim">including the index mapping and settings (556 characters)</span>
+<span class="t-hi">ndcg@10 on lexical: 0.594; holdout 144 queries</span>
+
+variant                           train   holdout          verdict
+min-should-match-75               -0.006  <span class="t-bad">-0.049 (p=0.03)</span>  no gain
+phrase-boost-product-name         +0.003  +0.004 (p=0.11)  better on both
+semantic-hybrid-product-semantic  <span class="t-add">+0.033</span>  <span class="t-add">+0.037 (p=0.00)</span>  better on both
+
+<span class="t-dim">Nothing was changed in your configuration.</span></pre>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="try">
+  <div class="wrap two">
+    <div>
+      <h2>Try it in a minute, no cluster</h2>
+      <p class="sub">
+        A target can be a TREC run file, so you can try everything on a laptop. Three queries, two run files, and you have a scorecard,
+        a gate and a paired comparison. Then point it at Elasticsearch and 480 real queries.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="getting-started/">Get started →</a>
+        <a class="btn" href="getting-started/elasticsearch/">Against Elasticsearch</a>
+      </div>
+    </div>
+    <div class="panel" aria-label="A first run">
+      <div class="panel-bar">● ● ●<span>judy run fruit.judgements.yaml --target baseline</span></div>
+<pre><span class="t-dim">ran 3 queries against baseline in 0.0s</span>
+set fruit  target baseline  labels human
+queries 3 (3 scorable)
+
+<span class="t-hi">all</span>
+  success@1  0.333
+  success@3  1.000
+  mrr@5      0.667
+  ndcg@5     <span class="t-del">0.638</span>
+  recall@5   0.833
+  err@5      0.573
+  judged@5   0.467</pre>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>judy · MIT licence · pre-release</div>
+    <div class="footer-links">
+      <a href="getting-started/">Docs</a>
+      <a href="reference/commands/">Reference</a>
+      <a href="https://github.com/nullean/judy">GitHub</a>
+      <span>WANDS © Wayfair, MIT</span>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
