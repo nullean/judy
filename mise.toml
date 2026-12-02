@@ -7,6 +7,8 @@
 DOTNET_NOLOGO = "1"
 DOTNET_CLI_TELEMETRY_OPTOUT = "1"
 DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1"
+# Local secrets for the live validation (ES_URL, ES_API_KEY, optionally ANTHROPIC_API_KEY); git-ignored.
+_.file = { path = "mise.local.env", redact = true }
 
 [tools]
 dotnet = ["""{{ read_file(path='global.json') | split(pat='"version"') | nth(n=1) | split(pat='"') | nth(n=1) }}"""]

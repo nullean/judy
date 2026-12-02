@@ -19,3 +19,8 @@ artifacts/
 
 # Claude Code personal settings
 .claude/settings.local.json
+
+# Local secrets
+mise.local.env
+validation/live/out/
+validation/live/out-*.json

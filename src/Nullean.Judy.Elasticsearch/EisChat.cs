@@ -53,7 +53,8 @@ public sealed class EisChat(EsClient client, string inferenceId, string model, i
 				continue;
 			}
 
-			var choice = chunk?["choices"]?[0];
+			// a final usage chunk has an empty choices array
+			var choice = chunk?["choices"] is JsonArray { Count: > 0 } choices ? choices[0] : null;
 			if (choice is null)
 				continue;
 			if (choice["delta"]?["content"] is JsonValue d && d.TryGetValue<string>(out var delta))

@@ -1,0 +1,18 @@
+name: live
+k: 5
+queries:
+  - q: configure text analysis
+    id: a
+    ratings: {/docs/analysis/configure: 3, /docs/analysis/reference: 2, /docs/analysis/stemming: 1}
+  - q: bulk api
+    id: b
+    ratings: {/docs/index/bulk: 3}
+  - q: api keys
+    id: c
+    ratings: {/docs/security/api-keys: 3}
+  - q: tune relevance scoring
+    id: d
+    ratings: {/docs/relevance/scoring: 3}
+  - q: serverless
+    id: e
+    ratings: {/docs/cloud/serverless: 3}

@@ -1,0 +1,5 @@
+FROM judy-validation-docs METADATA _score
+| WHERE MATCH(title, ?query) OR MATCH(body, ?query)
+| SORT _score DESC
+| LIMIT ?size
+| KEEP url, title, body, _score
