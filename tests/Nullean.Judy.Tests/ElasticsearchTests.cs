@@ -244,4 +244,78 @@ public class ElasticsearchTests
 			Directory.Delete(dir, true);
 		}
 	}
+
+	[Test]
+	public async Task A_per_query_builder_is_started_for_each_query_and_can_answer_from_the_environment()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+		var fake = new Fake((_, _) => (HttpStatusCode.OK, """{"hits":{"hits":[{"_id":"1","_source":{"url":"/once","title":"T"}}]}}"""));
+		// never reads standard input and writes no id: the query, size and a parameter come from the environment
+		var script = Path.Combine(Path.GetTempPath(), $"judy-once-{Guid.NewGuid():N}.sh");
+		await File.WriteAllTextAsync(
+			script,
+			"#!/bin/bash\necho \"{\\\"dsl\\\":{\\\"query\\\":{\\\"match\\\":{\\\"t\\\":\\\"$JUDY_QUERY\\\"}},\\\"pid\\\":$$,\\\"size\\\":$JUDY_SIZE,\\\"boost\\\":\\\"$JUDY_PARAM_TITLE_BOOST\\\"}}\"\n"
+		);
+		try
+		{
+			await using var target = new BuilderTarget(
+				"b",
+				Client(fake),
+				"docs",
+				Fields,
+				["bash", script],
+				Path.GetTempPath(),
+				TimeSpan.FromSeconds(10),
+				perQuery: true
+			);
+			var parameters = new Dictionary<string, string> { ["title-boost"] = "3" };
+
+			var first = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("red chair", 7, parameters, "q1"), CancellationToken.None);
+			var second = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("red chair", 7, parameters, "q2"), CancellationToken.None);
+
+			first.Hits.Single().Id.Should().Be("/once");
+			first.RequestJson.Should().Contain("\"t\":\"red chair\"").And.Contain("\"size\":7").And.Contain("\"boost\":\"3\"");
+			first.RequestJson.Should().NotBe(second.RequestJson, "each query runs a new process, so the pid differs");
+		}
+		finally
+		{
+			File.Delete(script);
+		}
+	}
+
+	[Test]
+	public async Task A_per_query_builder_receives_the_request_on_standard_input_too()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+		var fake = new Fake((_, _) => (HttpStatusCode.OK, """{"hits":{"hits":[{"_id":"1","_source":{"url":"/stdin","title":"T"}}]}}"""));
+		// cat only returns once judy closes standard input
+		var script = Path.Combine(Path.GetTempPath(), $"judy-once-{Guid.NewGuid():N}.sh");
+		await File.WriteAllTextAsync(
+			script,
+			"#!/bin/bash\nin=$(cat)\ncase \"$in\" in *'\"query\":\"lamp\"'*) echo '{\"dsl\":{\"query\":{\"match_all\":{}}}}' ;; *) echo '{\"error\":\"no query\"}' ;; esac\n"
+		);
+		try
+		{
+			await using var target = new BuilderTarget(
+				"b",
+				Client(fake),
+				"docs",
+				Fields,
+				["bash", script],
+				Path.GetTempPath(),
+				TimeSpan.FromSeconds(10),
+				perQuery: true
+			);
+
+			var outcome = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("lamp", 3, new Dictionary<string, string>()), CancellationToken.None);
+
+			outcome.Hits.Single().Id.Should().Be("/stdin");
+		}
+		finally
+		{
+			File.Delete(script);
+		}
+	}
 }

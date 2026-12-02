@@ -88,6 +88,9 @@ public sealed partial class EsqlTarget(string name, EsClient client, string quer
 /// <c>{"v":1,"id":n,"query":"...","size":10,"queryId":"...","params":{...}}</c> and reads one line back, either
 /// <c>{"id":n,"dsl":{...},"index":"optional"}</c> or <c>{"id":n,"esql":"...","params":[{"name":value}]}</c> or
 /// <c>{"id":n,"error":"why"}</c>. judy then runs the request itself, so it records exactly what was sent.
+/// With <c>perQuery</c> the command is instead started once for each query, given that one line on standard input (which is then
+/// closed) and as environment variables, and stopped after its first line of output; the answer's <c>id</c> is optional then.
+/// That is slower, but a shell script can be a builder.
 /// </summary>
 public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 {
@@ -98,6 +101,7 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 	private readonly IReadOnlyList<string> _command;
 	private readonly string? _workingDirectory;
 	private readonly TimeSpan _timeout;
+	private readonly bool _perQuery;
 	private readonly SemaphoreSlim _turn = new(1, 1);
 	private Process? _process;
 	private readonly StringBuilder _stderr = new();
@@ -115,9 +119,11 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 		DocFields fields,
 		IReadOnlyList<string> command,
 		string? workingDirectory,
-		TimeSpan? timeout = null
+		TimeSpan? timeout = null,
+		bool perQuery = false
 	)
 	{
+		_perQuery = perQuery;
 		_name = name;
 		_client = client;
 		_defaultIndex = defaultIndex;
@@ -179,8 +185,8 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 
 	private async Task<JsonObject> AskAsync(SearchRequest request, CancellationToken cancellationToken)
 	{
-		var process = EnsureStarted();
 		var id = ++_next;
+		var process = _perQuery ? Start(request) : EnsureStarted();
 		var message = new JsonObject
 		{
 			["v"] = 1,
@@ -195,8 +201,18 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 		timeout.CancelAfter(_timeout);
 		try
 		{
-			await process.StandardInput.WriteLineAsync(message.ToJsonString().AsMemory(), timeout.Token).ConfigureAwait(false);
-			await process.StandardInput.FlushAsync(timeout.Token).ConfigureAwait(false);
+			try
+			{
+				await process.StandardInput.WriteLineAsync(message.ToJsonString().AsMemory(), timeout.Token).ConfigureAwait(false);
+				await process.StandardInput.FlushAsync(timeout.Token).ConfigureAwait(false);
+				if (_perQuery)
+					process.StandardInput.Close();
+			}
+			catch (IOException) when (_perQuery)
+			{
+				// a script that answered from the environment without reading standard input has already exited
+			}
+
 			while (true)
 			{
 				var line = await process.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false) ??
@@ -217,15 +233,20 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 
 				if (answer is null)
 					throw new InvalidOperationException("The query builder wrote a line that is not a JSON object.");
-				if (answer["id"]?.GetValue<long>() != id)
+				if (!_perQuery && answer["id"]?.GetValue<long>() != id)
 					continue; // an answer to an earlier request that timed out
 				return answer;
 			}
 		}
 		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 		{
-			Kill();
+			Kill(process);
 			throw new TimeoutException($"The query builder did not answer within {_timeout.TotalSeconds:0} seconds; it was stopped.{StderrTail()}");
+		}
+		finally
+		{
+			if (_perQuery)
+				Stop(process);
 		}
 	}
 
@@ -237,6 +258,14 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 	{
 		if (_process is { HasExited: false })
 			return _process;
+		return _process = Start(null);
+	}
+
+	/// <summary>Starts the command. For a per-query builder the request also goes into the environment, so a script need not parse JSON.</summary>
+	private Process Start(SearchRequest? request)
+	{
+		lock (_stderr)
+			_stderr.Clear();
 		// a relative path to the program ("./router.sh") is relative to the target's folder, not to wherever judy was started
 		var program = _command[0];
 		if (_workingDirectory is not null && !Path.IsPathRooted(program) && program.AsSpan().IndexOfAny('/', '\\') >= 0)
@@ -252,6 +281,15 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 		};
 		foreach (var arg in _command.Skip(1))
 			info.ArgumentList.Add(arg);
+		if (_perQuery && request is not null)
+		{
+			info.Environment["JUDY_QUERY"] = request.Query;
+			info.Environment["JUDY_SIZE"] = request.Size.ToString(System.Globalization.CultureInfo.InvariantCulture);
+			info.Environment["JUDY_QUERY_ID"] = request.QueryId ?? "";
+			foreach (var (key, value) in request.Params)
+				info.Environment["JUDY_PARAM_" + EnvName(key)] = value;
+		}
+
 		if (_workingDirectory is not null)
 			info.WorkingDirectory = _workingDirectory;
 		Process process;
@@ -276,8 +314,26 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 			}
 		};
 		process.BeginErrorReadLine();
-		_process = process;
 		return process;
+	}
+
+	/// <summary>A parameter name as an environment variable name: upper case, anything else an underscore.</summary>
+	private static string EnvName(string name) => new([.. name.Select(c => char.IsAsciiLetterOrDigit(c) ? char.ToUpperInvariant(c) : '_')]);
+
+	/// <summary>Ends a per-query process: it has answered, so it gets a moment to exit and is killed if it does not.</summary>
+	private static void Stop(Process process)
+	{
+		try
+		{
+			if (!process.HasExited && !process.WaitForExit(2000))
+				Kill(process);
+		}
+		catch (InvalidOperationException)
+		{
+			// already gone
+		}
+
+		process.Dispose();
 	}
 
 	private string StderrTail()
@@ -298,11 +354,11 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 		}
 	}
 
-	private void Kill()
+	private static void Kill(Process? process)
 	{
 		try
 		{
-			_process?.Kill(entireProcessTree: true);
+			process?.Kill(entireProcessTree: true);
 		}
 		catch (InvalidOperationException)
 		{
@@ -317,7 +373,7 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 		{
 			_process?.StandardInput.Close();
 			if (_process is { HasExited: false } && !_process.WaitForExit(2000))
-				Kill();
+				Kill(_process);
 		}
 		catch (InvalidOperationException)
 		{
