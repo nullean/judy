@@ -10,6 +10,7 @@ namespace Nullean.Judy.Scoring;
 /// <param name="Error">Why the search failed, if it did.</param>
 /// <param name="FirstRelevantRank">The rank of the first relevant document, or null.</param>
 /// <param name="Metrics">The query's metrics by name.</param>
+/// <param name="Mode">How the query was retrieved: lexical, semantic, hybrid or unknown.</param>
 /// <param name="Hits">The returned documents as marks, such as <c>3 /docs/a</c>.</param>
 public sealed record ResultItem(
 	string Id,
@@ -18,7 +19,8 @@ public sealed record ResultItem(
 	string? Error,
 	int? FirstRelevantRank,
 	IReadOnlyDictionary<string, double> Metrics,
-	IReadOnlyList<string> Hits
+	IReadOnlyList<string> Hits,
+	string? Mode = null
 );
 
 /// <summary>A run in the form of <c>{set}.{target}.results.yaml</c>: the run artifact, the baseline for a comparison and the file to snapshot.</summary>
@@ -74,7 +76,7 @@ public sealed class ResultsData
 			Items =
 			[
 				.. card.Queries.Select(
-					s => new ResultItem(s.Run.Query.Id, s.Run.Query.Q, s.Run.RequestHash, s.Run.Error, s.FirstRelevantRank, s.Metrics, s.Marks)
+					s => new ResultItem(s.Run.Query.Id, s.Run.Query.Q, s.Run.RequestHash, s.Run.Error, s.FirstRelevantRank, s.Metrics, s.Marks, s.Run.Mode)
 				),
 			],
 		};
@@ -126,6 +128,8 @@ public sealed class ResultsData
 				map.Add("q", item.Q);
 			if (item.RequestHash is not null)
 				map.Add("request", item.RequestHash);
+			if (item.Mode is not null)
+				map.Add("mode", item.Mode);
 			if (item.Error is not null)
 				map.Add("error", item.Error);
 			if (item.FirstRelevantRank is { } first)
@@ -169,7 +173,8 @@ public sealed class ResultsData
 					map["error"].AsString("error"),
 					map["first"].AsInt("first"),
 					ReadMeans(map["metrics"], "metrics"),
-					map["hits"].AsStringList("hits")
+					map["hits"].AsStringList("hits"),
+					map["mode"].AsString("mode")
 				)
 			);
 		}

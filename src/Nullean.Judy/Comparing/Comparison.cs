@@ -56,6 +56,12 @@ public sealed class Comparison
 	/// <summary>Both runs' label sets, when they differ: ranks computed on different labels are not comparable.</summary>
 	public string? LabelsWarning { get; init; }
 
+	/// <summary>
+	/// Set when the two runs have judged different shares of their top results. Unjudged documents count as not relevant, so a
+	/// run that surfaces documents nobody has judged (as semantic retrieval often does) is under-scored against one that does not.
+	/// </summary>
+	public string? JudgedWarning { get; init; }
+
 	/// <summary>The biggest gains, largest first.</summary>
 	public required IReadOnlyList<QueryDelta> Improved { get; init; }
 
@@ -104,6 +110,7 @@ public sealed class Comparison
 			PValue = pairs.Count == 0 ? null : RandomizationTest(deltas, iterations),
 			RequestsChanged = pairs.Count(p => p.RequestChanged),
 			Unpaired = unpaired,
+			JudgedWarning = JudgedGap(baseline, candidate),
 			LabelsWarning = baseline.Labels == candidate.Labels
 				? null
 				: $"the runs used different labels ({baseline.Labels} vs {candidate.Labels}); the numbers are not comparable",
@@ -111,6 +118,30 @@ public sealed class Comparison
 			Regressed = [.. pairs.Where(p => p.Delta < -eps).OrderBy(p => p.Delta).ThenBy(p => p.Id, StringComparer.Ordinal).Take(top)],
 		};
 	}
+
+	private static string? JudgedGap(ResultsData baseline, ResultsData candidate)
+	{
+		var key = baseline.Scorecard.Keys.FirstOrDefault(k => k.StartsWith("judged@", StringComparison.Ordinal));
+		if (key is null)
+			return null;
+		var candidateById = candidate.Items.ToDictionary(i => i.Id, StringComparer.Ordinal);
+		List<(double B, double C)> pairs = [];
+		foreach (var b in baseline.Items)
+		{
+			if (b.Metrics.TryGetValue(key, out var bv) && candidateById.TryGetValue(b.Id, out var c) && c.Metrics.TryGetValue(key, out var cv))
+				pairs.Add((bv, cv));
+		}
+
+		if (pairs.Count == 0)
+			return null;
+		var bm = pairs.Average(p => p.B);
+		var cm = pairs.Average(p => p.C);
+		return Math.Abs(bm - cm) < JudgedGapThreshold
+			? null
+			: $"{key} is {bm:0%} for the baseline and {cm:0%} for the candidate: the side with fewer judged results is under-scored, because unjudged documents count as not relevant. Run 'judy judge' to label them, then compare again";
+	}
+
+	private const double JudgedGapThreshold = 0.10;
 
 	/// <summary>
 	/// Two-sided paired randomization (sign-flip) test of the mean of <paramref name="deltas"/> against zero. With up to

@@ -16,8 +16,9 @@ public sealed record Hit(string Id, string? Title, string? Text, double? Score);
 
 /// <summary>The outcome of one search.</summary>
 /// <param name="Hits">The documents in rank order.</param>
+/// <param name="Mode">How the target says it retrieved: lexical, semantic or hybrid. Null leaves it to judy to work out from the request.</param>
 /// <param name="RequestJson">The request that was sent, when judy can see it; recorded so a change in ranking can be told from a change in the query.</param>
-public sealed record SearchOutcome(IReadOnlyList<Hit> Hits, string? RequestJson);
+public sealed record SearchOutcome(IReadOnlyList<Hit> Hits, string? RequestJson, string? Mode = null);
 
 /// <summary>Something that answers a query with a ranked list of documents.</summary>
 public interface ISearchTarget : IAsyncDisposable

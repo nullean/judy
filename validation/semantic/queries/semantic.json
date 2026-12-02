@@ -1,0 +1,1 @@
+{"size":"{{size}}","_source":["url","title","body"],"query":{"semantic":{"field":"body_semantic","query":"{{query}}"}}}

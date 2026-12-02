@@ -1,5 +1,6 @@
 using Nullean.Judy.Metrics;
 using Nullean.Judy.Model;
+using Nullean.Judy.Modes;
 using Nullean.Judy.Running;
 
 namespace Nullean.Judy.Scoring;
@@ -74,10 +75,24 @@ public sealed class Scorecard
 		}
 
 		var byTag = new List<KeyValuePair<string, GroupScore>>();
-		foreach (var tag in scores.SelectMany(s => s.Run.Query.Tags).Distinct(StringComparer.Ordinal))
-			byTag.Add(new(tag, Mean(metrics, scores.Where(s => s.Run.Query.Tags.Contains(tag)))));
+		var tagged = scores.Select(s => (Score: s, Tags: TagsOf(s.Run))).ToList();
+		foreach (var tag in tagged.SelectMany(t => t.Tags).Distinct(StringComparer.Ordinal))
+			byTag.Add(new(tag, Mean(metrics, tagged.Where(t => t.Tags.Contains(tag)).Select(t => t.Score))));
 
 		return new Scorecard { Metrics = metrics, Queries = scores, Overall = Mean(metrics, scores), ByTag = byTag, };
+	}
+
+	/// <summary>
+	/// The groups a query is reported in: the tags the set gives it, <c>words:1</c>, <c>words:2</c> or <c>words:3+</c> from its text, and
+	/// <c>mode:lexical</c>, <c>mode:semantic</c> or <c>mode:hybrid</c> when the run knows how it was retrieved.
+	/// </summary>
+	public static IReadOnlyList<string> TagsOf(QueryRun run)
+	{
+		List<string> tags = [.. run.Query.Tags];
+		tags.Add(QueryModes.WordsTag(run.Query.Q));
+		if (run.Mode is { } mode && mode != QueryModes.Unknown)
+			tags.Add("mode:" + mode);
+		return [.. tags.Distinct(StringComparer.Ordinal)];
 	}
 
 	/// <summary>The gates of <paramref name="set"/> that apply to <paramref name="target"/>, evaluated against the overall means.</summary>

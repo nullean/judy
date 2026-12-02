@@ -83,6 +83,30 @@ namespace Nullean.Judy.Cli
 				.ConfigureAwait(false);
 
 		/// <summary>
+		/// Compare retrieval modes query by query. Pass two or more targets that each retrieve one way (lexical, semantic, hybrid) and
+		/// optionally a router (a builder that picks per query, for example semantic only above two words). Reports each mode, the
+		/// oracle that takes the best mode for every query, the breakdown by query length, and how often the router chose wrongly.
+		/// </summary>
+		/// <param name="set">The judgement set.</param>
+		/// <param name="target">A target that retrieves one way (repeat for each mode).</param>
+		/// <param name="router">A target that chooses its mode per query.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="metric">The metric to compare. Defaults to nDCG.</param>
+		/// <param name="labels">all (the default) or human.</param>
+		/// <param name="format">text (the default) or json.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Modes(
+			[Argument] string set,
+			string[]? target = null,
+			string? router = null,
+			string? config = null,
+			string? metric = null,
+			string labels = "all",
+			string format = "text",
+			int concurrency = 4
+		) => await Cli().ModesAsync(set, target, router, config, metric, labels, format, concurrency, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// Have the LLM label the unjudged documents a target returns, and record them in {set}.llm.yaml. The model sees the
 		/// query, the intent and the document text, never the search request, scores or ranks.
 		/// </summary>

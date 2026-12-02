@@ -8,6 +8,7 @@ using Nullean.Judy.Configuration;
 using Nullean.Judy.Import;
 using Nullean.Judy.Judging;
 using Nullean.Judy.Model;
+using Nullean.Judy.Modes;
 using Nullean.Judy.Reporting;
 using Nullean.Judy.Running;
 using Nullean.Judy.Scoring;
@@ -153,6 +154,91 @@ internal sealed class JudyCli(
 
 			return maxRegression is { } allowed && comparison.MeanDelta < -allowed ? ExitCode.Failed : ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	/// <summary>
+	/// Runs targets that each retrieve one way (lexical, semantic, hybrid) and optionally a router that picks per query, and compares
+	/// them query by query: the best single mode, the oracle, the breakdown by query length, and how often the router chose wrongly.
+	/// </summary>
+	public async Task<int> ModesAsync(
+		string setPath,
+		string[]? targets,
+		string? router,
+		string? configPath,
+		string? metric,
+		string labels,
+		string format,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			CheckFormat(format);
+			if (targets is not { Length: >= 2 })
+				throw new FormatException("modes needs at least two --target values, each a target that retrieves one way (for example lexical and semantic).");
+			var (config, set, cache) = Load(setPath, configPath);
+			List<ResultsData> fixedRuns = [];
+			foreach (var spec in targets)
+				fixedRuns.Add((await ExecuteAsync(config, set, cache, spec, labels, null, concurrency, cancellationToken).ConfigureAwait(false)).Data);
+			var routed = router is null
+				? null
+				: (await ExecuteAsync(config, set, cache, router, labels, null, concurrency, cancellationToken).ConfigureAwait(false)).Data;
+			var report = ModeAnalysis.Compute(fixedRuns, routed, metric ?? DefaultMetric(fixedRuns[0]));
+			if (format == "json")
+				output.WriteLine(ModesJson(report).ToJsonString(Indented));
+			else
+				output.Write(ModeAnalysis.Text(report));
+			return ExitCode.Ok;
+		}).ConfigureAwait(false);
+
+	private static JsonObject ModesJson(ModeReport r)
+	{
+		var targets = new JsonArray();
+		foreach (var t in r.Targets)
+			targets.Add((JsonNode)new JsonObject { ["name"] = t.Name, ["mean"] = t.Mean, ["mode"] = t.Mode });
+		var buckets = new JsonArray();
+		foreach (var b in r.Buckets)
+		{
+			var means = new JsonObject();
+			foreach (var (name, mean) in b.Means)
+				means[name] = mean;
+			buckets.Add(
+				(JsonNode)new JsonObject { ["bucket"] = b.Bucket, ["queries"] = b.Queries, ["means"] = means, ["best"] = b.Best, ["oracle"] = b.Oracle }
+			);
+		}
+
+		JsonNode? router = null;
+		if (r.Router is { } x)
+		{
+			var byMode = new JsonArray();
+			foreach (var (mode, queries, mean) in x.ByMode)
+				byMode.Add((JsonNode)new JsonObject { ["mode"] = mode, ["queries"] = queries, ["mean"] = mean });
+			router = new JsonObject
+			{
+				["name"] = x.Name,
+				["mean"] = x.Mean,
+				["regret_vs_oracle"] = x.RegretVsOracle,
+				["gain_over_best_single"] = x.GainOverBestSingle,
+				["wrong_choices"] = x.WrongChoices,
+				["checkable"] = x.Judged,
+				["by_mode"] = byMode
+			};
+		}
+
+		var notes = new JsonArray();
+		foreach (var n in r.Notes)
+			notes.Add((JsonNode?)JsonValue.Create(n));
+		return new JsonObject
+		{
+			["metric"] = r.Metric,
+			["queries"] = r.Queries,
+			["targets"] = targets,
+			["oracle"] = r.Oracle,
+			["best_single"] = r.BestSingle,
+			["buckets"] = buckets,
+			["router"] = router,
+			["notes"] = notes
+		};
+	}
 
 	/// <summary>Has the LLM label the unjudged documents a target returns, filling the checked-in cache.</summary>
 	public async Task<int> JudgeAsync(
@@ -694,7 +780,7 @@ internal sealed class JudyCli(
 			set,
 			target,
 			config.Normalizer,
-			new RunOptions { Concurrency = concurrency, Params = parameters, K = k },
+			new RunOptions { Concurrency = concurrency, Params = parameters, K = k, SemanticFields = config.SemanticFields },
 			cancellationToken
 		).ConfigureAwait(false);
 		error.WriteLine($"ran {run.Queries.Count} queries against {target.Name} in {clock.Elapsed.TotalSeconds:0.0}s");
@@ -807,6 +893,7 @@ internal sealed class JudyCli(
 			["requests_changed"] = c.RequestsChanged,
 			["unpaired"] = c.Unpaired,
 			["labels_warning"] = c.LabelsWarning,
+			["judged_warning"] = c.JudgedWarning,
 			["improved"] = improved,
 			["regressed"] = regressed,
 		};
