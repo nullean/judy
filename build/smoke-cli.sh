@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Smoke-tests an installed judy: copies the offline example to a temporary folder, then runs, compares and gates it.
+# Usage: build/smoke-cli.sh <command that runs judy>...
+#   build/smoke-cli.sh ./tool/judy
+#   build/smoke-cli.sh dotnet dnx Nullean.Judy.Cli@1.2.3 --add-source ./feed --yes
+# Runs on bash 3.2 (macOS) and Git Bash (Windows).
+set -euo pipefail
+
+if [ "$#" -eq 0 ]; then
+  echo "usage: $0 <command that runs judy>..." >&2
+  exit 2
+fi
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+cp "$root"/examples/offline/* "$work"/
+cd "$work"
+
+fail() { echo "SMOKE FAILED: $*" >&2; exit 1; }
+
+# Runs judy with the given arguments; sets $out and $code.
+run() {
+  set +e
+  out="$("$@" 2>&1)"
+  code=$?
+  set -e
+  printf '$ %s\n%s\n[exit %s]\n' "$*" "$out" "$code"
+}
+
+run "$@" --version
+[ "$code" -eq 0 ] || fail "--version should exit 0"
+[ -n "$out" ] || fail "--version should print a version"
+
+run "$@" run fruit.judgements.yaml --target baseline --no-explain
+case "$out" in *"ndcg@5"*) ;; *) fail "run should print a scorecard with ndcg@5" ;; esac
+[ -e fruit.baseline.results.yaml ] || fail "run should write a results file"
+
+run "$@" run fruit.judgements.yaml --target candidate
+[ "$code" -eq 0 ] || fail "the candidate meets its gate, so run should exit 0"
+case "$out" in *"in plain words"*) ;; *) fail "run should add the in plain words block" ;; esac
+
+run "$@" compare fruit.baseline.results.yaml fruit.candidate.results.yaml
+[ "$code" -eq 0 ] || fail "compare should exit 0"
+case "$out" in *"3 better, 0 same, 0 worse"*) ;; *) fail "compare should report three better queries" ;; esac
+
+# A baseline that falls short of the gate fails with exit code 1.
+cat > gated.yaml <<'EOF_SET'
+name: fruit
+k: 5
+gates:
+  baseline: {ndcg@5: 0.99}
+EOF_SET
+sed -n '/^queries:/,$p' fruit.judgements.yaml >> gated.yaml
+run "$@" run gated.yaml --target baseline
+[ "$code" -eq 1 ] || fail "a breached gate should exit 1"
+case "$out" in *"FAIL"*) ;; *) fail "a breached gate should print FAIL" ;; esac
+
+run "$@" run fruit.judgements.yaml --target nosuchtarget
+[ "$code" -eq 2 ] || fail "an unknown target should exit 2"
+
+echo "smoke ok"
