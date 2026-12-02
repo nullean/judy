@@ -20,6 +20,7 @@ toc:
       - file: index.md
       - file: judgements.md
       - file: metrics.md
+      - file: glossary.md
       - file: targets.md
       - file: modes.md
       - file: reading-output.md

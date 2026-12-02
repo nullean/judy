@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>judy — Search relevance, measured</title>
-<meta name="description" content="Score judged queries against Elasticsearch, your own query builder or an HTTP API, compare a change query by query, and know whether the difference is real. One native binary."/>
+<title>judy — Measure, judge and improve your Elasticsearch search</title>
+<meta name="description" content="judy scores your Elasticsearch search against rated queries, asks an LLM to rate the rest, and tests every change before you ship it. One native binary."/>
 
 <!-- This page is copied verbatim over the generated index.html by scripts/docs-finish.sh, so it never goes through
      docs-builder's own head generation and carries its metadata by hand. Its links are relative, so it works under any path. -->
 <meta property="og:type" content="website"/>
-<meta property="og:title" content="judy — Search relevance, measured"/>
-<meta property="og:description" content="Know whether a search change made search better: paired comparison, a randomization test, lexical/semantic/hybrid analysis and an LLM that has to prove its suggestions."/>
+<meta property="og:title" content="judy — Measure, judge and improve your Elasticsearch search"/>
+<meta property="og:description" content="Score your search, rate the unrated results with an LLM, and test every change on queries the model never saw."/>
 <meta name="twitter:card" content="summary_large_image"/>
 <link rel="icon" type="image/svg+xml" href="images/brand/mark-small.svg"/>
 <link rel="icon" type="image/png" sizes="32x32" href="images/brand/png/mark-32.png"/>
@@ -164,6 +164,28 @@
   .formats td:first-child { color: var(--accent); white-space: nowrap; }
   .formats td { color: var(--muted); }
 
+  /* hero tabs: every pane shows without JavaScript; with it, one at a time */
+  .tabs { display: none; gap: 4px; flex-wrap: wrap; padding: 10px 12px 0; border-bottom: 1px solid var(--line-soft); }
+  .js .tabs { display: flex; }
+  .tabs button { font: inherit; font-size: 12px; color: var(--dim); background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+  .tabs button:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+  .js .panes .pane { display: none; }
+  .js .panes .pane.active { display: block; }
+  .pane + .pane { border-top: 1px solid var(--line-soft); }
+  .js .pane + .pane { border-top: 0; }
+  .pane-title { padding: 10px 16px 0; font-size: 12px; color: var(--accent-2); }
+  .js .pane-title { display: none; }
+  .js .panes { min-height: 25em; }
+  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 30px; }
+  .step { border: 1px solid var(--line-soft); border-radius: 12px; background: var(--bg2); padding: 20px; }
+  .step .n { color: var(--accent); font-size: 12px; }
+  .step h3 { font-family: var(--display); font-size: 19px; margin: 6px 0 8px; font-weight: 700; }
+  .step p { color: var(--muted); font-size: 13.5px; }
+  #works .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 700px) { #works .cards { grid-template-columns: minmax(0, 1fr); } }
+  .step pre { white-space: pre-wrap; word-break: break-word; margin-top: 14px; font-size: 11px; background: var(--bg); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
+  @media (max-width: 860px) { .steps { grid-template-columns: minmax(0, 1fr); } }
   .figure { margin: 30px 0 0; }
   .figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line-soft); border-radius: 14px; }
   @media (max-width: 700px) { .figure { overflow-x: auto; } .figure img { min-width: 720px; } }
@@ -211,31 +233,33 @@
 <section class="hero">
   <div class="wrap">
     <div>
-      <div class="kicker">Any index · LLM as a judge: EIS, Anthropic, OpenAI-compatible · Query DSL · ES|QL · your own query builder</div>
-      <h1>Know if a search change made search <em>better</em></h1>
+      <div class="kicker">For Elasticsearch · Query DSL · ES|QL · your own query builder</div>
+      <h1>Measure, judge and improve your Elasticsearch <em>search</em></h1>
       <p class="lead">
-        judy scores a set of judged queries against your search, compares a baseline with a candidate query by query,
-        and tells you whether the difference is real or noise. Where nobody has judged the results, an LLM labels them, without ever
-        seeing your search request. One native binary, on your laptop and in CI.
+        judy scores your search against queries that people have rated. It asks an LLM to rate the results nobody has rated.
+        It tests every change before you ship it, and it tells you if the change is real.
       </p>
       <div class="actions">
         <a class="btn primary" href="getting-started/">Get started →</a>
-        <a class="btn" href="workflow/compare/">See a comparison</a>
+        <a class="btn" href="getting-started/elasticsearch/">Try it on your index</a>
       </div>
       <p class="status">Pre-release: not on NuGet yet. Build it from source for now.</p>
     </div>
-    <div class="panel" aria-label="judy compare on the WANDS dataset">
-      <div class="panel-bar">● ● ●<span>judy compare lexical hybrid --set wands.judgements.yaml</span></div>
-<pre><span class="t-dim">ran 480 queries against lexical in 12.1s</span>
-<span class="t-dim">ran 480 queries against hybrid in 15.4s</span>
-<span class="t-hi">ndcg@10: lexical -&gt; hybrid over 479 paired queries</span>
+    <div class="panel" aria-label="What judy prints, one command at a time" id="demo">
+      <div class="panel-bar">● ● ●<span>real output, WANDS example dataset</span></div>
+      <div class="tabs" role="tablist" aria-label="Commands">
+        <button role="tab" aria-selected="true" aria-controls="p-compare" id="t-compare">compare</button>
+        <button role="tab" aria-selected="false" aria-controls="p-judge" id="t-judge">judge</button>
+        <button role="tab" aria-selected="false" aria-controls="p-diagnose" id="t-diagnose">diagnose</button>
+        <button role="tab" aria-selected="false" aria-controls="p-suggest" id="t-suggest">suggest</button>
+        <button role="tab" aria-selected="false" aria-controls="p-modes" id="t-modes">modes</button>
+      </div>
+      <div class="panes">
+        <div class="pane active" id="p-compare" role="tabpanel" aria-labelledby="t-compare">
+          <div class="pane-title">judy compare lexical hybrid</div>
+<pre><span class="t-hi">ndcg@10: lexical -&gt; hybrid over 479 paired queries</span>
   mean <span class="t-del">0.594</span> -&gt; <span class="t-add">0.661</span>  (+0.067)
-  <span class="t-add">244 better</span>, 146 same, <span class="t-bad">89 worse</span>   p = 0.0001 <span class="t-dim">(a real difference at 5%)</span>
-
-<span class="t-hi">most regressed</span>
-   <span class="t-bad">-0.721</span>  0.950 -&gt; 0.228  board game storage cabinet
-   <span class="t-bad">-0.642</span>  0.706 -&gt; 0.064  gurney  slade 56
-   <span class="t-bad">-0.569</span>  1.000 -&gt; 0.431  pennfield playhouse
+  <span class="t-add">244 better</span>, 146 same, <span class="t-bad">89 worse</span>   p = 0.0001
 
 <span class="t-hi">in plain words</span>
   hybrid is better than lexical, and the difference is
@@ -243,126 +267,9 @@
   goes up by 0.067 (11% more than the baseline's 0.594).
   A better average can hide queries that got worse, and
   here 19% did. Read 'most regressed' before you ship.</pre>
-    </div>
-  </div>
-</section>
-
-<section class="band" id="facts">
-  <div class="wrap">
-    <h2>Measured, not guessed</h2>
-    <p class="sub">A real run on WANDS, Wayfair's public product search dataset (MIT), used here as an example: judy works against any index, alias or data stream. 42,994 products, 480 queries, 231,873 human judgements, on Elasticsearch Serverless.</p>
-    <div class="stats">
-      <div class="stat"><b>12 s</b><span>to score 480 queries against one target</span></div>
-      <div class="stat"><b class="mint">p = 0.0001</b><span>lexical to hybrid, paired over 479 queries</span></div>
-      <div class="stat"><b>9 MB</b><span>native AOT binary on macOS arm64, no runtime</span></div>
-      <div class="stat"><b class="mint">0.923776715510</b><span>judy's mean nDCG@5 against <code>_rank_eval</code>'s 0.923776715535</span></div>
-    </div>
-  </div>
-</section>
-
-<section class="band" id="loop">
-  <div class="wrap">
-    <h2>A loop an agent can run, and a gate it cannot talk past</h2>
-    <p class="sub">
-      Judge, diagnose and suggest are three steps of one loop. The model does the creative part: it labels, explains and proposes.
-      judy does the part that has to be trusted: it runs every proposal against your judgements, on queries the model never saw, and
-      answers with a number, a p-value and an exit code. A bad idea cannot get through by sounding good.
-    </p>
-    <figure class="figure">
-      <img src="images/improvement-loop.svg" alt="The loop: measure, judge, diagnose, suggest, test on held-out queries, adopt only a measured win, repeat." width="1100" height="400"/>
-    </figure>
-    <div class="two" style="margin-top:30px">
-      <div>
-        <ul class="facts">
-          <li><strong>Deterministic where it counts.</strong> The proposals vary from run to run. The measurement does not: the same requests against the same judgements give the same numbers and the same p-value, from a fixed seed.</li>
-          <li><strong>Scriptable end to end.</strong> Every step is a command with <code>--format json</code>, <code>--dry-run</code>, <code>--max-calls</code> and an exit code, so an agent, a CI job or you in a shell can drive it.</li>
-          <li><strong>Proposals are files, not edits.</strong> Your configuration only changes when your script or your agent copies a variant over a template, after the gate says yes.</li>
-          <li><strong>The model sees only what it needs.</strong> The judge never sees the request. The advisors do, and the index mapping, but never the held-out queries.</li>
-        </ul>
-        <p class="sub">Judged queries wear out: a holdout you reuse every round stops being held out. Bring fresh judged queries now and then. <a href="llm/">LLM as a judge, diagnose and suggest →</a></p>
-      </div>
-      <div class="panel" aria-label="The loop as a shell script">
-        <div class="panel-bar">● ● ●<span>one round, in bash</span></div>
-<pre><span class="t-dim"># 1-2. measure, then label what nobody rated</span>
-judy run   wands.judgements.yaml --target lexical
-judy judge wands.judgements.yaml --target lexical --max-calls 100
-<span class="t-dim"># 3-4. why do the worst queries fail? what would help?</span>
-judy diagnose wands.judgements.yaml --target lexical
-judy suggest  wands.judgements.yaml --target lexical --variants 3
-<span class="t-dim"># 5. try the best variant as a new target, then gate it</span>
-judy compare lexical candidate --set wands.judgements.yaml \
-  --max-regression 0.01 <span class="t-add">&amp;&amp; adopt</span> <span class="t-dim">|| discard   # exit 0 or 1</span></pre>
-      </div>
-    </div>
-    <figure class="figure">
-      <img src="images/holdout.svg" alt="Bar chart of three suggested variants: min-should-match-75 lost 0.049 ndcg on held-out queries, phrase-boost-product-name gained 0.004, semantic-hybrid-product-semantic gained 0.037." width="1100" height="360"/>
-      <figcaption>A real <code>judy suggest</code> run on WANDS. The sensible-sounding idea lost on queries the model never saw; the one that used the unused <code>semantic_text</code> field won on both halves.</figcaption>
-    </figure>
-  </div>
-</section>
-
-<section class="band" id="why">
-  <div class="wrap">
-    <h2>What you get</h2>
-    <p class="sub">Everything runs from the command line, on files you can commit.</p>
-    <div class="cards">
-      <a class="card" href="llm/judging/">
-        <div class="card-kicker">LLM as a judge</div>
-        <div class="card-title">Rate the results nobody rated</div>
-        <p>A model labels unjudged results from the query and the document text only. Elastic Inference Service, Anthropic or any OpenAI-compatible endpoint.</p>
-      </a>
-      <a class="card" href="concepts/metrics/">
-        <div class="card-kicker">metrics</div>
-        <div class="card-title">Seven numbers, so a trade-off shows</div>
-        <p>Success@k, Precision, Recall, MRR, nDCG, ERR and Judged@k, which says how much of your top results anyone has judged.</p>
-      </a>
-      <a class="card" href="workflow/compare/">
-        <div class="card-kicker">paired</div>
-        <div class="card-title">Differences, not just scores</div>
-        <p>Per-query wins and losses, the most improved and most regressed queries, and a randomization test that says when a gain is noise.</p>
-      </a>
-      <a class="card" href="concepts/targets/">
-        <div class="card-kicker">targets</div>
-        <div class="card-title">Your search, however you build it</div>
-        <p>Query DSL, ES|QL, an HTTP API, a TREC run file, or your own query-building code, run once per query so a shell script can try it.</p>
-      </a>
-      <a class="card" href="concepts/modes/">
-        <div class="card-kicker">modes</div>
-        <div class="card-title">Lexical, semantic or hybrid, per query</div>
-        <p>judy works out how each query was answered, groups results by mode and length, and shows what a router is worth.</p>
-      </a>
-      <a class="card" href="llm/diagnose/">
-        <div class="card-kicker">LLM, checked</div>
-        <div class="card-title">Suggestions that have to win</div>
-        <p>The advisor sees the request and the index mapping. judy runs every proposal and measures it on queries the model never saw.</p>
-      </a>
-      <a class="card" href="workflow/ci/">
-        <div class="card-kicker">CI</div>
-        <div class="card-title">Gates and exit codes that mean something</div>
-        <p>A gate per target, <code>--max-regression</code>, a markdown step summary, and distinct exit codes for a breach and a failed search.</p>
-      </a>
-    </div>
-  </div>
-</section>
-
-<section class="band" id="judge">
-  <div class="wrap two">
-    <div>
-      <h2>An LLM as the judge</h2>
-      <p class="sub">
-        Rating every result by hand does not scale, and unjudged results count as not relevant, so the better a semantic search gets the
-        more it is punished. <code>judy judge</code> has a model label what nobody rated, and judy says how much that moved the score.
-      </p>
-      <ul class="facts">
-        <li><strong>Three backends.</strong> The Elastic Inference Service on your cluster, Anthropic, or any OpenAI-compatible endpoint.</li>
-        <li><strong>It cannot grade its own homework.</strong> The judge sees the query, the intent and the document text. Never the request, the scores or the ranks.</li>
-        <li><strong>Count first, cap the spend.</strong> <code>--dry-run</code> says how many calls and sends nothing; <code>--max-calls</code> stops at a limit.</li>
-        <li><strong>A human always wins.</strong> Labels are a cache in <code>{set}.llm.yaml</code>; <code>judy review</code> turns the ones you approve into human ratings.</li>
-      </ul>
-      <p class="sub"><code>judy diagnose</code> is a different question: it sees the request and asks why a query fails. <a href="llm/">Judge or diagnose? →</a></p>
-    </div>
-    <div class="panel" aria-label="judy judge">
-      <div class="panel-bar">● ● ●<span>judy judge wands.judgements.yaml --target hybrid</span></div>
+        </div>
+        <div class="pane" id="p-judge" role="tabpanel" aria-labelledby="t-judge">
+          <div class="pane-title">judy judge --target hybrid</div>
 <pre><span class="t-dim">557 documents need a label, which takes up to 179 calls
 to .anthropic-claude-4.5-haiku-chat_completion.
 Nothing was sent.</span>   (--dry-run)
@@ -371,62 +278,21 @@ Nothing was sent.</span>   (--dry-run)
 
   ndcg@10    <span class="t-add">0.666</span>   <span class="t-dim">(human labels only: 0.661)</span>
   judged@10  <span class="t-add">0.923</span>   <span class="t-dim">(human labels only: 0.886)</span></pre>
-    </div>
-  </div>
-</section>
+        </div>
+        <div class="pane" id="p-diagnose" role="tabpanel" aria-labelledby="t-diagnose">
+          <div class="pane-title">judy diagnose --target lexical</div>
+<pre><span class="t-dim">including the index mapping and settings (545 characters)</span>
 
-<section class="band" id="noise">
-  <div class="wrap two">
-    <div>
-      <h2>Is the difference real?</h2>
-      <p class="sub">
-        An average hides what happened. judy pairs every query with itself, so you see how many got better and how many got worse, and a
-        randomization test says whether the difference could be chance.
-      </p>
-      <ul class="facts">
-        <li><strong>Small sets are honest.</strong> Three queries that all improved still come back <code>p = 0.25</code>: not distinguishable from noise.</li>
-        <li><strong>Big sets are decisive.</strong> 479 paired queries and a +0.067 mean come back <code>p = 0.0001</code>.</li>
-        <li><strong>Regressions are listed.</strong> 89 of those 479 queries got worse. You get the worst five by name, before you ship.</li>
-      </ul>
-      <p class="sub"><a href="workflow/compare/">Comparing changes →</a></p>
-    </div>
-    <div>
-      <div class="panel" aria-label="A three-query comparison">
-        <div class="panel-bar">● ● ●<span>judy compare fruit.baseline.results.yaml fruit.candidate.results.yaml</span></div>
-<pre><span class="t-hi">ndcg@5: baseline -&gt; candidate over 3 paired queries</span>
-  mean <span class="t-del">0.638</span> -&gt; <span class="t-add">1.000</span>  (+0.362)
-  <span class="t-add">3 better</span>, 0 same, 0 worse   p = 0.25 <span class="t-dim">(not distinguishable from noise)</span></pre>
-      </div>
-      <div class="panel" aria-label="A gate breach">
-        <div class="panel-bar">● ● ●<span>judy run … --target baseline   (exit 1)</span></div>
-<pre><span class="t-hi">gates</span>
-  <span class="t-bad">FAIL</span> ndcg@5 0.638 &lt; 0.800
-  <span class="t-bad">FAIL</span> success@1 0.333 &lt; 0.500</pre>
-      </div>
-    </div>
-  </div>
-</section>
+<span class="t-hi">Query 135: "low profile loveseat recliner"</span>
+  Partial term matching dominates: the multi_match query
+  matches "low profile" alone, so beds outrank loveseats.
 
-<section class="band" id="llm">
-  <div class="wrap two">
-    <div>
-      <h2>Diagnose, then suggest, and every idea is tested</h2>
-      <p class="sub">
-        <code>judy diagnose</code> asks why the worst queries rank badly. <code>judy suggest</code> proposes new request templates.
-        Both see the request and the index mapping and settings, so they can say what is wrong with the <em>index</em> too.
-      </p>
-      <ul class="facts">
-        <li><strong>Shown the mapping, the model noticed</strong> that the index has a populated <code>semantic_text</code> field the query never used.</li>
-        <li><strong>The model only sees training queries.</strong> judy holds out 30%, runs every variant on both halves and flags a gain that does not carry over as likely overfit.</li>
-        <li><strong>Bad ideas are caught.</strong> <code>min-should-match-75</code> sounded sensible and lost 0.049 nDCG on the held-out queries (p = 0.03).</li>
-        <li><strong>Your configuration never changes.</strong> Variants are files next to the set.</li>
-      </ul>
-      <p class="sub"><a href="llm/diagnose/">Diagnose →</a> · <a href="llm/suggest/">Suggest →</a> · <a href="llm/">LLM as a judge, and how it differs from diagnose →</a></p>
-    </div>
-    <div class="panel" aria-label="judy suggest">
-      <div class="panel-bar">● ● ●<span>judy suggest wands.judgements.yaml --target lexical</span></div>
-<pre><span class="t-dim">including the index mapping and settings (556 characters)</span>
-<span class="t-hi">ndcg@10 on lexical: 0.594; holdout 144 queries</span>
+  <span class="t-add">Semantic field unused:</span> the index has product_semantic
+  (semantic_text), but the request does not query it.</pre>
+        </div>
+        <div class="pane" id="p-suggest" role="tabpanel" aria-labelledby="t-suggest">
+          <div class="pane-title">judy suggest --target lexical</div>
+<pre><span class="t-hi">ndcg@10 on lexical: 0.594; holdout 144 queries</span>
 
 variant                           train   holdout          verdict
 min-should-match-75               -0.006  <span class="t-bad">-0.049 (p=0.03)</span>  no gain
@@ -434,114 +300,157 @@ phrase-boost-product-name         +0.003  +0.004 (p=0.11)  better on both
 semantic-hybrid-product-semantic  <span class="t-add">+0.033</span>  <span class="t-add">+0.037 (p=0.00)</span>  better on both
 
 <span class="t-dim">Nothing was changed in your configuration.</span></pre>
-    </div>
-  </div>
-</section>
-
-<section class="band" id="dynamic">
-  <div class="wrap two">
-    <div>
-      <h2>Measure the queries you really send</h2>
-      <p class="sub">
-        Real search is rarely one static template. The application looks at the query and decides: short queries go lexical, long ones
-        semantic, a filter is added for the region, a boost depends on the tenant. A copy of that logic in a test drifts from production.
-      </p>
-      <p class="sub">
-        judy runs <strong>your query-building code</strong> once per query: the request in on standard input, a Query DSL body (or an
-        ES|QL query) out on the first line of standard output. judy sends the request itself, so it always knows exactly what was sent,
-        and any language works. Short-lived means a shell script, or an agent, can try a builder before building the real search.
-      </p>
-      <ul class="facts">
-        <li><strong>Short-lived by default.</strong> <code>echo '{"query":"salon chair"}' | ./router.sh</code> shows what a query builds. Set <code>lifetime: process</code> to keep one process and talk in JSON lines.</li>
-        <li><strong>States its mode.</strong> A builder may add <code>"mode": "semantic"</code>, which wins over what judy infers.</li>
-        <li><strong>The request is recorded.</strong> <code>*.requests.jsonl</code> holds the exact request for every query.</li>
-      </ul>
-      <p class="sub"><a href="workflow/dynamic-queries/">Dynamic query building →</a></p>
-    </div>
-    <div>
-      <div class="panel" aria-label="A query builder's conversation">
-        <div class="panel-bar">● ● ●<span>judy ⇄ ./router.sh</span></div>
-<pre><span class="t-dim">judy →</span> {"v":1,"id":1,"query":"salon chair","size":10,…}
-<span class="t-dim">← builder</span> {"id":1,<span class="t-add">"mode":"lexical"</span>,"dsl":{"size":10,"query":{
-  "multi_match":{"query":"salon chair","fields":["product_name^3", …]}}}}
-
-<span class="t-dim">judy →</span> {"v":1,"id":2,"query":"low profile loveseat recliner",…}
-<span class="t-dim">← builder</span> {"id":2,<span class="t-add">"mode":"semantic"</span>,"dsl":{"size":10,"query":{
-  "semantic":{"field":"product_semantic",
-              "query":"low profile loveseat recliner"}}}}</pre>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="band" id="modes">
-  <div class="wrap two">
-    <div>
-      <h2>Does your router pay off?</h2>
-      <p class="sub">
-        A <strong>router</strong> is the logic that decides, for each query, how to search it: lexical (matching words), semantic (matching
-        meaning) or hybrid (both). "Only go semantic above two words" is a router. <code>judy modes</code> runs each mode on its own, then
-        your router, and reports the oracle: the best mode for every query, which is the ceiling for any router.
-      </p>
-      <ul class="facts">
-        <li><strong>On WANDS, hybrid wins every length bucket</strong> and beats the router by 0.036 nDCG@10.</li>
-        <li><strong>Lexical beats semantic only on one-word queries</strong> (0.906 against 0.819, over 23 queries).</li>
-        <li><strong>Perfect routing would add 0.102.</strong> A smarter router has headroom; always running hybrid already captures most of it.</li>
-      </ul>
-      <p class="sub">Your data will differ. The point is that finding out takes a minute and a real number. <a href="concepts/modes/">Lexical, semantic and hybrid →</a></p>
-    </div>
-    <div class="panel" aria-label="judy modes">
-      <div class="panel-bar">● ● ●<span>judy modes … --router router</span></div>
+        </div>
+        <div class="pane" id="p-modes" role="tabpanel" aria-labelledby="t-modes">
+          <div class="pane-title">judy modes --router router</div>
 <pre><span class="t-hi">ndcg@10 over 479 queries</span>
-
   lexical                  <span class="t-del">0.595</span>
   semantic                 <span class="t-del">0.641</span>
   hybrid                   <span class="t-add">0.666</span>
   oracle (best per query)  0.733
   router                   0.631
 
-router vs oracle: -0.102 <span class="t-dim">(perfect routing would add 0.102)</span>
-router vs best single target (hybrid): <span class="t-bad">-0.036</span>
-
-<span class="t-hi">by query length</span>
-  words:1    23  lexical 0.906  semantic 0.819  hybrid <span class="t-add">0.922*</span>  router 0.906
-  words:2   108  lexical 0.619  semantic 0.681  hybrid <span class="t-add">0.692*</span>  router 0.619
-  words:3+  348  lexical 0.567  semantic 0.617  hybrid <span class="t-add">0.642*</span>  router 0.617
-
 <span class="t-hi">in plain words</span>
   Your router scores 0.631, 0.036 below always using
   hybrid: on this data routing does not pay off.</pre>
+        </div>
+      </div>
     </div>
   </div>
 </section>
 
-<section class="band" id="offline">
-  <div class="wrap two">
-    <div>
-      <h2>Offline mode</h2>
-      <p class="sub">
-        No cluster and no LLM needed. A target can be a TREC run file from an earlier system, so you can try the scoring on a laptop: three
-        queries, two run files, a scorecard, a gate and a paired comparison. When you are ready, point it at your index.
-      </p>
-      <div class="actions">
-        <a class="btn primary" href="getting-started/">Get started →</a>
-        <a class="btn" href="getting-started/elasticsearch/">Against Elasticsearch</a>
+<section class="band" id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="sub">Three steps. You need a list of queries, and a way to tell good results from bad ones.</p>
+    <div class="steps">
+      <div class="step">
+        <div class="n">1</div>
+        <h3>Write down what good looks like</h3>
+        <p>A judgement set lists queries and the results that answer them. A person gives each result a grade from 0 (wrong) to 3 (perfect).</p>
+<pre>- q: yellow fruit
+  ratings: {/banana: 3, /lemon: 2, /apple: 0}</pre>
+      </div>
+      <div class="step">
+        <div class="n">2</div>
+        <h3>Run the queries on your search</h3>
+        <p>judy sends every query to your index and scores the ranked results against the grades. It names the queries that found nothing.</p>
+<pre>judy run my.judgements.yaml --target current</pre>
+      </div>
+      <div class="step">
+        <div class="n">3</div>
+        <h3>Compare two versions</h3>
+        <p>judy scores both versions on the same queries. It says better, worse or no real difference, and it lists the queries that got worse.</p>
+<pre>judy compare current candidate --set my.judgements.yaml</pre>
       </div>
     </div>
-    <div class="panel" aria-label="A first run">
-      <div class="panel-bar">● ● ●<span>judy run fruit.judgements.yaml --target baseline</span></div>
-<pre><span class="t-dim">ran 3 queries against baseline in 0.0s</span>
-set fruit  target baseline  labels human
-queries 3 (3 scorable)
+    <p class="sub" style="margin-top:22px">New to the terms? <a href="concepts/glossary/">The glossary</a> explains each one, and <a href="concepts/metrics/">the metrics page</a> shows what each score means.</p>
+  </div>
+</section>
 
-<span class="t-hi">all</span>
-  success@1  0.333
-  success@3  1.000
-  mrr@5      0.667
-  ndcg@5     <span class="t-del">0.638</span>
-  recall@5   0.833
-  err@5      0.573
-  judged@5   0.467</pre>
+<section class="band" id="judge">
+  <div class="wrap two">
+    <div>
+      <h2>You do not have to rate every result yourself</h2>
+      <p class="sub">
+        A person must rate each result before it counts. A big index returns far more results than anyone can rate. An unrated
+        result counts as wrong, so a better search gets punished for finding results nobody rated.
+      </p>
+      <p class="sub">The LLM judge rates those results for you, and it shows how much its grades moved your score.</p>
+      <ul class="facts">
+        <li><strong>Three providers.</strong> The Elastic Inference Service, Anthropic, or any OpenAI-compatible endpoint.</li>
+        <li><strong>The judge never sees your search request.</strong> It sees the query and the document. It cannot grade its own homework.</li>
+        <li><strong>You set the cost.</strong> <code>--dry-run</code> counts the calls. <code>--max-calls</code> caps them.</li>
+        <li><strong>A human grade always wins.</strong> You can review each LLM grade and approve it.</li>
+      </ul>
+      <p class="sub"><a href="llm/judging/">The LLM judge →</a> · <a href="llm/">Judge or diagnose? →</a></p>
+    </div>
+    <div class="panel" aria-label="judy judge">
+      <div class="panel-bar">● ● ●<span>judy run … --target hybrid</span></div>
+<pre><span class="t-dim">before the judge</span>
+  ndcg@10    0.661
+  judged@10  0.886   <span class="t-dim">(11% of the top ten: no rating)</span>
+
+<span class="t-dim">after 178 LLM grades</span>
+  ndcg@10    <span class="t-add">0.666</span>   <span class="t-dim">(human grades only: 0.661)</span>
+  judged@10  <span class="t-add">0.923</span>   <span class="t-dim">(human grades only: 0.886)</span></pre>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="loop">
+  <div class="wrap">
+    <h2>Let an agent improve your search</h2>
+    <p class="sub">
+      Judge, diagnose and suggest make one loop. The model rates the results, explains the failures and proposes changes.
+      judy decides. It tests every proposal on queries the model never saw, and it answers with a number and an exit code.
+    </p>
+    <figure class="figure">
+      <img src="images/improvement-loop.svg" alt="The loop: measure, judge, diagnose, suggest, test on held-out queries, adopt only a measured win, repeat." width="1100" height="400"/>
+    </figure>
+    <ul class="facts" style="margin-top:26px">
+      <li><strong>The model proposes. judy decides.</strong> The proposals vary from run to run. The measurement is the same every time.</li>
+      <li><strong>Every step is a command.</strong> Each has an exit code, and most have <code>--format json</code> and <code>--dry-run</code>. A script or an agent can run the loop.</li>
+      <li><strong>Your configuration stays as it is.</strong> A proposal is a file. You adopt it after the test says yes.</li>
+    </ul>
+    <figure class="figure">
+      <img src="images/holdout.svg" alt="Three suggested changes tested on queries the model never saw. min-should-match-75 lost 0.049 ndcg, phrase-boost-product-name gained 0.004, semantic-hybrid-product-semantic gained 0.037." width="1100" height="360"/>
+      <figcaption>A real <code>judy suggest</code> run. The change that sounded sensible lost on new queries. The change that used the unused <code>semantic_text</code> field won.</figcaption>
+    </figure>
+    <p class="sub"><a href="llm/diagnose/">Diagnose →</a> · <a href="llm/suggest/">Suggest →</a></p>
+  </div>
+</section>
+
+<section class="band" id="works">
+  <div class="wrap">
+    <h2>Works with how you search</h2>
+    <p class="sub">judy sends your own requests to Elasticsearch, so it measures the search you run.</p>
+    <div class="cards">
+      <a class="card" href="concepts/targets/">
+        <div class="card-kicker">Query DSL and ES|QL</div>
+        <div class="card-title">Your request, as a template</div>
+        <p>Put <code>{{query}}</code> in a request body. judy fills it in for every query.</p>
+      </a>
+      <a class="card" href="workflow/dynamic-queries/">
+        <div class="card-kicker">your own code</div>
+        <div class="card-title">The queries your app builds</div>
+        <p>judy runs your query-building code once per query. It works in any language, and a shell script can try it.</p>
+      </a>
+      <a class="card" href="concepts/modes/">
+        <div class="card-kicker">lexical, semantic, hybrid</div>
+        <div class="card-title">Does a router pay off?</div>
+        <p>judy tells you how each query was answered. It shows if choosing a mode per query beats one mode for all.</p>
+      </a>
+      <a class="card" href="workflow/ci/">
+        <div class="card-kicker">CI</div>
+        <div class="card-title">A gate for every pull request</div>
+        <p>Set a minimum score. A run below it exits with code 1, and judy writes a summary for the pull request.</p>
+      </a>
+    </div>
+    <p class="sub" style="margin-top:22px">judy also scores any search API over HTTP, and the run files that other tools write (TREC format).</p>
+  </div>
+</section>
+
+<section class="band" id="start">
+  <div class="wrap two">
+    <div>
+      <h2>Start in a few minutes</h2>
+      <p class="sub">
+        One command downloads an example dataset (WANDS, 480 rated queries), creates an index and loads it. Then you can run every
+        command on this page.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="getting-started/elasticsearch/">Try the example →</a>
+        <a class="btn" href="getting-started/offline/">Offline mode, no cluster</a>
+      </div>
+    </div>
+    <div class="panel" aria-label="One command setup">
+      <div class="panel-bar">● ● ●<span>one command</span></div>
+<pre>judy import wands --url env:ES_URL --api-key env:ES_API_KEY
+
+<span class="t-dim">wands.judgements.yaml: 480 queries, 231873 judgements
+loading 42994 products into judy-wands …
+judy-wands: 42994 products</span></pre>
     </div>
   </div>
 </section>
@@ -559,5 +468,28 @@ queries 3 (3 scorable)
   </div>
 </footer>
 
+<script>
+(function () {
+  var root = document.documentElement; root.classList.add('js');
+  var tabs = [].slice.call(document.querySelectorAll('#demo [role=tab]'));
+  var panes = [].slice.call(document.querySelectorAll('#demo .pane'));
+  var i = 0, timer = null;
+  function show(n) {
+    i = n;
+    tabs.forEach(function (t, k) { t.setAttribute('aria-selected', k === n ? 'true' : 'false'); t.tabIndex = k === n ? 0 : -1; });
+    panes.forEach(function (p, k) { p.classList.toggle('active', k === n); });
+  }
+  function stop() { if (timer) { clearInterval(timer); timer = null; } }
+  function start() {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    stop(); timer = setInterval(function () { show((i + 1) % tabs.length); }, 6000);
+  }
+  tabs.forEach(function (t, k) { t.addEventListener('click', function () { stop(); show(k); }); });
+  var demo = document.getElementById('demo');
+  demo.addEventListener('mouseenter', stop); demo.addEventListener('focusin', stop);
+  demo.addEventListener('mouseleave', start);
+  show(0); start();
+})();
+</script>
 </body>
 </html>
