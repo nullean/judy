@@ -35,6 +35,11 @@ internal static class Factories
 					throw new FormatException($"{what}.command is required: the program and its arguments, as a list.");
 				var cwd = s["cwd"].AsString($"{what}.cwd");
 				var seconds = s["timeout_seconds"].AsInt($"{what}.timeout_seconds");
+				var lifetime = s["lifetime"].AsString($"{what}.lifetime") ?? "query";
+				if (lifetime is not ("process" or "query"))
+					throw new FormatException(
+						$"{what}.lifetime must be query (the command is started for each query, the default) or process (one long-lived command that reads a line per query)."
+					);
 				return new BuilderTarget(
 					target.Name,
 					Cluster(config, s, what),
@@ -42,7 +47,8 @@ internal static class Factories
 					config.Docs,
 					command,
 					cwd is null ? config.BaseDirectory : config.ResolvePath(cwd),
-					seconds is null ? null : TimeSpan.FromSeconds(seconds.Value)
+					seconds is null ? null : TimeSpan.FromSeconds(seconds.Value),
+					lifetime == "process"
 				);
 			case "http":
 				return CreateHttp(config, target, s, what);
