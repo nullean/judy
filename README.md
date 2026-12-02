@@ -3,15 +3,83 @@
 Search relevance judgements, ranking metrics and LLM relevance judging. Point it at a search endpoint or at
 Elasticsearch (Query DSL or ES|QL), score a set of judged queries, and compare a baseline with a candidate.
 
-**Status: scaffold.** The repository builds, tests and packs; the relevance features are not written yet. The plan is:
+**Status: working locally, not released.** The engine and CLI are built and tested against fakes and TREC run files.
+The Elasticsearch requests (Query DSL, ES|QL, `_inference`) and the Anthropic and OpenAI-compatible backends have not
+yet been run against a live service, so treat them as untested until you have.
 
-| Piece | What it will do |
+## Try it with no cluster
+
+`examples/offline` scores two TREC run files against a tiny judgement set:
+
+```sh
+dotnet build -c Release src/Nullean.Judy.Cli
+J=$PWD/.artifacts/bin/Nullean.Judy.Cli/release/judy
+cd examples/offline
+$J run fruit.judgements.yaml --target baseline    # scorecard, exit 1 if a gate is breached
+$J run fruit.judgements.yaml --target candidate
+$J compare fruit.baseline.results.yaml fruit.candidate.results.yaml   # paired, with a randomization test
+```
+
+## Commands
+
+| Command | What it does |
 |---|---|
-| Judgement sets | Graded (0-3) YAML, with TREC qrels and run import and export, and importers for the older JSON and CSV formats |
-| Metrics | Success@k, Precision/Recall@k, MRR, nDCG, ERR and Judged@k, overall and per tag |
-| Targets | `http` (black box), `dsl`, `esql` and `builder` (your code emits the request), with every request recorded |
-| `judy run` / `judy compare` | Scorecards, gates with an exit code, and paired per-query comparison with a significance test |
-| LLM judge | EIS, Anthropic and OpenAI-compatible backends, a checked-in cache, and calibration against human labels |
+| `judy run <set> --target t` | Runs the set, prints the scorecard (`--format text\|md\|json`), writes `{set}.{target}.results.yaml` and, when judy built the request, `.requests.jsonl`. Exit 1 when a gate is breached, 3 when searches failed. Appends markdown to `$GITHUB_STEP_SUMMARY` when set. |
+| `judy compare <baseline> <candidate>` | Each side is a results file, or a target to run now (needs `--set`). Per-query deltas, wins/losses, a paired randomization test, `--max-regression` for a CI gate. `name:key=value` runs a target with a parameter changed. |
+| `judy judge <set> --target t` | The LLM labels unjudged top-k documents into `{set}.llm.yaml`. `--dry-run` counts calls first; `--max-calls` caps spend. |
+| `judy review <set>` | Approve, reject or skip each LLM label. An approved label counts as a human rating. |
+| `judy import docs-builder\|website-search\|trec` | Convert older judgement lists. |
+| `judy export trec\|run` | Write topics/qrels, or a results file's run, for trec_eval or ranx. |
+
+Exit codes: 0 ok, 1 a gate breached or a comparison regressed, 2 usage or an invalid file, 3 an IO error or failed searches.
+
+## Judgement sets
+
+```yaml
+name: fruit
+k: 5                         # depth
+gates:                       # per target; a breach exits 1
+  candidate: {ndcg@5: 0.7, success@1: 0.5}
+queries:
+  - q: yellow fruit
+    id: q1                   # optional stable key; defaults to q
+    intent: wants fruits that are yellow   # optional; the LLM judge reads it
+    tags: [colour]           # metrics are also reported per tag
+    ratings: {/banana: 3, /lemon: 2, /apple: 0}   # grades 0-3
+  - q: citrus
+    relevant: [/lemon, /orange]               # shorthand: grade 1
+```
+
+Metrics: Success@k, Precision@k, Recall@k, MRR@k, nDCG@k (exponential gain, normalised by all judged documents), ERR@k
+and Judged@k. Queries with no relevant document are counted and left out of the means.
+
+## Configuration: `judy.yaml`
+
+```yaml
+clusters:
+  dev: {url: env:ES_URL, api_key: env:ES_API_KEY}     # secrets are env: references only
+targets:
+  full:    {dsl:     {cluster: dev, index: docs, file: queries/full.json}}   # {{query}} {{size}} {{params.x}}
+  esql:    {esql:    {cluster: dev, file: queries/full.esql}}                # ?query ?size ?x
+  dynamic: {builder: {cluster: dev, index: docs, command: [node, build-query.js]}}
+  api:     {http:    {url: "https://example.test/search?q={{query}}", hits: "$.results", id: url}}
+  replay:  {run:     {file: earlier.run}}                                    # a TREC run file
+docs: {id: url, title: title, text: [summary, body]}   # how ids and text are read from hits
+judge: {provider: anthropic}   # or openai (base_url, model) or eis (cluster, inference_id)
+```
+
+A `builder` is a long-lived process: judy writes one JSON line per query
+(`{"v":1,"id":1,"query":"...","size":10,"queryId":"q1","params":{}}`) and reads one back that echoes the `id` and carries
+either `{"dsl":{...}}` or `{"esql":"...","params":[...]}`. judy runs the request, so it always knows what was sent.
+
+The LLM judge sees the query, the optional `intent` and each document's title and text. It never sees the request, scores
+or ranks.
+
+## Known limits
+
+- Documents that are judged but absent from the index are not detected; they count as misses.
+- Imported alternates (website-search) all get grade 3.
+- No JUnit output, `diagnose` or `--calibrate` yet.
 
 ## Develop
 

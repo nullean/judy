@@ -1,0 +1,282 @@
+using System.Text.Json.Nodes;
+using AwesomeAssertions;
+using Nullean.Judy.Cli;
+using Nullean.Judy.Judging;
+using Nullean.Judy.Running;
+
+namespace Nullean.Judy.Tests;
+
+/// <summary>Drives the commands end to end in a scratch folder, with TREC run files as the targets so no cluster is needed.</summary>
+public class CliTests
+{
+	private const string Set =
+		"""
+		name: fruit
+		k: 5
+		gates:
+		  candidate: {ndcg@5: 0.7, success@1: 0.5}
+		  baseline: {success@1: 0.5}
+		queries:
+		  - q: yellow fruit
+		    id: q1
+		    ratings: {/banana: 3, /lemon: 2, /apple: 0}
+		  - q: red fruit
+		    id: q2
+		    ratings: {/apple: 3, /cherry: 3, /banana: 0}
+		  - q: citrus
+		    id: q3
+		    ratings: {/lemon: 3, /orange: 3}
+		""";
+
+	private const string Baseline =
+		"q1 Q0 /apple 1 9 b\nq1 Q0 /lemon 2 8 b\nq1 Q0 /banana 3 7 b\nq2 Q0 /banana 1 9 b\nq2 Q0 /apple 2 8 b\nq3 Q0 /pear 1 9 b\nq3 Q0 /lemon 2 8 b\n";
+
+	private const string Candidate =
+		"q1 Q0 /banana 1 9 c\nq1 Q0 /lemon 2 8 c\nq2 Q0 /apple 1 9 c\nq2 Q0 /cherry 2 8 c\nq3 Q0 /lemon 1 9 c\nq3 Q0 /orange 2 8 c\n";
+
+	private const string Config = "targets:\n  baseline: {run: {file: baseline.run}}\n  candidate: {run: {file: candidate.run}}\n";
+
+	private sealed class Scratch : IDisposable
+	{
+		public string Dir { get; } = Directory.CreateTempSubdirectory("judy-").FullName;
+		public StringWriter Out { get; } = new();
+		public StringWriter Err { get; } = new();
+
+		public Scratch(string config = Config)
+		{
+			File.WriteAllText(Path.Combine(Dir, "fruit.judgements.yaml"), Set);
+			File.WriteAllText(Path.Combine(Dir, "baseline.run"), Baseline);
+			File.WriteAllText(Path.Combine(Dir, "candidate.run"), Candidate);
+			File.WriteAllText(Path.Combine(Dir, "judy.yaml"), config);
+		}
+
+		public JudyCli Cli(
+			Func<string, string?>? env = null,
+			Func<Nullean.Judy.Configuration.JudyConfig, Nullean.Judy.Configuration.TargetConfig, ISearchTarget>? target = null,
+			Func<Nullean.Judy.Configuration.JudyConfig, string?, string?, LlmJudge>? judge = null
+		) => new(Out, Err, Dir, env ?? (_ => null), target, judge);
+
+		public string Read(string name) => File.ReadAllText(Path.Combine(Dir, name));
+
+		public void Dispose() => Directory.Delete(Dir, true);
+	}
+
+	[Test]
+	public async Task Run_scores_hand_computed_values_and_writes_results()
+	{
+		using var s = new Scratch();
+
+		var code = await s.Cli().RunAsync("fruit.judgements.yaml", "baseline", null, null, "json", "all", null, 2, CancellationToken.None);
+
+		// baseline gate success@1 >= 0.5 is breached: no query has a relevant first hit
+		code.Should().Be(ExitCode.Failed);
+		var json = JsonNode.Parse(s.Out.ToString())!;
+		// q1 dcg = 3/log2(3) + 7/log2(4) = 5.3928; ideal = 7 + 3/log2(3) = 8.8928 -> 0.6064; q2 and q3 as in the docs example
+		json["scorecard"]!["success@1"]!.GetValue<double>().Should().Be(0);
+		json["scorecard"]!["success@3"]!.GetValue<double>().Should().Be(1);
+		json["scorecard"]!["ndcg@5"]!.GetValue<double>().Should().BeApproximately(0.4601, 1e-3);
+		json["gates"]![0]!["passed"]!.GetValue<bool>().Should().BeFalse();
+		File.Exists(Path.Combine(s.Dir, "fruit.baseline.results.yaml")).Should().BeTrue();
+	}
+
+	[Test]
+	public async Task A_passing_run_exits_zero()
+	{
+		using var s = new Scratch();
+
+		var code = await s.Cli().RunAsync("fruit.judgements.yaml", "candidate", null, null, "text", "all", null, 2, CancellationToken.None);
+
+		code.Should().Be(ExitCode.Ok);
+		s.Out.ToString().Should().Contain("ndcg@5     1.000").And.Contain("ok   ndcg@5");
+	}
+
+	[Test]
+	public async Task Run_appends_markdown_to_the_github_step_summary()
+	{
+		using var s = new Scratch();
+		var summary = Path.Combine(s.Dir, "summary.md");
+
+		await s.Cli(n => n == "GITHUB_STEP_SUMMARY" ? summary : null).RunAsync(
+			"fruit.judgements.yaml",
+			"candidate",
+			null,
+			null,
+			"text",
+			"all",
+			null,
+			2,
+			CancellationToken.None
+		);
+
+		File.ReadAllText(summary).Should().Contain("ndcg@5").And.Contain("|");
+	}
+
+	[Test]
+	public async Task Compare_of_two_results_files_reports_the_paired_delta_and_can_gate()
+	{
+		using var s = new Scratch();
+		await s.Cli().RunAsync("fruit.judgements.yaml", "baseline", null, null, "text", "all", null, 2, CancellationToken.None);
+		await s.Cli().RunAsync("fruit.judgements.yaml", "candidate", null, null, "text", "all", null, 2, CancellationToken.None);
+		s.Out.GetStringBuilder().Clear();
+
+		var improved = await s.Cli().CompareAsync(
+			null,
+			"fruit.baseline.results.yaml",
+			"fruit.candidate.results.yaml",
+			null,
+			null,
+			"all",
+			0.01,
+			"json",
+			2,
+			CancellationToken.None
+		);
+		var json = JsonNode.Parse(s.Out.ToString())!;
+
+		improved.Should().Be(ExitCode.Ok);
+		json["wins"]!.GetValue<int>().Should().Be(3);
+		json["delta"]!.GetValue<double>().Should().BeApproximately(0.5399, 1e-3);
+		// exact randomization over 3 pairs: only the all-positive and all-negative sign patterns reach the observed |mean|, 2/8
+		json["p_value"]!.GetValue<double>().Should().BeApproximately(0.25, 1e-9);
+
+		// the other way round is a regression past the allowed 0.01
+		var regressed = await s.Cli().CompareAsync(
+			null,
+			"fruit.candidate.results.yaml",
+			"fruit.baseline.results.yaml",
+			null,
+			null,
+			"all",
+			0.01,
+			"text",
+			2,
+			CancellationToken.None
+		);
+		regressed.Should().Be(ExitCode.Failed);
+	}
+
+	[Test]
+	public async Task Compare_runs_a_side_that_is_a_target_and_needs_the_set()
+	{
+		using var s = new Scratch();
+
+		var without = await s.Cli().CompareAsync(null, "baseline", "candidate", null, null, "all", null, "text", 2, CancellationToken.None);
+		var with = await s.Cli().CompareAsync("fruit.judgements.yaml", "baseline", "candidate", null, null, "all", null, "text", 2, CancellationToken.None);
+
+		without.Should().Be(ExitCode.Usage);
+		s.Err.ToString().Should().Contain("--set");
+		with.Should().Be(ExitCode.Ok);
+	}
+
+	[Test]
+	public async Task Bad_inputs_exit_with_usage_and_a_message()
+	{
+		using var s = new Scratch();
+
+		(await s.Cli().RunAsync("missing.judgements.yaml", "baseline", null, null, "text", "all", null, 1, CancellationToken.None)).Should().NotBe(ExitCode.Ok);
+		(await s.Cli().RunAsync("fruit.judgements.yaml", "nope", null, null, "text", "all", null, 1, CancellationToken.None)).Should().Be(ExitCode.Usage);
+		(await s.Cli().RunAsync("fruit.judgements.yaml", "baseline", null, null, "xml", "all", null, 1, CancellationToken.None)).Should().Be(ExitCode.Usage);
+		(await s.Cli().RunAsync("fruit.judgements.yaml", "baseline", null, null, "text", "some", null, 1, CancellationToken.None)).Should().Be(ExitCode.Usage);
+		s.Err.ToString().Should().Contain("error:");
+	}
+
+	[Test]
+	public async Task Trec_export_then_import_round_trips_the_set_and_a_run_export_is_trec_eval_shaped()
+	{
+		using var s = new Scratch();
+
+		s.Cli().ExportTrec("fruit.judgements.yaml", "trec").Should().Be(ExitCode.Ok);
+		s.Cli().ImportTrec("trec/fruit.topics", "trec/fruit.qrels", "back.judgements.yaml", "fruit", 5).Should().Be(ExitCode.Ok);
+		var back = s.Read("back.judgements.yaml");
+		back.Should().Contain("yellow fruit").And.Contain("/cherry").And.Contain("k: 5");
+
+		await s.Cli().RunAsync("fruit.judgements.yaml", "candidate", null, null, "text", "all", null, 1, CancellationToken.None);
+		s.Cli().ExportRun("fruit.candidate.results.yaml", "out.run").Should().Be(ExitCode.Ok);
+		s
+			.Read("out.run")
+			.ReplaceLineEndings("\n")
+			.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+			.Should()
+			.HaveCount(6)
+			.And
+			.OnlyContain(l => l.Split(' ').Length == 6);
+	}
+
+	[Test]
+	public async Task Judge_labels_unjudged_hits_into_the_cache_and_review_promotes_them()
+	{
+		using var s = new Scratch();
+
+		ISearchTarget Target(Nullean.Judy.Configuration.JudyConfig c, Nullean.Judy.Configuration.TargetConfig t) =>
+			new DelegateTarget(
+				"fake",
+				(r, _) => Task.FromResult(
+					new SearchOutcome([new Hit("/banana", "Banana", "A yellow fruit.", null), new Hit("/kiwi", "Kiwi", "A green fruit.", null)], null)
+				)
+			);
+
+		var chat = new ScriptedChat("""[{"doc":"d1","grade":3,"reason":"yellow"}]""");
+
+		LlmJudge Judge(Nullean.Judy.Configuration.JudyConfig c, string? p, string? m) => new(chat);
+
+		var code = await s.Cli(target: Target, judge: Judge).JudgeAsync(
+			"fruit.judgements.yaml",
+			"candidate",
+			null,
+			null,
+			null,
+			10,
+			false,
+			1,
+			CancellationToken.None
+		);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		// /banana is human-rated in q1, so only /kiwi needs a label; the prompt must carry the query and never a request or score
+		chat.Prompts.Should().NotBeEmpty();
+		chat.Prompts.Should().OnlyContain(p => !p.Contains("score", StringComparison.OrdinalIgnoreCase) && !p.Contains("_search", StringComparison.Ordinal));
+		var cache = s.Read("fruit.llm.yaml");
+		cache.Should().Contain("/kiwi");
+		var calls = chat.Prompts.Count;
+
+		// a second run is served from the cache: no new calls
+		await s.Cli(target: Target, judge: Judge).JudgeAsync("fruit.judgements.yaml", "candidate", null, null, null, 10, false, 1, CancellationToken.None);
+		chat.Prompts.Count.Should().Be(calls);
+
+		s.Cli().Review("fruit.judgements.yaml", null, new StringReader("a\na\na\n")).Should().Be(ExitCode.Ok);
+		s.Read("fruit.llm.yaml").Should().Contain("approved");
+	}
+
+	[Test]
+	public async Task Dry_run_sends_nothing()
+	{
+		using var s = new Scratch();
+		var chat = new ScriptedChat("[]");
+
+		var code = await s.Cli(
+			target: (_, _) => new DelegateTarget(
+				"fake",
+				(_, _) => Task.FromResult(new SearchOutcome([new Hit("/kiwi", "Kiwi", "A green fruit.", null)], null))
+			),
+			judge: (_, _, _) => new LlmJudge(chat)
+		).JudgeAsync("fruit.judgements.yaml", "candidate", null, null, null, 10, true, 1, CancellationToken.None);
+
+		code.Should().Be(ExitCode.Ok);
+		chat.Prompts.Should().BeEmpty();
+		s.Out.ToString().Should().Contain("Nothing was sent");
+		File.Exists(Path.Combine(s.Dir, "fruit.llm.yaml")).Should().BeFalse();
+	}
+
+	private sealed class ScriptedChat(string answer) : IChatClient
+	{
+		public List<string> Prompts { get; } = [];
+
+		public string Model => "fake-model";
+
+		public Task<string> CompleteAsync(string system, string user, CancellationToken cancellationToken)
+		{
+			Prompts.Add(user);
+			return Task.FromResult(answer);
+		}
+	}
+}

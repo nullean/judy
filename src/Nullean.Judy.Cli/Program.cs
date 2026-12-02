@@ -3,14 +3,16 @@ using Nullean.Judy.Cli;
 
 var app = new ArghApp();
 app.Map<JudyCommands>();
+app.MapNamespace<ImportCommands>("import");
+app.MapNamespace<ExportCommands>("export");
 
 return await app.RunAsync(args);
 
 namespace Nullean.Judy.Cli
 {
 	/// <summary>
-	/// judy: search relevance judgements, metrics and LLM judging. Exit codes: 0 ok, 1 a gate was breached, 2 usage,
-	/// 3 IO error.
+	/// judy: search relevance judgements, metrics and LLM judging. Exit codes: 0 ok, 1 a gate was breached or a comparison
+	/// regressed, 2 usage or an invalid file, 3 an IO error or failed searches.
 	/// </summary>
 	internal sealed class JudyCommands
 	{
@@ -27,5 +29,128 @@ namespace Nullean.Judy.Cli
 			output.WriteLine($"{JudyInfo.CommandName} {version}");
 			return 0;
 		}
+
+		/// <summary>
+		/// Run a judgement set against a target and print the scorecard. Writes {set}.{target}.results.yaml next to the set,
+		/// and the search requests judy could see to {set}.{target}.requests.jsonl. Exit 1 when a gate is breached, 3 when
+		/// searches failed.
+		/// </summary>
+		/// <param name="set">The judgement set, *.judgements.yaml.</param>
+		/// <param name="target">The target from judy.yaml, optionally with parameter overrides: name or name:key=value,key=value.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="output">The folder for the results file. Defaults to the set's folder.</param>
+		/// <param name="format">text (the default), md or json.</param>
+		/// <param name="labels">all (the default) counts LLM labels from the cache where no human rating exists; human ignores them.</param>
+		/// <param name="k">The depth, overriding the set's.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Run(
+			[Argument] string set,
+			string target,
+			string? config = null,
+			string? output = null,
+			string format = "text",
+			string labels = "all",
+			int? k = null,
+			int concurrency = 4
+		) => await Cli().RunAsync(set, target, config, output, format, labels, k, concurrency, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
+		/// Compare a baseline with a candidate, per query: the mean, wins and losses, the most improved and regressed queries,
+		/// and a paired randomization test. Each side is a results file, or a target to run now (which needs --set).
+		/// </summary>
+		/// <param name="baseline">A results file, or a target name.</param>
+		/// <param name="candidate">A results file, or a target name (name:key=value runs it with a parameter changed).</param>
+		/// <param name="set">The judgement set, needed when a side is a target.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="metric">The metric to compare, such as ndcg@10. Defaults to the baseline's nDCG.</param>
+		/// <param name="labels">all (the default) or human, for sides that are run now.</param>
+		/// <param name="maxRegression">Exit 1 when the candidate's mean is lower than the baseline's by more than this.</param>
+		/// <param name="format">text (the default), md or json.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Compare(
+			[Argument] string baseline,
+			[Argument] string candidate,
+			string? set = null,
+			string? config = null,
+			string? metric = null,
+			string labels = "all",
+			double? maxRegression = null,
+			string format = "text",
+			int concurrency = 4
+		) =>
+			await Cli()
+				.CompareAsync(set, baseline, candidate, config, metric, labels, maxRegression, format, concurrency, CancellationToken.None)
+				.ConfigureAwait(false);
+
+		/// <summary>
+		/// Have the LLM label the unjudged documents a target returns, and record them in {set}.llm.yaml. The model sees the
+		/// query, the intent and the document text, never the search request, scores or ranks.
+		/// </summary>
+		/// <param name="set">The judgement set.</param>
+		/// <param name="target">The target to search with.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="provider">anthropic, openai or eis, overriding the configuration.</param>
+		/// <param name="model">The model, overriding the configuration.</param>
+		/// <param name="maxCalls">The most model calls to make.</param>
+		/// <param name="dryRun">Say how many documents and calls it would take, and send nothing.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Judge(
+			[Argument] string set,
+			string target,
+			string? config = null,
+			string? provider = null,
+			string? model = null,
+			int maxCalls = 200,
+			bool dryRun = false,
+			int concurrency = 4
+		) => await Cli().JudgeAsync(set, target, config, provider, model, maxCalls, dryRun, concurrency, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>Review LLM labels one by one: approve (it then counts as a human rating), reject (it is ignored and not asked again) or skip.</summary>
+		/// <param name="set">The judgement set.</param>
+		public static int Review([Argument] string set) => Cli().Review(set, null, Console.In);
+
+		private static JudyCli Cli() => new(Console.Out, Console.Error, Directory.GetCurrentDirectory(), Environment.GetEnvironmentVariable);
+	}
+
+	/// <summary>Convert judgement lists from other tools.</summary>
+	internal sealed class ImportCommands
+	{
+		/// <summary>Convert a folder of docs-builder relevance sets (*.json) into judgement sets. A floor becomes gates.</summary>
+		/// <param name="directory">The folder holding the .json sets.</param>
+		/// <param name="output">The folder to write the .judgements.yaml files to. Defaults to the current folder.</param>
+		public static int DocsBuilder([Argument] string directory, string? output = null) => Cli().ImportDocsBuilder(directory, output);
+
+		/// <summary>Convert website-search's judgements.csv into a judgement set.</summary>
+		/// <param name="csv">The judgements.csv file.</param>
+		/// <param name="output">The file to write. Defaults to {name}.judgements.yaml.</param>
+		/// <param name="name">The set's name. Defaults to website-search.</param>
+		public static int WebsiteSearch([Argument] string csv, string? output = null, string? name = null) => Cli().ImportWebsiteSearch(csv, output, name);
+
+		/// <summary>Convert TREC topics and qrels into a judgement set.</summary>
+		/// <param name="topics">Topics: one line per query, the id then the text.</param>
+		/// <param name="qrels">Qrels: query id, iteration, document id, grade.</param>
+		/// <param name="output">The file to write. Defaults to {name}.judgements.yaml.</param>
+		/// <param name="name">The set's name. Defaults to the qrels file's name.</param>
+		/// <param name="k">The depth to measure at.</param>
+		public static int Trec([Argument] string topics, [Argument] string qrels, string? output = null, string? name = null, int k = 10) =>
+			Cli().ImportTrec(topics, qrels, output, name, k);
+
+		private static JudyCli Cli() => new(Console.Out, Console.Error, Directory.GetCurrentDirectory(), Environment.GetEnvironmentVariable);
+	}
+
+	/// <summary>Write judy's data in other tools' formats.</summary>
+	internal sealed class ExportCommands
+	{
+		/// <summary>Write a judgement set's topics and qrels in TREC format.</summary>
+		/// <param name="set">The judgement set.</param>
+		/// <param name="output">The folder to write to. Defaults to the current folder.</param>
+		public static int Trec([Argument] string set, string? output = null) => Cli().ExportTrec(set, output);
+
+		/// <summary>Write the run behind a results file in trec_eval's format, to check judy's numbers with trec_eval or ranx.</summary>
+		/// <param name="results">A results file.</param>
+		/// <param name="output">The file to write. Defaults to {name}.run.</param>
+		public static int Run([Argument] string results, string? output = null) => Cli().ExportRun(results, output);
+
+		private static JudyCli Cli() => new(Console.Out, Console.Error, Directory.GetCurrentDirectory(), Environment.GetEnvironmentVariable);
 	}
 }

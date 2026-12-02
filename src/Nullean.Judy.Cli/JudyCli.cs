@@ -1,0 +1,552 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Nullean.Judy.Comparing;
+using Nullean.Judy.Configuration;
+using Nullean.Judy.Import;
+using Nullean.Judy.Judging;
+using Nullean.Judy.Model;
+using Nullean.Judy.Reporting;
+using Nullean.Judy.Running;
+using Nullean.Judy.Scoring;
+using Nullean.Judy.Trec;
+
+namespace Nullean.Judy.Cli;
+
+/// <summary>Exit codes shared by every command.</summary>
+internal static class ExitCode
+{
+	public const int Ok = 0;
+
+	/// <summary>A gate was breached, or a comparison regressed past the allowed amount.</summary>
+	public const int Failed = 1;
+
+	/// <summary>Bad usage, or a configuration or judgement file that is not valid.</summary>
+	public const int Usage = 2;
+
+	/// <summary>A file could not be read or written, or searches failed.</summary>
+	public const int Io = 3;
+}
+
+/// <summary>The commands, with their inputs and outputs injected so tests can drive them.</summary>
+internal sealed class JudyCli(
+	TextWriter output,
+	TextWriter error,
+	string currentDirectory,
+	Func<string, string?> environment,
+	Func<JudyConfig, TargetConfig, ISearchTarget>? createTarget = null,
+	Func<JudyConfig, string?, string?, LlmJudge>? createJudge = null
+)
+{
+	private readonly Func<JudyConfig, TargetConfig, ISearchTarget> _createTarget = createTarget ?? Factories.CreateTarget;
+	private readonly Func<JudyConfig, string?, string?, LlmJudge> _createJudge = createJudge ?? Factories.CreateJudge;
+
+	/// <summary>Runs a set against a target, writes the results file and prints the scorecard.</summary>
+	public async Task<int> RunAsync(
+		string setPath,
+		string targetSpec,
+		string? configPath,
+		string? outputDirectory,
+		string format,
+		string labels,
+		int? k,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			CheckFormat(format);
+			var (config, set, cache) = Load(setPath, configPath);
+			var executed = await ExecuteAsync(config, set, cache, targetSpec, labels, k, concurrency, cancellationToken).ConfigureAwait(false);
+
+			var directory = outputDirectory is null
+				? Path.GetDirectoryName(Path.GetFullPath(Path.Combine(currentDirectory, setPath)))!
+				: Path.GetFullPath(Path.Combine(currentDirectory, outputDirectory));
+			Directory.CreateDirectory(directory);
+			var stem = StemOf(setPath) + "." + Sanitize(targetSpec);
+			var resultsPath = Path.Combine(directory, stem + ".results.yaml");
+			Write(resultsPath, executed.Data.ToYaml());
+			var requests = executed.Run.Queries.Where(q => q.RequestJson is not null).ToList();
+			if (requests.Count > 0)
+				Write(
+					Path.Combine(directory, stem + ".requests.jsonl"),
+					string.Concat(
+						requests.Select(
+							q => new JsonObject { ["id"] = q.Query.Id, ["hash"] = q.RequestHash, ["request"] = JsonNode.Parse(q.RequestJson!) }.ToJsonString() +
+								"\n"
+						)
+					)
+				);
+
+			var gates = executed.Card.Evaluate(set, executed.Run.TargetName);
+			var misses = executed.Data.Items.Where(i => i.Error is null && i.FirstRelevantRank is null && i.Metrics.Count > 0).ToList();
+			PrintScorecard(format, executed.Data, gates, misses);
+			error.WriteLine($"wrote {Relative(resultsPath)}");
+
+			if (environment("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary && format != "json")
+				File.AppendAllText(summary, ReportWriter.Markdown(executed.Data, gates, misses) + "\n");
+
+			if (executed.Data.Errors > 0)
+				return ExitCode.Io;
+			return gates.Any(g => !g.Passed) ? ExitCode.Failed : ExitCode.Ok;
+		}).ConfigureAwait(false);
+
+	/// <summary>Compares two runs of a set: each side is a results file, or a target to run now.</summary>
+	public async Task<int> CompareAsync(
+		string? setPath,
+		string baseline,
+		string candidate,
+		string? configPath,
+		string? metric,
+		string labels,
+		double? maxRegression,
+		string format,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			CheckFormat(format);
+			JudyConfig? config = null;
+			JudgementSet? set = null;
+			JudgeCache? cache = null;
+
+			async Task<ResultsData> Side(string spec)
+			{
+				if (File.Exists(Resolve(spec)))
+					return ResultsData.Load(Resolve(spec));
+				if (setPath is null)
+					throw new FormatException($"'{spec}' is not a results file, so it is run as a target, which needs the judgement set: pass --set.");
+				if (config is null)
+					(config, set, cache) = Load(setPath, configPath);
+				return (await ExecuteAsync(config, set!, cache!, spec, labels, null, concurrency, cancellationToken).ConfigureAwait(false)).Data;
+			}
+
+			var b = await Side(baseline).ConfigureAwait(false);
+			var c = await Side(candidate).ConfigureAwait(false);
+			var name = metric ?? b.Scorecard.Keys.FirstOrDefault(m => m.StartsWith("ndcg@", StringComparison.Ordinal)) ?? b.Scorecard.Keys.FirstOrDefault() ??
+				throw new FormatException("The baseline has no metrics.");
+			var comparison = Comparison.Compute(b, c, name);
+			switch (format)
+			{
+				case "json":
+					output.WriteLine(CompareJson(comparison).ToJsonString(Indented));
+					break;
+				case "md":
+					output.Write(ReportWriter.Markdown(comparison));
+					break;
+				default:
+					output.Write(ReportWriter.Text(comparison));
+					break;
+			}
+
+			if (environment("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary && format != "json")
+				File.AppendAllText(summary, ReportWriter.Markdown(comparison) + "\n");
+
+			return maxRegression is { } allowed && comparison.MeanDelta < -allowed ? ExitCode.Failed : ExitCode.Ok;
+		}).ConfigureAwait(false);
+
+	/// <summary>Has the LLM label the unjudged documents a target returns, filling the checked-in cache.</summary>
+	public async Task<int> JudgeAsync(
+		string setPath,
+		string targetSpec,
+		string? configPath,
+		string? provider,
+		string? model,
+		int maxCalls,
+		bool dryRun,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			var (config, set, cache) = Load(setPath, configPath);
+			var executed = await ExecuteAsync(config, set, cache, targetSpec, "human", null, concurrency, cancellationToken).ConfigureAwait(false);
+			var judge = _createJudge(config, provider, model);
+			var report = await JudgeRunner.RunAsync(
+				set,
+				executed.Run,
+				config.Normalizer,
+				cache,
+				judge,
+				maxCalls,
+				dryRun,
+				Math.Min(concurrency, 4),
+				cancellationToken
+			).ConfigureAwait(false);
+
+			if (dryRun)
+			{
+				output.WriteLine($"{report.Planned} documents need a label, which takes up to {report.Calls} calls to {judge.Model}. Nothing was sent.");
+				if (report.Skipped > 0)
+					output.WriteLine($"{report.Skipped} documents have no title or text and cannot be judged.");
+				return ExitCode.Ok;
+			}
+
+			cache.Save(JudgeCache.PathFor(set.SourcePath ?? setPath));
+			output.WriteLine(
+				$"labelled {report.Labelled} of {report.Planned} documents with {judge.Model} ({LlmJudge.PromptVersion}); wrote {Relative(JudgeCache.PathFor(set.SourcePath ?? setPath))}"
+			);
+			if (report.Skipped > 0)
+				output.WriteLine($"{report.Skipped} documents have no title or text and were not judged.");
+			foreach (var failure in report.Failures)
+				error.WriteLine("failed: " + failure);
+			output.WriteLine("Review them with 'judy review'; until approved they count only with --labels all, and a human rating always wins.");
+			return report.Failures.Count > 0 ? ExitCode.Io : ExitCode.Ok;
+		}).ConfigureAwait(false);
+
+	/// <summary>Walks through the LLM labels nobody has reviewed: approve, reject or skip each.</summary>
+	public int Review(string setPath, string? configPath, TextReader input) =>
+		GuardSync(() =>
+		{
+			var (_, set, cache) = Load(setPath, configPath, needConfig: false);
+			var path = JudgeCache.PathFor(set.SourcePath ?? setPath);
+			var queries = set.Queries.ToDictionary(q => q.Id, q => q, StringComparer.Ordinal);
+			var pending = cache.Entries.Where(e => cache.Current(e.QueryId, e.DocId) == e && e.Status == LabelStatus.Pending).ToList();
+			if (pending.Count == 0)
+			{
+				output.WriteLine("nothing to review");
+				return ExitCode.Ok;
+			}
+
+			var done = 0;
+			foreach (var entry in pending)
+			{
+				queries.TryGetValue(entry.QueryId, out var query);
+				output.WriteLine();
+				output.WriteLine($"[{done + 1}/{pending.Count}] query: {query?.Q ?? entry.QueryId}");
+				if (query?.Intent is { } intent)
+					output.WriteLine($"  intent: {intent}");
+				output.WriteLine($"  doc:    {entry.DocId}");
+				if (entry.Title is not null)
+					output.WriteLine($"  title:  {entry.Title}");
+				if (entry.Snippet is not null)
+					output.WriteLine($"  text:   {entry.Snippet}");
+				output.WriteLine($"  {entry.Model} says {entry.Grade}: {entry.Rationale}");
+				while (true)
+				{
+					output.Write("[a]pprove  [r]eject  [s]kip  [q]uit > ");
+					var answer = input.ReadLine()?.Trim().ToLowerInvariant();
+					if (answer is "a" or "approve")
+					{
+						cache.SetStatus(entry.QueryId, entry.DocId, LabelStatus.Approved);
+						break;
+					}
+
+					if (answer is "r" or "reject")
+					{
+						cache.SetStatus(entry.QueryId, entry.DocId, LabelStatus.Rejected);
+						break;
+					}
+
+					if (answer is "s" or "skip")
+						break;
+					if (answer is null or "q" or "quit")
+					{
+						cache.Save(path);
+						output.WriteLine($"saved {Relative(path)}");
+						return ExitCode.Ok;
+					}
+				}
+
+				done++;
+				cache.Save(path);
+			}
+
+			output.WriteLine($"reviewed {done}; saved {Relative(path)}");
+			return ExitCode.Ok;
+		});
+
+	/// <summary>Converts a folder of docs-builder relevance sets (<c>*.json</c>) into judgement sets.</summary>
+	public int ImportDocsBuilder(string directory, string? outputDirectory) =>
+		GuardSync(() =>
+		{
+			var dir = Resolve(directory);
+			var files = Directory.GetFiles(dir, "*.json").Order(StringComparer.Ordinal).ToList();
+			if (files.Count == 0)
+				throw new FormatException($"{directory} holds no .json files.");
+			var target = Resolve(outputDirectory ?? ".");
+			Directory.CreateDirectory(target);
+			foreach (var file in files)
+			{
+				var set = Importers.FromDocsBuilder(File.ReadAllText(file), Path.GetFileNameWithoutExtension(file));
+				var path = Path.Combine(target, Importers.FileStem(set.Name) + ".judgements.yaml");
+				Write(path, set.ToYaml());
+				output.WriteLine($"{Relative(path)}: {set.Queries.Count} queries, {set.Gates.Count} gates");
+			}
+
+			return ExitCode.Ok;
+		});
+
+	/// <summary>Converts website-search's judgements.csv into a judgement set.</summary>
+	public int ImportWebsiteSearch(string csvPath, string? outputPath, string? name) =>
+		GuardSync(() =>
+		{
+			var set = Importers.FromWebsiteSearch(File.ReadAllText(Resolve(csvPath)), name ?? "website-search");
+			var path = Resolve(outputPath ?? (Importers.FileStem(set.Name) + ".judgements.yaml"));
+			Write(path, set.ToYaml());
+			output.WriteLine($"{Relative(path)}: {set.Queries.Count} queries");
+			return ExitCode.Ok;
+		});
+
+	/// <summary>Converts TREC topics and qrels into a judgement set.</summary>
+	public int ImportTrec(string topicsPath, string qrelsPath, string? outputPath, string? name, int k) =>
+		GuardSync(() =>
+		{
+			var set = TrecFormats.ToSet(
+				name ?? Path.GetFileNameWithoutExtension(qrelsPath),
+				File.ReadAllText(Resolve(topicsPath)),
+				File.ReadAllText(Resolve(qrelsPath)),
+				k
+			);
+			var path = Resolve(outputPath ?? (Importers.FileStem(set.Name) + ".judgements.yaml"));
+			Write(path, set.ToYaml());
+			output.WriteLine($"{Relative(path)}: {set.Queries.Count} queries");
+			return ExitCode.Ok;
+		});
+
+	/// <summary>Writes a set's topics and qrels in TREC format.</summary>
+	public int ExportTrec(string setPath, string? outputDirectory) =>
+		GuardSync(() =>
+		{
+			var set = JudgementSet.Load(Resolve(setPath));
+			var dir = Resolve(outputDirectory ?? ".");
+			Directory.CreateDirectory(dir);
+			var stem = StemOf(setPath);
+			Write(Path.Combine(dir, stem + ".topics"), TrecFormats.WriteTopics(set));
+			Write(Path.Combine(dir, stem + ".qrels"), TrecFormats.WriteQrels(set));
+			output.WriteLine($"wrote {stem}.topics and {stem}.qrels");
+			return ExitCode.Ok;
+		});
+
+	/// <summary>Writes the run behind a results file in trec_eval's format, to check judy's numbers or feed other tools.</summary>
+	public int ExportRun(string resultsPath, string? outputPath) =>
+		GuardSync(() =>
+		{
+			var data = ResultsData.Load(Resolve(resultsPath));
+			var path = Resolve(outputPath ?? (StemOf(resultsPath) + ".run"));
+			Write(path, TrecFormats.WriteRun(data, "judy"));
+			output.WriteLine($"wrote {Relative(path)}");
+			return ExitCode.Ok;
+		});
+
+	private sealed record Executed(ResultsData Data, RunResult Run, Scorecard Card);
+
+	private async Task<Executed> ExecuteAsync(
+		JudyConfig config,
+		JudgementSet set,
+		JudgeCache cache,
+		string targetSpec,
+		string labels,
+		int? k,
+		int concurrency,
+		CancellationToken cancellationToken
+	)
+	{
+		if (labels is not ("human" or "all"))
+			throw new FormatException("--labels must be human or all.");
+		var targetConfig = config.Target(targetSpec);
+		await using var target = _createTarget(config, targetConfig);
+		var clock = Stopwatch.StartNew();
+		var run = await SetRunner.RunAsync(
+			set,
+			target,
+			config.Normalizer,
+			new RunOptions { Concurrency = concurrency, Params = targetConfig.Params, K = k },
+			cancellationToken
+		).ConfigureAwait(false);
+		error.WriteLine($"ran {run.Queries.Count} queries against {targetConfig.Name} in {clock.Elapsed.TotalSeconds:0.0}s");
+
+		var book = LabelBook.Create(set, config.Normalizer, cache, includeLlm: labels == "all");
+		var card = Scorecard.Compute(set, run, book);
+		Scorecard? human = null;
+		if (book.HasLlmLabels)
+			human = Scorecard.Compute(set, run, LabelBook.Create(set, config.Normalizer, null, includeLlm: false));
+		var data = ResultsData.From(run, card, book.HasLlmLabels ? "human+llm" : "human", human);
+		return new Executed(data, run, card);
+	}
+
+	private (JudyConfig Config, JudgementSet Set, JudgeCache Cache) Load(string setPath, string? configPath, bool needConfig = true)
+	{
+		var set = JudgementSet.Load(Resolve(setPath));
+		var cache = JudgeCache.Load(JudgeCache.PathFor(Resolve(setPath)));
+		var path = Resolve(configPath ?? "judy.yaml");
+		if (!File.Exists(path))
+		{
+			if (!needConfig)
+				return (JudyConfig.Parse("", currentDirectory), set, cache);
+			throw new FormatException($"No configuration at {Relative(path)}. Create one (see the README) or pass --config.");
+		}
+
+		return (JudyConfig.Load(path), set, cache);
+	}
+
+	private void PrintScorecard(string format, ResultsData data, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses)
+	{
+		switch (format)
+		{
+			case "json":
+				output.WriteLine(ScorecardJson(data, gates, misses).ToJsonString(Indented));
+				break;
+			case "md":
+				output.Write(ReportWriter.Markdown(data, gates, misses));
+				break;
+			default:
+				output.Write(ReportWriter.Text(data, gates, misses));
+				break;
+		}
+	}
+
+	private static JsonObject ScorecardJson(ResultsData data, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses)
+	{
+		static JsonObject Means(IReadOnlyDictionary<string, double> values)
+		{
+			var o = new JsonObject();
+			foreach (var (k, v) in values)
+				o[k] = v;
+			return o;
+		}
+
+		var tags = new JsonObject();
+		foreach (var (tag, means) in data.ByTag)
+			tags[tag] = Means(means);
+		var gateArray = new JsonArray();
+		foreach (var g in gates)
+			gateArray.Add(
+				(JsonNode)new JsonObject
+				{
+					["metric"] = g.Gate.Metric.Name,
+					["target"] = g.Gate.Target,
+					["minimum"] = g.Gate.Min,
+					["actual"] = g.Actual,
+					["passed"] = g.Passed
+				}
+			);
+		var missArray = new JsonArray();
+		foreach (var m in misses)
+			missArray.Add((JsonNode?)JsonValue.Create(m.Q));
+		return new JsonObject
+		{
+			["set"] = data.Set,
+			["target"] = data.Target,
+			["labels"] = data.Labels,
+			["k"] = data.K,
+			["queries"] = data.Queries,
+			["scorable"] = data.Scorable,
+			["errors"] = data.Errors,
+			["scorecard"] = Means(data.Scorecard),
+			["by_tag"] = tags,
+			["gates"] = gateArray,
+			["misses"] = missArray,
+		};
+	}
+
+	private static JsonObject CompareJson(Comparison c)
+	{
+		var improved = new JsonArray();
+		foreach (var d in c.Improved)
+			improved.Add((JsonNode)new JsonObject { ["id"] = d.Id, ["q"] = d.Q, ["baseline"] = d.Baseline, ["candidate"] = d.Candidate });
+		var regressed = new JsonArray();
+		foreach (var d in c.Regressed)
+			regressed.Add((JsonNode)new JsonObject { ["id"] = d.Id, ["q"] = d.Q, ["baseline"] = d.Baseline, ["candidate"] = d.Candidate });
+		return new JsonObject
+		{
+			["metric"] = c.Metric,
+			["baseline"] = c.BaselineTarget,
+			["candidate"] = c.CandidateTarget,
+			["paired"] = c.Paired,
+			["baseline_mean"] = c.BaselineMean,
+			["candidate_mean"] = c.CandidateMean,
+			["delta"] = c.MeanDelta,
+			["wins"] = c.Wins,
+			["ties"] = c.Ties,
+			["losses"] = c.Losses,
+			["p_value"] = c.PValue,
+			["requests_changed"] = c.RequestsChanged,
+			["unpaired"] = c.Unpaired,
+			["labels_warning"] = c.LabelsWarning,
+			["improved"] = improved,
+			["regressed"] = regressed,
+		};
+	}
+
+	private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
+	private async Task<int> Guard(Func<Task<int>> body)
+	{
+		try
+		{
+			return await body().ConfigureAwait(false);
+		}
+		catch (FormatException e)
+		{
+			error.WriteLine("error: " + e.Message);
+			return ExitCode.Usage;
+		}
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException or HttpRequestException or InvalidOperationException or TimeoutException)
+		{
+			error.WriteLine("error: " + e.Message);
+			return ExitCode.Io;
+		}
+	}
+
+	private int GuardSync(Func<int> body)
+	{
+		try
+		{
+			return body();
+		}
+		catch (FormatException e)
+		{
+			error.WriteLine("error: " + e.Message);
+			return ExitCode.Usage;
+		}
+		catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+		{
+			error.WriteLine("error: " + e.Message);
+			return ExitCode.Io;
+		}
+	}
+
+	private static void CheckFormat(string format)
+	{
+		if (format is not ("text" or "md" or "json"))
+			throw new FormatException("--format must be text, md or json.");
+	}
+
+	private string Resolve(string path) => Path.IsPathRooted(path) ? path : Path.GetFullPath(Path.Combine(currentDirectory, path));
+
+	private string Relative(string path)
+	{
+		var relative = Path.GetRelativePath(currentDirectory, path);
+		return relative.StartsWith("..", StringComparison.Ordinal) ? path : relative;
+	}
+
+	private static void Write(string path, string content)
+	{
+		var tmp = path + ".tmp";
+		File.WriteAllText(tmp, content, new UTF8Encoding(false));
+		File.Move(tmp, path, overwrite: true);
+	}
+
+	private static string StemOf(string setPath)
+	{
+		var name = Path.GetFileName(setPath);
+		foreach (var suffix in new[] { ".judgements.yaml", ".results.yaml", ".yaml", ".yml" })
+		{
+			if (name.EndsWith(suffix, StringComparison.Ordinal))
+				return name[..^suffix.Length];
+		}
+
+		return Path.GetFileNameWithoutExtension(name);
+	}
+
+	private static string Sanitize(string target)
+	{
+		var sb = new StringBuilder();
+		foreach (var c in target)
+			sb.Append(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '-');
+		return sb.ToString();
+	}
+}

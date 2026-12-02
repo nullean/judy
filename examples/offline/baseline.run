@@ -1,0 +1,7 @@
+q1 Q0 /apple 1 9 base
+q1 Q0 /lemon 2 8 base
+q1 Q0 /banana 3 7 base
+q2 Q0 /banana 1 9 base
+q2 Q0 /apple 2 8 base
+q3 Q0 /pear 1 9 base
+q3 Q0 /lemon 2 8 base
