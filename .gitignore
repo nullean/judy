@@ -24,3 +24,5 @@ artifacts/
 mise.local.env
 validation/live/out/
 validation/live/out-*.json
+validation/live/*.results.yaml
+validation/live/*.requests.jsonl

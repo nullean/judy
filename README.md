@@ -20,6 +20,19 @@ $J run fruit.judgements.yaml --target candidate
 $J compare fruit.baseline.results.yaml fruit.candidate.results.yaml   # paired, with a randomization test
 ```
 
+## Against a real Elasticsearch
+
+Copy `mise.local.env.example` to `mise.local.env` (git-ignored) and set `ES_URL` and `ES_API_KEY`.
+
+```sh
+mise run create-index     # creates and seeds judy-validation-docs, and keeps it
+cd validation/live
+mise exec -- ../../.artifacts/bin/Nullean.Judy.Cli/release/judy run live.judgements.yaml --target dsl
+mise run delete-index     # when you are done
+```
+
+`validation/live/run.sh` and `judge.sh` seed the index themselves and delete it on exit (so they replace a kept one).
+
 ## Commands
 
 | Command | What it does |
