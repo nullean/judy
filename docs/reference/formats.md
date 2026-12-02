@@ -75,8 +75,8 @@ q1 Q0 /banana 1 9 cand
 q1 Q0 /lemon 2 8 cand
 ```
 
-A `run` target reads one, matching `topic` to the set's query `id`. `judy export run` writes the run behind a results file, and
-`judy export trec` writes a set's topics and qrels, so you can check judy's numbers with `trec_eval`. `judy import trec` converts
+A `run` target reads one, matching `topic` to the set's query `id`. `judy export run` writes the run behind a results file. `judy export trec` writes a set's topics and qrels. You can then
+check judy's numbers with `trec_eval`. `judy import trec` converts
 topics and qrels into a judgement set.
 
 ## Exit codes

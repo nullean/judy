@@ -10,9 +10,9 @@ judy synthesize corpus.ndjson --id url --title title --text body --max-docs 200
 `corpus.ndjson` is one JSON document per line. `--id`, `--title` and `--text` name the fields, and `--text` can be repeated.
 
 For each sampled document, the model sees its title and text, clipped to 3,000 characters. It writes queries in two styles. A
-**keyword** query has one to four words, as people type them. A **question** query is a natural sentence. The model must not copy
-the document's wording. Each query is tagged `style:keyword` or `style:question`. The scorecard then has a group for each, and you
-see which kind your search handles better.
+**keyword** query has one to four words, as people type them. A **question** query is a natural sentence. The model must not copy the document's wording.
+
+Each query is tagged `style:keyword` or `style:question`. The scorecard then has a group for each, and you see which kind your search handles better.
 
 Count the cost first with `--dry-run`, which says how many calls it would make and sends nothing.
 
