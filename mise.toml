@@ -71,3 +71,15 @@ run = "validation/live/index.sh create"
 [tasks.delete-index]
 description = "Delete the live validation index"
 run = "validation/live/index.sh delete"
+
+[tasks.fetch-wands]
+description = "Download the WANDS product search dataset (MIT) into .cache/wands, pinned and checksummed"
+run = "validation/wands/fetch.sh"
+
+[tasks.load-wands]
+description = "Convert WANDS with judy and bulk-load judy-wands (about 43k products) into ES_URL; keeps the index"
+run = "validation/wands/load.sh create"
+
+[tasks.delete-wands]
+description = "Delete the judy-wands index"
+run = "validation/wands/load.sh delete"

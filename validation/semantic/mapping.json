@@ -1,0 +1,1 @@
+{"mappings":{"properties":{"url":{"type":"keyword"},"title":{"type":"text"},"body":{"type":"text"},"body_semantic":{"type":"semantic_text"}}}}

@@ -8,9 +8,12 @@ using Nullean.Judy.Configuration;
 using Nullean.Judy.Import;
 using Nullean.Judy.Judging;
 using Nullean.Judy.Model;
+using Nullean.Judy.Modes;
 using Nullean.Judy.Reporting;
 using Nullean.Judy.Running;
 using Nullean.Judy.Scoring;
+using Nullean.Judy.Synthesis;
+using Nullean.Judy.Targets;
 using Nullean.Judy.Trec;
 
 namespace Nullean.Judy.Cli;
@@ -152,6 +155,91 @@ internal sealed class JudyCli(
 			return maxRegression is { } allowed && comparison.MeanDelta < -allowed ? ExitCode.Failed : ExitCode.Ok;
 		}).ConfigureAwait(false);
 
+	/// <summary>
+	/// Runs targets that each retrieve one way (lexical, semantic, hybrid) and optionally a router that picks per query, and compares
+	/// them query by query: the best single mode, the oracle, the breakdown by query length, and how often the router chose wrongly.
+	/// </summary>
+	public async Task<int> ModesAsync(
+		string setPath,
+		string[]? targets,
+		string? router,
+		string? configPath,
+		string? metric,
+		string labels,
+		string format,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			CheckFormat(format);
+			if (targets is not { Length: >= 2 })
+				throw new FormatException("modes needs at least two --target values, each a target that retrieves one way (for example lexical and semantic).");
+			var (config, set, cache) = Load(setPath, configPath);
+			List<ResultsData> fixedRuns = [];
+			foreach (var spec in targets)
+				fixedRuns.Add((await ExecuteAsync(config, set, cache, spec, labels, null, concurrency, cancellationToken).ConfigureAwait(false)).Data);
+			var routed = router is null
+				? null
+				: (await ExecuteAsync(config, set, cache, router, labels, null, concurrency, cancellationToken).ConfigureAwait(false)).Data;
+			var report = ModeAnalysis.Compute(fixedRuns, routed, metric ?? DefaultMetric(fixedRuns[0]));
+			if (format == "json")
+				output.WriteLine(ModesJson(report).ToJsonString(Indented));
+			else
+				output.Write(ModeAnalysis.Text(report));
+			return ExitCode.Ok;
+		}).ConfigureAwait(false);
+
+	private static JsonObject ModesJson(ModeReport r)
+	{
+		var targets = new JsonArray();
+		foreach (var t in r.Targets)
+			targets.Add((JsonNode)new JsonObject { ["name"] = t.Name, ["mean"] = t.Mean, ["mode"] = t.Mode });
+		var buckets = new JsonArray();
+		foreach (var b in r.Buckets)
+		{
+			var means = new JsonObject();
+			foreach (var (name, mean) in b.Means)
+				means[name] = mean;
+			buckets.Add(
+				(JsonNode)new JsonObject { ["bucket"] = b.Bucket, ["queries"] = b.Queries, ["means"] = means, ["best"] = b.Best, ["oracle"] = b.Oracle }
+			);
+		}
+
+		JsonNode? router = null;
+		if (r.Router is { } x)
+		{
+			var byMode = new JsonArray();
+			foreach (var (mode, queries, mean) in x.ByMode)
+				byMode.Add((JsonNode)new JsonObject { ["mode"] = mode, ["queries"] = queries, ["mean"] = mean });
+			router = new JsonObject
+			{
+				["name"] = x.Name,
+				["mean"] = x.Mean,
+				["regret_vs_oracle"] = x.RegretVsOracle,
+				["gain_over_best_single"] = x.GainOverBestSingle,
+				["wrong_choices"] = x.WrongChoices,
+				["checkable"] = x.Judged,
+				["by_mode"] = byMode
+			};
+		}
+
+		var notes = new JsonArray();
+		foreach (var n in r.Notes)
+			notes.Add((JsonNode?)JsonValue.Create(n));
+		return new JsonObject
+		{
+			["metric"] = r.Metric,
+			["queries"] = r.Queries,
+			["targets"] = targets,
+			["oracle"] = r.Oracle,
+			["best_single"] = r.BestSingle,
+			["buckets"] = buckets,
+			["router"] = router,
+			["notes"] = notes
+		};
+	}
+
 	/// <summary>Has the LLM label the unjudged documents a target returns, filling the checked-in cache.</summary>
 	public async Task<int> JudgeAsync(
 		string setPath,
@@ -263,6 +351,78 @@ internal sealed class JudyCli(
 			return ExitCode.Ok;
 		});
 
+	/// <summary>Has an LLM write search queries for documents in a corpus file, and builds a judgement set where each document is the perfect answer to its queries.</summary>
+	public async Task<int> SynthesizeAsync(
+		string corpusPath,
+		string idField,
+		string? titleField,
+		string[]? textFields,
+		int perDoc,
+		int maxDocs,
+		string? name,
+		string? outputPath,
+		string? provider,
+		string? model,
+		string? configPath,
+		int k,
+		bool dryRun,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			var fields = new DocFields(idField, titleField, textFields is { Length: > 0 } ? textFields : []);
+			List<Hit> docs = [];
+			var lineNumber = 0;
+			foreach (var line in File.ReadLines(Resolve(corpusPath)))
+			{
+				lineNumber++;
+				if (string.IsNullOrWhiteSpace(line))
+					continue;
+				JsonNode? node;
+				try
+				{
+					node = JsonNode.Parse(line);
+				}
+				catch (JsonException e)
+				{
+					throw new FormatException($"{corpusPath} line {lineNumber} is not JSON: {e.Message}");
+				}
+
+				// Elasticsearch bulk files interleave action lines, which have no document fields
+				if (node is JsonObject obj && fields.ToHit(obj, null) is { } hit)
+					docs.Add(hit);
+			}
+
+			if (docs.Count == 0)
+				throw new FormatException($"{corpusPath} holds no documents with an '{idField}' field. Pass --id, --title and --text for your fields.");
+			var sample = Synthesizer.Sample(docs, maxDocs);
+			if (dryRun)
+			{
+				output.WriteLine(
+					$"would ask the model about {sample.Count} of {docs.Count} documents ({sample.Count} calls) for about {sample.Count * perDoc} queries. Nothing was sent."
+				);
+				return ExitCode.Ok;
+			}
+
+			var config = File.Exists(Resolve(configPath ?? "judy.yaml"))
+				? JudyConfig.Load(Resolve(configPath ?? "judy.yaml"))
+				: JudyConfig.Parse("", currentDirectory);
+			var chat = _createChat(config, provider, model, 2048);
+			List<string> failures = [];
+			var setName = name ?? Path.GetFileNameWithoutExtension(corpusPath);
+			var set = await Synthesizer.BuildAsync(chat, sample, setName, perDoc, k, concurrency, failures, cancellationToken).ConfigureAwait(false);
+			foreach (var failure in failures)
+				error.WriteLine("failed: " + failure);
+			if (set.Queries.Count == 0)
+				throw new InvalidOperationException("The model wrote no usable queries.");
+			var path = Resolve(outputPath ?? (Importers.FileStem(set.Name) + ".judgements.yaml"));
+			Write(path, set.ToYaml());
+			output.WriteLine($"{Relative(path)}: {set.Queries.Count} queries from {sample.Count - failures.Count} documents, written by {chat.Model}");
+			output.WriteLine("Each query's source document is its only judged answer; run 'judy judge' to have other relevant results labelled.");
+			return failures.Count > 0 ? ExitCode.Io : ExitCode.Ok;
+		}).ConfigureAwait(false);
+
 	/// <summary>Converts a folder of docs-builder relevance sets (<c>*.json</c>) into judgement sets.</summary>
 	public int ImportDocsBuilder(string directory, string? outputDirectory) =>
 		GuardSync(() =>
@@ -292,6 +452,46 @@ internal sealed class JudyCli(
 			var path = Resolve(outputPath ?? (Importers.FileStem(set.Name) + ".judgements.yaml"));
 			Write(path, set.ToYaml());
 			output.WriteLine($"{Relative(path)}: {set.Queries.Count} queries");
+			return ExitCode.Ok;
+		});
+
+	/// <summary>Converts the WANDS files (query.csv, label.csv, product.csv) into a judgement set and an Elasticsearch bulk file of the products.</summary>
+	public int ImportWands(string directory, string? outputDirectory) =>
+		GuardSync(() =>
+		{
+			var dir = Resolve(directory);
+
+			string Read(string file) =>
+				File.Exists(Path.Combine(dir, file))
+					? File.ReadAllText(Path.Combine(dir, file))
+					: throw new FormatException($"{directory} has no {file}; fetch the dataset first.");
+
+			var set = Wands.ToSet(Read("query.csv"), Read("label.csv"), out var duplicates, out var conflicts);
+			var target = Resolve(outputDirectory ?? ".");
+			Directory.CreateDirectory(target);
+			var setPath = Path.Combine(target, "wands.judgements.yaml");
+			Write(setPath, set.ToYaml());
+			var bulkPath = Path.Combine(target, "wands.products.ndjson");
+			var tmp = bulkPath + ".tmp";
+			var products = 0;
+			using (var writer = new StreamWriter(tmp, false, new UTF8Encoding(false)))
+			{
+				foreach (var line in Wands.ToBulk(Read("product.csv")))
+				{
+					writer.Write(line);
+					writer.Write('\n');
+					if (line.StartsWith("{\"index\"", StringComparison.Ordinal))
+						products++;
+				}
+			}
+
+			File.Move(tmp, bulkPath, overwrite: true);
+			output.WriteLine($"{Relative(setPath)}: {set.Queries.Count} queries, {set.Queries.Sum(q => q.Ratings.Count)} judgements");
+			output.WriteLine($"{Relative(bulkPath)}: {products} products");
+			if (duplicates > 0)
+				output.WriteLine(
+					$"{duplicates} products were labelled twice for the same query ({conflicts} with different labels; the higher grade was kept)"
+				);
 			return ExitCode.Ok;
 		});
 
@@ -580,7 +780,7 @@ internal sealed class JudyCli(
 			set,
 			target,
 			config.Normalizer,
-			new RunOptions { Concurrency = concurrency, Params = parameters, K = k },
+			new RunOptions { Concurrency = concurrency, Params = parameters, K = k, SemanticFields = config.SemanticFields },
 			cancellationToken
 		).ConfigureAwait(false);
 		error.WriteLine($"ran {run.Queries.Count} queries against {target.Name} in {clock.Elapsed.TotalSeconds:0.0}s");
@@ -693,6 +893,7 @@ internal sealed class JudyCli(
 			["requests_changed"] = c.RequestsChanged,
 			["unpaired"] = c.Unpaired,
 			["labels_warning"] = c.LabelsWarning,
+			["judged_warning"] = c.JudgedWarning,
 			["improved"] = improved,
 			["regressed"] = regressed,
 		};

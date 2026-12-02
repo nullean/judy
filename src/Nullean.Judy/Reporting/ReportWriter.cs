@@ -138,6 +138,8 @@ public static class ReportWriter
 			sb.Append("  ").Append(c.Unpaired).Append(" queries could not be paired\n");
 		if (c.LabelsWarning is not null)
 			sb.Append("  WARNING: ").Append(c.LabelsWarning).Append('\n');
+		if (c.JudgedWarning is not null)
+			sb.Append("  WARNING: ").Append(c.JudgedWarning).Append('\n');
 		Deltas(sb, "most improved", c.Improved);
 		Deltas(sb, "most regressed", c.Regressed);
 		return sb.ToString();
@@ -169,6 +171,8 @@ public static class ReportWriter
 		sb.Append('\n');
 		if (c.LabelsWarning is not null)
 			sb.Append("\n> **Warning:** ").Append(c.LabelsWarning).Append('\n');
+		if (c.JudgedWarning is not null)
+			sb.Append("\n> **Warning:** ").Append(c.JudgedWarning).Append('\n');
 		foreach (var (title, list) in new[] { ("Most improved", c.Improved), ("Most regressed", c.Regressed) })
 		{
 			if (list.Count == 0)

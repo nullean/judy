@@ -83,6 +83,30 @@ namespace Nullean.Judy.Cli
 				.ConfigureAwait(false);
 
 		/// <summary>
+		/// Compare retrieval modes query by query. Pass two or more targets that each retrieve one way (lexical, semantic, hybrid) and
+		/// optionally a router (a builder that picks per query, for example semantic only above two words). Reports each mode, the
+		/// oracle that takes the best mode for every query, the breakdown by query length, and how often the router chose wrongly.
+		/// </summary>
+		/// <param name="set">The judgement set.</param>
+		/// <param name="target">A target that retrieves one way (repeat for each mode).</param>
+		/// <param name="router">A target that chooses its mode per query.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="metric">The metric to compare. Defaults to nDCG.</param>
+		/// <param name="labels">all (the default) or human.</param>
+		/// <param name="format">text (the default) or json.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Modes(
+			[Argument] string set,
+			string[]? target = null,
+			string? router = null,
+			string? config = null,
+			string? metric = null,
+			string labels = "all",
+			string format = "text",
+			int concurrency = 4
+		) => await Cli().ModesAsync(set, target, router, config, metric, labels, format, concurrency, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// Have the LLM label the unjudged documents a target returns, and record them in {set}.llm.yaml. The model sees the
 		/// query, the intent and the document text, never the search request, scores or ranks.
 		/// </summary>
@@ -172,6 +196,61 @@ namespace Nullean.Judy.Cli
 				.SuggestAsync(set, target, config, variants, maxQueries, holdout, metric, provider, model, output, dryRun, concurrency, CancellationToken.None)
 				.ConfigureAwait(false);
 
+		/// <summary>
+		/// Have an LLM write search queries for the documents in a corpus file (JSON lines, or an Elasticsearch bulk file), and
+		/// build a judgement set in which each document is the perfect answer to its own queries. Good for a first look at a
+		/// corpus; the other relevant documents stay unjudged until you run judge.
+		/// </summary>
+		/// <param name="corpus">A JSON-lines file of documents.</param>
+		/// <param name="id">The field holding the document id.</param>
+		/// <param name="title">The field holding the title.</param>
+		/// <param name="text">The fields holding the text (repeatable).</param>
+		/// <param name="perDoc">How many queries to ask for per document.</param>
+		/// <param name="maxDocs">How many documents to use, sampled by a hash of the id.</param>
+		/// <param name="name">The set's name. Defaults to the corpus file's name.</param>
+		/// <param name="output">The file to write. Defaults to {name}.judgements.yaml.</param>
+		/// <param name="provider">anthropic, openai or eis, overriding the configuration.</param>
+		/// <param name="model">The model, overriding the configuration.</param>
+		/// <param name="config">The configuration file with the judge section. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="k">The depth the set measures at.</param>
+		/// <param name="dryRun">Say how many calls it would make, and send nothing.</param>
+		/// <param name="concurrency">How many documents are asked about at once.</param>
+		public static async Task<int> Synthesize(
+			[Argument] string corpus,
+			string id = "id",
+			string? title = null,
+			string[]? text = null,
+			int perDoc = 2,
+			int maxDocs = 50,
+			string? name = null,
+			string? output = null,
+			string? provider = null,
+			string? model = null,
+			string? config = null,
+			int k = 10,
+			bool dryRun = false,
+			int concurrency = 4
+		) =>
+			await Cli()
+				.SynthesizeAsync(
+					corpus,
+					id,
+					title,
+					text,
+					perDoc,
+					maxDocs,
+					name,
+					output,
+					provider,
+					model,
+					config,
+					k,
+					dryRun,
+					concurrency,
+					CancellationToken.None
+				)
+				.ConfigureAwait(false);
+
 		/// <summary>Review LLM labels one by one: approve (it then counts as a human rating), reject (it is ignored and not asked again) or skip.</summary>
 		/// <param name="set">The judgement set.</param>
 		public static int Review([Argument] string set) => Cli().Review(set, null, Console.In);
@@ -192,6 +271,11 @@ namespace Nullean.Judy.Cli
 		/// <param name="output">The file to write. Defaults to {name}.judgements.yaml.</param>
 		/// <param name="name">The set's name. Defaults to website-search.</param>
 		public static int WebsiteSearch([Argument] string csv, string? output = null, string? name = null) => Cli().ImportWebsiteSearch(csv, output, name);
+
+		/// <summary>Convert the WANDS product search dataset (MIT, from github.com/wayfair/WANDS) into a judgement set (Exact 3, Partial 1, Irrelevant 0) and an Elasticsearch bulk file of its products.</summary>
+		/// <param name="directory">The folder holding query.csv, label.csv and product.csv.</param>
+		/// <param name="output">The folder to write wands.judgements.yaml and wands.products.ndjson to. Defaults to the current folder.</param>
+		public static int Wands([Argument] string directory, string? output = null) => Cli().ImportWands(directory, output);
 
 		/// <summary>Convert TREC topics and qrels into a judgement set.</summary>
 		/// <param name="topics">Topics: one line per query, the id then the text.</param>

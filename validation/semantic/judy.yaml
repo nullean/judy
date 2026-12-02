@@ -1,0 +1,9 @@
+clusters:
+  live: {url: "env:ES_URL", api_key: "env:ES_API_KEY"}
+targets:
+  lexical:  {dsl: {cluster: live, index: judy-validation-semantic, file: queries/lexical.json}}
+  semantic: {dsl: {cluster: live, index: judy-validation-semantic, file: queries/semantic.json}}
+  hybrid:   {dsl: {cluster: live, index: judy-validation-semantic, file: queries/hybrid.json}}
+  router:   {builder: {cluster: live, index: judy-validation-semantic, command: [./router.sh]}}
+docs: {id: url, title: title, text: [body]}
+modes: {semantic_fields: [body_semantic]}

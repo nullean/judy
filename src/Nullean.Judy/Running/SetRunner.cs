@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Nullean.Judy.Model;
+using Nullean.Judy.Modes;
 
 namespace Nullean.Judy.Running;
 
@@ -12,6 +13,9 @@ public sealed class RunOptions
 
 	/// <summary>Tuning parameters passed to the target.</summary>
 	public IReadOnlyDictionary<string, string> Params { get; init; } = new Dictionary<string, string>();
+
+	/// <summary>Fields that hold semantic_text or vectors, so matching them counts as semantic retrieval.</summary>
+	public IReadOnlySet<string> SemanticFields { get; init; } = new HashSet<string>();
 
 	/// <summary>Overrides the set's depth when set.</summary>
 	public int? K { get; init; }
@@ -30,9 +34,10 @@ public sealed class RunOptions
 /// <param name="Query">The judged query.</param>
 /// <param name="Hits">What the target returned, normalised ids; empty after an error.</param>
 /// <param name="RequestHash">A short hash of the request, when the target exposes it.</param>
+/// <param name="Mode">How the query was retrieved: lexical, semantic, hybrid or unknown.</param>
 /// <param name="RequestJson">The request, when the target exposes it.</param>
 /// <param name="Error">Why the query failed; a failed query scores as a miss and is reported, never dropped.</param>
-public sealed record QueryRun(JudgedQuery Query, IReadOnlyList<Hit> Hits, string? RequestHash, string? RequestJson, string? Error);
+public sealed record QueryRun(JudgedQuery Query, IReadOnlyList<Hit> Hits, string? RequestHash, string? RequestJson, string? Error, string? Mode = null);
 
 /// <summary>A whole set run against a target.</summary>
 public sealed record RunResult(string SetName, string TargetName, int K, IReadOnlyList<QueryRun> Queries);
@@ -90,7 +95,14 @@ public static class SetRunner
 			{
 				var outcome = await target.SearchAsync(request, cancellationToken).ConfigureAwait(false);
 				var hits = Dedupe(outcome.Hits, normalizer, k);
-				return new QueryRun(query, hits, outcome.RequestJson is null ? null : Hash(outcome.RequestJson), outcome.RequestJson, null);
+				return new QueryRun(
+					query,
+					hits,
+					outcome.RequestJson is null ? null : Hash(outcome.RequestJson),
+					outcome.RequestJson,
+					null,
+					outcome.Mode ?? ModeDetector.Detect(outcome.RequestJson, options.SemanticFields)
+				);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{

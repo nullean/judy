@@ -60,6 +60,9 @@ public sealed class JudyConfig
 	/// <summary>The LLM judge, if configured.</summary>
 	public JudgeConfig? Judge { get; init; }
 
+	/// <summary>Fields that hold semantic_text or vectors, from <c>modes.semantic_fields</c>.</summary>
+	public IReadOnlySet<string> SemanticFields { get; init; } = new HashSet<string>();
+
 	/// <summary>Resolves a path from the configuration against its folder.</summary>
 	public string ResolvePath(string path) => Path.IsPathRooted(path) ? path : Path.GetFullPath(Path.Combine(BaseDirectory, path));
 
@@ -141,6 +144,7 @@ public sealed class JudyConfig
 			Docs = fields,
 			Normalizer = new IdNormalizer(docs?["normalize"].AsStringList("docs.normalize") ?? []),
 			Judge = judge,
+			SemanticFields = root["modes"].AsMap("modes")?["semantic_fields"].AsStringList("modes.semantic_fields").ToHashSet(StringComparer.Ordinal) ?? [],
 		};
 	}
 

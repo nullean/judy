@@ -121,7 +121,10 @@ public sealed class BuilderTarget : ISearchTarget
 		{
 			var index = answer["index"]?.GetValue<string>() ?? _defaultIndex ??
 				throw new InvalidOperationException("The query builder returned a Query DSL request without an index, and the target sets no index.");
-			return await EsExecutor.RunDslAsync(_client, index, dsl, request.Size, _fields, cancellationToken).ConfigureAwait(false);
+			return await EsExecutor.RunDslAsync(_client, index, dsl, request.Size, _fields, cancellationToken).ConfigureAwait(false) with
+			{
+				Mode = DeclaredMode(answer)
+			};
 		}
 
 		if (answer["esql"] is { } esql)
@@ -136,7 +139,10 @@ public sealed class BuilderTarget : ISearchTarget
 				}
 			}
 
-			return await EsExecutor.RunEsqlAsync(_client, esql.GetValue<string>(), parameters, _fields, cancellationToken).ConfigureAwait(false);
+			return await EsExecutor.RunEsqlAsync(_client, esql.GetValue<string>(), parameters, _fields, cancellationToken).ConfigureAwait(false) with
+			{
+				Mode = DeclaredMode(answer)
+			};
 		}
 
 		throw new InvalidOperationException("The query builder's answer has none of dsl, esql or error.");
@@ -193,6 +199,10 @@ public sealed class BuilderTarget : ISearchTarget
 			throw new TimeoutException($"The query builder did not answer within {_timeout.TotalSeconds:0} seconds; it was stopped.{StderrTail()}");
 		}
 	}
+
+	/// <summary>The mode a builder states for its request (<c>"mode": "semantic"</c>), which wins over what judy infers.</summary>
+	private static string? DeclaredMode(JsonObject answer) =>
+		answer["mode"] is JsonValue v && v.TryGetValue<string>(out var mode) && mode is "lexical" or "semantic" or "hybrid" ? mode : null;
 
 	private Process EnsureStarted()
 	{

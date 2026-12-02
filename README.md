@@ -42,11 +42,37 @@ mise run delete-index     # when you are done
 | `judy judge <set> --target t` | The LLM labels unjudged top-k documents into `{set}.llm.yaml`. `--dry-run` counts calls first; `--max-calls` caps spend. |
 | `judy diagnose <set> --target t` | An LLM explains why the worst queries rank their relevant documents badly. Unlike `judge` it sees the request, what came back, and the judged documents that did not (text fetched from a `dsl` target, with ids that match nothing flagged). Writes `{set}.{target}.diagnosis.md`. `--dry-run`, `--query`, `--max-queries`. |
 | `judy suggest <set> --target t` | An LLM proposes variants of a `dsl` or `esql` target's template. judy validates them (must parse, use `{{query}}`/`?query`, differ from the current one), runs each against the whole set and compares it with the current template on the queries the model saw and on a hash-chosen holdout (`--holdout 0.3`) it did not. A gain on seen queries only is reported as likely overfit. Variants are written next to the set; your configuration is never changed. |
+| `judy modes <set> --target lexical --target semantic [--router r]` | Runs targets that each retrieve one way and optionally a router that picks per query (a builder that goes semantic only above N words), and compares them per query: each mode, the oracle (best mode for every query, the ceiling for any router), the breakdown by query length, and how often the router chose a mode that scored lower. |
+| `judy synthesize <corpus.ndjson> --id url --title title --text body` | An LLM writes keyword and question queries for each document; the document is the grade 3 answer and the style becomes a tag. Quick to get a first set; other relevant documents stay unjudged until `judge`. |
 | `judy review <set>` | Approve, reject or skip each LLM label. An approved label counts as a human rating. |
-| `judy import docs-builder\|website-search\|trec` | Convert older judgement lists. |
+| `judy import docs-builder\|website-search\|trec\|wands` | Convert older judgement lists, or the WANDS product search dataset. |
 | `judy export trec\|run` | Write topics/qrels, or a results file's run, for trec_eval or ranx. |
 
 Exit codes: 0 ok, 1 a gate breached or a comparison regressed, 2 usage or an invalid file, 3 an IO error or failed searches.
+
+## Datasets to try it on
+
+| Set | Needs | What it is |
+|---|---|---|
+| `examples/offline` | nothing | Two TREC run files and a tiny set |
+| `validation/synthetic` | a cluster (`run.sh`) | 36 LLM-written queries (keyword and question styles) for the 12-document validation corpus, generated with `judy synthesize` |
+| `validation/wands` | a cluster, 100 MB | WANDS: 480 queries, 42,994 products, 231,873 graded judgements (Exact 3, Partial 1, Irrelevant 0). `mise run fetch-wands` downloads it pinned and checksummed into `.cache/`; `mise run load-wands` loads `judy-wands`. MIT licence, (c) Wayfair, https://github.com/wayfair/WANDS. It is not stored in this repository |
+| `validation/semantic` | a cluster | `run.sh` compares lexical, semantic and hybrid retrieval and a word-count router on a `semantic_text` index |
+
+NFCorpus and SciFact were considered and left out: NFCorpus has no clear licence and SciFact is non-commercial.
+WANDS has a few products labelled twice for one query; `import wands` keeps the higher grade and says how many.
+
+## Lexical, semantic and hybrid
+
+Metrics only look at the ranked list, so they score every retrieval mode alike. What judy adds around that:
+
+- **Mode per query.** judy works out from the request whether a query was lexical, semantic or hybrid (a `semantic` / `knn` / `sparse_vector`
+  query, an `rrf` retriever of both, ES|QL `KNN(...)`, `MATCH(...)`). A `match` on a `semantic_text` field looks lexical, so list such fields
+  under `modes: {semantic_fields: [...]}` in `judy.yaml`. A builder can state its mode (`"mode": "semantic"` next to `dsl`), which always wins.
+- **Automatic groups.** Every scorecard and results file reports `mode:lexical|semantic|hybrid` and `words:1|2|3+` next to your own tags.
+- **Routing.** `judy modes` shows whether a router such as "semantic only above two words" picks well, against the best single mode and the oracle.
+- **Holes.** Semantic retrieval surfaces documents nobody judged, and unjudged documents count as not relevant. `compare` warns when the two
+  sides judged different shares of their top results; `judy judge` fills the gaps.
 
 ## Judgement sets
 
@@ -95,6 +121,8 @@ or ranks.
 - Documents that are judged but absent from the index are not detected; they count as misses.
 - Imported alternates (website-search) all get grade 3.
 - No JUnit output or `--calibrate` yet.
+- The mode of an ES|QL `MATCH` on a `semantic_text` field, or of a `match` on one, is only known through `modes.semantic_fields` or a builder-stated mode.
+- A synthetic set measures how well a document is found by queries written from its own text: expect it to flatter semantic and lexical retrieval alike. Use it for a first look, and WANDS or your own judgements for decisions.
 - `suggest` only works on `dsl` and `esql` targets, and `diagnose` can only fetch missing documents from a `dsl` target. A variant that scores better is a hypothesis: with a small set the p-values stay high, so check it on queries the set does not hold.
 
 ## Develop
