@@ -27,7 +27,7 @@ public class ElasticsearchTests
 		}
 	}
 
-	private static EsClient Client(Fake fake, string? apiKey = "k3y") => new(new HttpClient(fake), "http://es.test:9200", apiKey, null, null);
+	private static EsClient Client(Fake fake, string? apiKey = "k3y") => new("http://es.test:9200", apiKey, null, null, handler: fake);
 
 	private static readonly DocFields Fields = new("url", "title", ["body"]);
 

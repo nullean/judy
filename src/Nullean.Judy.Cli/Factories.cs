@@ -87,7 +87,6 @@ internal static class Factories
 	/// <summary>Creates a client for a configured cluster, resolving its credentials.</summary>
 	public static EsClient CreateClient(ClusterConfig cluster, string what) =>
 		new(
-			new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
 			ConfigValue.Require(cluster.Url, $"{what}.url"),
 			ConfigValue.Resolve(cluster.ApiKey, $"{what}.api_key"),
 			ConfigValue.Resolve(cluster.Username, $"{what}.username"),
