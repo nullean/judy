@@ -1,19 +1,38 @@
 # LLM as a judge
 
-A relevance set is only as good as its judgements, and nobody has time to judge everything. judy puts a language model to work on
-that, and on two neighbouring problems, and keeps the jobs apart so you always know what a model did and did not touch.
+A judgement set is only as good as its grades, and nobody has time to grade everything. judy puts a language model to work on
+that problem and on two related ones. It keeps the jobs apart, so you always know what the model touched.
 
 The central one is the **judge**: `judy judge` has a model grade the documents your search returned that no human ever rated.
-That turns a half-judged set into one you can trust for semantic and hybrid search, where unjudged documents are the norm. The
-other commands use the same model to write a first set from your documents (`synthesize`), to explain why a query ranks badly
-(`diagnose`), and to propose a fix that judy then measures (`suggest`).
+That turns a half-judged set into one you can trust for semantic and hybrid search, where unjudged documents are the norm. The other commands use the same model for three more jobs. `synthesize` writes a first set from your documents. `diagnose`
+explains why a query ranks badly. `suggest` proposes a fix that judy then measures.
 
 Use the model you already have: [Anthropic, any OpenAI-compatible endpoint, or the Elastic Inference Service](providers.md) on the
 cluster you search. EIS needs no key of its own.
 
 ## Judge, diagnose, suggest: what is the difference?
 
-They answer different questions, and the model is shown different things, on purpose.
+They answer different questions, and the model sees different things, on purpose.
+
+```mermaid
+flowchart LR
+    subgraph Judge["judy judge"]
+        direction LR
+        JQ["Query"] --> JM(("Model"))
+        JD["Document text"] --> JM
+        JM --> JG["A grade"]
+    end
+    subgraph Advise["judy diagnose and suggest"]
+        direction LR
+        AQ["Query"] --> AM(("Model"))
+        AR["The request judy sent"] --> AM
+        AX["Results and grades"] --> AM
+        AP["Index mapping"] --> AM
+        AM --> AO["A diagnosis, or variants to test"]
+    end
+```
+
+The judge sees less on purpose. It never sees the request, the scores or the ranks.
 
 | Command | The question | What the model sees | What it produces | What it changes |
 |---|---|---|---|---|
@@ -24,10 +43,10 @@ They answer different questions, and the model is shown different things, on pur
 
 The short version:
 
-- **The judge works on the data.** It improves the *measurement*, so a score means something. It is blind to how the engine
-  ranked a document, because the question is only "is this relevant", and an answer that knew the rank could be flattered by it.
-- **The advisors work on the search.** They help you *improve* it, so they are shown the request and the mapping, because the
-  question is how the engine read the query. Their answers are hypotheses, and `suggest` tests each one.
+- **The judge works on the data.** It improves the *measurement*, so a score means something. It never sees how the engine ranked a document. The question is only "is this relevant", and an answer that knew the rank
+could be flattered by it.
+- **The advisors work on the search.** They help you *improve* it, so they see the request and the mapping. The question is how
+the engine read the query. Their answers are hypotheses, and `suggest` tests each one.
 
 You can run any of them alone. The usual order is judge first, so the scores are fair, then diagnose the worst queries, then ask
 for a fix.

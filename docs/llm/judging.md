@@ -6,8 +6,8 @@ the unjudged documents a target returns, so scores stop depending on which docum
 ## What it sees, and what it never sees
 
 The judge sees **the query, the optional `intent`, and each document's title and text**. It never sees the search request, the
-scores or the ranks. That is deliberate: the question is "is this document relevant to this query", and an answer that knew
-how the engine ranked it could be flattered by it. Contrast [`judy diagnose`](diagnose.md) and [`judy suggest`](suggest.md), which
+scores or the ranks. That is deliberate. The question is "is this document relevant to this query", and an answer that knew how the engine ranked
+it could be flattered by it. Contrast [`judy diagnose`](diagnose.md) and [`judy suggest`](suggest.md), which
 see the request because their question is about how the engine read the query. [The overview](index.md) compares them side by side.
 
 ## Count first
@@ -25,8 +25,8 @@ is sent. Then run it for real, with a cap:
 judy judge wands.judgements.yaml --target hybrid --max-calls 200
 ```
 
-`--max-calls` (default 200) stops spending at that many calls. Documents are graded in batches (`judge.batch_size`). When the cap
-is reached, judy says how many queries were left unjudged and exits 0: stopping at a cap is the run doing what it was told. Run it
+`--max-calls` (default 200) stops spending at that many calls. Documents are graded in batches (`judge.batch_size`). When the cap is reached, judy says how many queries were left unjudged and exits 0. Stopping at a cap is the run doing what
+it was told. Run it
 again to continue; labelled documents are not asked about twice.
 
 ## What a run does to the scores
@@ -49,8 +49,8 @@ set wands  target hybrid  labels human+llm
   judged@10  0.923   (human labels only: 0.886)
 ```
 
-Coverage went from 88.6% to 92.3% of the top ten, and the score moved up by 0.005: the model found a few good documents the
-search had been blamed for missing. `--labels human` reproduces the old numbers exactly.
+Coverage went from 88.6% to 92.3% of the top ten, and the score moved up by 0.005. The model found a few good documents that
+the search had been blamed for missing. `--labels human` reproduces the old numbers exactly.
 
 ## Where the labels go
 
@@ -71,7 +71,7 @@ rejected one is ignored and not asked again.
 
 ## Which model
 
-The judge uses the model in the `judge:` section of `judy.yaml`: the [Elastic Inference Service](providers.md#the-elastic-inference-service)
+The judge uses the model in the `judge:` section of `judy.yaml`. Choose the [Elastic Inference Service](providers.md#the-elastic-inference-service)
 on your cluster (no extra key), [Anthropic](providers.md#anthropic), or any [OpenAI-compatible endpoint](providers.md#openai-compatible-endpoints).
 `--provider` and `--model` override it for one run. See [Providers](providers.md).
 

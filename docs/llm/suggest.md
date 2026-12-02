@@ -1,7 +1,7 @@
 # Suggest
 
-`suggest` turns a diagnosis into an experiment. It asks the model for new request templates, **runs every one against the whole
-set**, and compares each with the current template, on the queries the model saw and on queries it did not.
+`suggest` turns a diagnosis into an experiment. It asks the model for new request templates. It **runs every one against the whole set**. It then compares each with the
+current template, on the queries the model saw and on the queries it did not.
 
 ```text
 $ judy suggest wands.judgements.yaml --target lexical --variants 3
@@ -22,15 +22,26 @@ Nothing was changed in your configuration. To adopt a variant, copy its file ove
 
 (The model's reason for each variant and the file it was written to are printed under its row.)
 
+```mermaid
+flowchart LR
+    All["All queries"] --> Train["Train: 70%<br/>the model sees these"]
+    All --> Hold["Holdout: 30%<br/>the model never sees these"]
+    Train --> M(("Model"))
+    M --> V["Variants"]
+    V --> Both["judy runs every variant<br/>on both halves"]
+    Hold --> Both
+    Both --> Verdict["Better on both, no gain,<br/>or likely overfit"]
+```
+
 What makes this trustworthy:
 
-- **A holdout.** judy splits the queries by a hash of their id: 30% (`--holdout`) are never shown to the model. With fewer than four
+- **A holdout.** judy splits the queries by a hash of their id, and 30% (`--holdout`) never reach the model. With fewer than four
   queries there is no split, and judy warns. Every variant is measured on both halves. A gain on the seen queries that does not
   carry over is reported as *likely overfit*.
 - **Bad ideas are caught.** `min-should-match-75` sounds sensible. It lost 0.049 nDCG on the held-out queries (35 better, 30 worse,
   p = 0.03), and judy says "no gain".
-- **The good idea is measured.** Putting the `semantic_text` field into the query gained 0.033 on the queries the model saw and 0.037
-  on the 144 it did not, better on 60 of them and worse on 16.
+- **The good idea is measured.** Putting the `semantic_text` field into the query gained 0.033 on the queries the model saw. It
+gained 0.037 on the 144 it did not see, with 60 queries better and 16 worse.
 - **Validated before it runs.** A variant has to parse, use `{{query}}` (or `?query` for ES|QL), and differ from the current
   template. Variants that do not are dropped, with the reason on standard error.
 - **A variant that breaks is reported, not scored.** In another run the model wrote a `semantic` query with the field in the wrong
