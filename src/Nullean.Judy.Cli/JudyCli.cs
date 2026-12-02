@@ -304,6 +304,10 @@ internal sealed class JudyCli(
 			);
 			if (report.Skipped > 0)
 				output.WriteLine($"{report.Skipped} documents have no title or text and were not judged.");
+			if (report.OverBudget > 0)
+				output.WriteLine(
+					$"{report.OverBudget} queries were left unjudged because --max-calls {maxCalls} was reached. Run it again with a higher --max-calls to judge the rest; documents that have a label are not asked about twice."
+				);
 			foreach (var failure in report.Failures)
 				error.WriteLine("failed: " + failure);
 			output.WriteLine("Review them with 'judy review'; until approved they count only with --labels all, and a human rating always wins.");

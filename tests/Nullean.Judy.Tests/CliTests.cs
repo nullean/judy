@@ -203,6 +203,34 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task A_judge_run_that_hits_its_call_cap_says_so_without_calling_it_a_failure()
+	{
+		using var s = new Scratch();
+
+		ISearchTarget Target(Nullean.Judy.Configuration.JudyConfig c, Nullean.Judy.Configuration.TargetConfig t) =>
+			new DelegateTarget("fake", (r, _) => Task.FromResult(new SearchOutcome([new Hit("/kiwi", "Kiwi", "A green fruit.", null)], null)));
+
+		var chat = new ScriptedChat("""[{"doc":"d1","grade":3,"reason":"x"}]""");
+
+		var code = await s.Cli(target: Target, judge: (c, p, m) => new LlmJudge(chat)).JudgeAsync(
+			"fruit.judgements.yaml",
+			"candidate",
+			null,
+			null,
+			null,
+			1,
+			false,
+			1,
+			CancellationToken.None
+		);
+
+		code.Should().Be(ExitCode.Ok, "a cap is the run doing what it was told");
+		chat.Prompts.Should().HaveCount(1);
+		s.Out.ToString().Should().Contain("queries were left unjudged because --max-calls 1 was reached");
+		s.Err.ToString().Should().NotContain("failed:");
+	}
+
+	[Test]
 	public async Task Judge_labels_unjudged_hits_into_the_cache_and_review_promotes_them()
 	{
 		using var s = new Scratch();
