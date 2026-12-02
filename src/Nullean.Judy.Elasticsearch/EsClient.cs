@@ -20,6 +20,15 @@ public sealed class EsClient(HttpClient http, string baseUrl, string? apiKey, st
 		return JsonNode.Parse(text) ?? throw new HttpRequestException($"POST {path} returned an empty body.");
 	}
 
+	/// <summary>Sends a GET and returns the parsed JSON response.</summary>
+	/// <exception cref="HttpRequestException">The cluster answered with an error; the message has Elasticsearch's reason.</exception>
+	public async Task<JsonNode> GetAsync(string path, CancellationToken cancellationToken)
+	{
+		using var request = new HttpRequestMessage(HttpMethod.Get, _baseUrl + path);
+		var text = await SendAsync(request, path, cancellationToken).ConfigureAwait(false);
+		return JsonNode.Parse(text) ?? throw new HttpRequestException($"GET {path} returned an empty body.");
+	}
+
 	/// <summary>Sends a POST with a JSON body and returns the response text.</summary>
 	public async Task<string> PostTextAsync(string path, JsonNode body, CancellationToken cancellationToken)
 	{
@@ -27,6 +36,11 @@ public sealed class EsClient(HttpClient http, string baseUrl, string? apiKey, st
 		{
 			Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
 		};
+		return await SendAsync(request, path, cancellationToken).ConfigureAwait(false);
+	}
+
+	private async Task<string> SendAsync(HttpRequestMessage request, string path, CancellationToken cancellationToken)
+	{
 		if (apiKey is not null)
 			request.Headers.Authorization = new AuthenticationHeaderValue("ApiKey", apiKey);
 		else if (username is not null)
@@ -35,7 +49,7 @@ public sealed class EsClient(HttpClient http, string baseUrl, string? apiKey, st
 		using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
 		var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 		if (!response.IsSuccessStatusCode)
-			throw new HttpRequestException($"POST {path} returned {(int)response.StatusCode}: {Reason(text)}");
+			throw new HttpRequestException($"{request.Method.Method} {path} returned {(int)response.StatusCode}: {Reason(text)}");
 		return text;
 	}
 

@@ -144,6 +144,7 @@ namespace Nullean.Judy.Cli
 		/// <param name="output">The folder for the diagnosis. Defaults to the set's folder.</param>
 		/// <param name="dryRun">Say what would be sent, and send nothing.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
+		/// <param name="noIndexInfo">Do not send the index mapping and settings to the model.</param>
 		public static async Task<int> Diagnose(
 			[Argument] string set,
 			string target,
@@ -155,10 +156,25 @@ namespace Nullean.Judy.Cli
 			string? model = null,
 			string? output = null,
 			bool dryRun = false,
-			int concurrency = 4
+			int concurrency = 4,
+			bool noIndexInfo = false
 		) =>
 			await Cli()
-				.DiagnoseAsync(set, target, config, query, maxQueries, metric, provider, model, output, dryRun, concurrency, CancellationToken.None)
+				.DiagnoseAsync(
+					set,
+					target,
+					config,
+					query,
+					maxQueries,
+					metric,
+					provider,
+					model,
+					output,
+					dryRun,
+					concurrency,
+					CancellationToken.None,
+					noIndexInfo
+				)
 				.ConfigureAwait(false);
 
 		/// <summary>
@@ -178,6 +194,7 @@ namespace Nullean.Judy.Cli
 		/// <param name="output">The folder for the variants. Defaults to the set's folder.</param>
 		/// <param name="dryRun">Say what would be sent, and send nothing.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
+		/// <param name="noIndexInfo">Do not send the index mapping and settings to the model.</param>
 		public static async Task<int> Suggest(
 			[Argument] string set,
 			string target,
@@ -190,10 +207,26 @@ namespace Nullean.Judy.Cli
 			string? model = null,
 			string? output = null,
 			bool dryRun = false,
-			int concurrency = 4
+			int concurrency = 4,
+			bool noIndexInfo = false
 		) =>
 			await Cli()
-				.SuggestAsync(set, target, config, variants, maxQueries, holdout, metric, provider, model, output, dryRun, concurrency, CancellationToken.None)
+				.SuggestAsync(
+					set,
+					target,
+					config,
+					variants,
+					maxQueries,
+					holdout,
+					metric,
+					provider,
+					model,
+					output,
+					dryRun,
+					concurrency,
+					CancellationToken.None,
+					noIndexInfo
+				)
 				.ConfigureAwait(false);
 
 		/// <summary>

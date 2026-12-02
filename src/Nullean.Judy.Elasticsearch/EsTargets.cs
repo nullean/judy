@@ -7,7 +7,7 @@ using Nullean.Judy.Targets;
 namespace Nullean.Judy.Elasticsearch;
 
 /// <summary>A Query DSL template run against an index. judy renders and sends the request, so it always knows what was sent.</summary>
-public sealed class DslTarget(string name, EsClient client, string index, JsonNode template, DocFields fields) : ISearchTarget, IDocLookup
+public sealed class DslTarget(string name, EsClient client, string index, JsonNode template, DocFields fields) : ISearchTarget, IDocLookup, IIndexInfo
 {
 	/// <inheritdoc />
 	public string Name { get; } = name;
@@ -18,6 +18,10 @@ public sealed class DslTarget(string name, EsClient client, string index, JsonNo
 		var body = JsonTemplate.Render(template, request) as JsonObject ?? throw new FormatException("A Query DSL template must be a JSON object.");
 		return await EsExecutor.RunDslAsync(client, index, body, request.Size, fields, cancellationToken).ConfigureAwait(false);
 	}
+
+	/// <inheritdoc />
+	public async Task<string?> DescribeIndexAsync(CancellationToken cancellationToken) =>
+		await IndexSummary.FetchAsync(client, index, cancellationToken).ConfigureAwait(false);
 
 	/// <inheritdoc />
 	public async Task<IReadOnlyList<Hit>> LookupAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken)
@@ -41,7 +45,7 @@ public sealed class DslTarget(string name, EsClient client, string index, JsonNo
 }
 
 /// <summary>An ES|QL query with named parameters (<c>?query</c>, <c>?size</c>, <c>?your_param</c>).</summary>
-public sealed class EsqlTarget(string name, EsClient client, string queryTemplate, DocFields fields) : ISearchTarget
+public sealed partial class EsqlTarget(string name, EsClient client, string queryTemplate, DocFields fields) : ISearchTarget, IIndexInfo
 {
 	/// <inheritdoc />
 	public string Name { get; } = name;
@@ -49,6 +53,27 @@ public sealed class EsqlTarget(string name, EsClient client, string queryTemplat
 	/// <inheritdoc />
 	public Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken) =>
 		EsExecutor.RunEsqlAsync(client, queryTemplate, EsExecutor.Parameters(request), fields, cancellationToken);
+
+	/// <inheritdoc />
+	public async Task<string?> DescribeIndexAsync(CancellationToken cancellationToken)
+	{
+		var index = FromIndex(queryTemplate);
+		return index is null ? null : await IndexSummary.FetchAsync(client, index, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <summary>The index in the first <c>FROM</c> command, or null when it is a parameter (<c>??idx</c>) or cannot be read.</summary>
+	internal static string? FromIndex(string query)
+	{
+		var match = FromPattern().Match(query);
+		return match.Success && !match.Groups[1].Value.Contains('?', StringComparison.Ordinal) ? match.Groups[1].Value : null;
+	}
+
+	[System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:FROM|from)\s+([^\s|]+)", System.Text.RegularExpressions.RegexOptions.Multiline | System
+		.Text
+		.RegularExpressions
+		.RegexOptions
+		.CultureInvariant)]
+	private static partial System.Text.RegularExpressions.Regex FromPattern();
 
 	/// <inheritdoc />
 	public ValueTask DisposeAsync()
@@ -64,7 +89,7 @@ public sealed class EsqlTarget(string name, EsClient client, string queryTemplat
 /// <c>{"id":n,"dsl":{...},"index":"optional"}</c> or <c>{"id":n,"esql":"...","params":[{"name":value}]}</c> or
 /// <c>{"id":n,"error":"why"}</c>. judy then runs the request itself, so it records exactly what was sent.
 /// </summary>
-public sealed class BuilderTarget : ISearchTarget
+public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 {
 	private readonly string _name;
 	private readonly EsClient _client;
@@ -77,6 +102,10 @@ public sealed class BuilderTarget : ISearchTarget
 	private Process? _process;
 	private readonly StringBuilder _stderr = new();
 	private long _next;
+
+	/// <inheritdoc />
+	public async Task<string?> DescribeIndexAsync(CancellationToken cancellationToken) =>
+		_defaultIndex is null ? null : await IndexSummary.FetchAsync(_client, _defaultIndex, cancellationToken).ConfigureAwait(false);
 
 	/// <summary>Creates the target; the process starts on the first search.</summary>
 	public BuilderTarget(

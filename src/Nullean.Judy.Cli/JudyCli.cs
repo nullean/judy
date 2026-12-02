@@ -554,7 +554,8 @@ internal sealed class JudyCli(
 		string? outputDirectory,
 		bool dryRun,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool noIndexInfo = false
 	) =>
 		await Guard(async () =>
 		{
@@ -581,7 +582,8 @@ internal sealed class JudyCli(
 				Factories.TemplateOf(config, targetConfig),
 				name,
 				executed.Data.Scorecard.GetValueOrDefault(name),
-				failures
+				failures,
+				await IndexInfoAsync(target, noIndexInfo, cancellationToken).ConfigureAwait(false)
 			);
 			if (dryRun)
 			{
@@ -619,7 +621,8 @@ internal sealed class JudyCli(
 		string? outputDirectory,
 		bool dryRun,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool noIndexInfo = false
 	) =>
 		await Guard(async () =>
 		{
@@ -642,7 +645,8 @@ internal sealed class JudyCli(
 			}
 
 			failures = await WithMissingDocsAsync(failures, target as IDocLookup, config.Normalizer, cancellationToken).ConfigureAwait(false);
-			var prompt = Suggester.BuildPrompt(kind, template, name, baseline.Data.Scorecard.GetValueOrDefault(name), failures, variants);
+			var indexInfo = await IndexInfoAsync(target, noIndexInfo, cancellationToken).ConfigureAwait(false);
+			var prompt = Suggester.BuildPrompt(kind, template, name, baseline.Data.Scorecard.GetValueOrDefault(name), failures, variants, indexInfo);
 			if (held.Count == 0)
 				error.WriteLine("warning: fewer than 4 queries, so there is no holdout and any gain is measured on queries the model saw");
 			if (dryRun)
@@ -715,6 +719,28 @@ internal sealed class JudyCli(
 				: train.MeanDelta > 1e-9 && held.MeanDelta >= -1e-9
 					? "better on seen queries, flat on holdout"
 					: train.MeanDelta > 1e-9 ? "likely overfit: worse on holdout" : held.MeanDelta > 1e-9 ? "better on holdout only" : "no gain";
+
+	/// <summary>
+	/// The index mapping and settings for the advisor prompt. A cluster that refuses the read (an API key without view_index_metadata)
+	/// costs the advisor context, not the run, so it is a warning.
+	/// </summary>
+	private async Task<string?> IndexInfoAsync(ISearchTarget target, bool skip, CancellationToken cancellationToken)
+	{
+		if (skip || target is not IIndexInfo info)
+			return null;
+		try
+		{
+			var text = await info.DescribeIndexAsync(cancellationToken).ConfigureAwait(false);
+			if (text is not null)
+				error.WriteLine($"including the index mapping and settings ({text.Length} characters); --no-index-info leaves them out");
+			return text;
+		}
+		catch (HttpRequestException e)
+		{
+			error.WriteLine($"warning: could not read the index mapping and settings, so the model will not see them: {e.Message}");
+			return null;
+		}
+	}
 
 	private static async Task<IReadOnlyList<FailedQuery>> WithMissingDocsAsync(
 		IReadOnlyList<FailedQuery> failures,

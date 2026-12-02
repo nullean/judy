@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Nullean.Judy.Advising;
 using Nullean.Judy.Cli;
@@ -118,6 +119,85 @@ public class AdvisingTests
 		prompt.Should().Contain("Request sent:").And.Contain("\"title\":\"text analysis\"").And.Contain("all the analyzers");
 		prompt.Should().Contain("[3] /howto - How to").And.Contain("(not found in the index");
 		prompt.Should().Contain("wants the how-to").And.Contain(Template);
+	}
+
+	[Test]
+	public void The_index_summary_lists_fields_with_analysis_and_the_settings_that_affect_scoring()
+	{
+		var mapping =
+			JsonNode.Parse(
+				"""
+			{"docs":{"mappings":{"dynamic":"strict","properties":{
+			  "title":{"type":"text","analyzer":"english","fields":{"raw":{"type":"keyword","ignore_above":256}}},
+			  "body_semantic":{"type":"semantic_text","inference_id":".elser-2-elastic"},
+			  "meta":{"properties":{"lang":{"type":"keyword"}}}}}}}
+			"""
+			)!;
+		var settings =
+			JsonNode.Parse(
+				"""{"docs":{"settings":{"index":{"uuid":"abc","creation_date":"1","number_of_shards":"3","analysis":{"analyzer":{"my":{"type":"custom"}}}}}}}"""
+			)!;
+
+		var text = Nullean.Judy.Elasticsearch.IndexSummary.Summarize(mapping, settings);
+
+		text.Should().Contain("Index docs").And.Contain("dynamic: \"strict\"");
+		text.Should().Contain("title: text analyzer=english").And.Contain("title.raw: keyword ignore_above=256");
+		text.Should().Contain("body_semantic: semantic_text inference_id=.elser-2-elastic").And.Contain("meta.lang: keyword");
+		text.Should().Contain("number_of_shards: 3").And.Contain("\"my\"");
+		text.Should().NotContain("uuid").And.NotContain("creation_date");
+	}
+
+	private static (JsonObject Mapping, JsonObject Settings) Indices(int indices, int fields)
+	{
+		var mapping = new JsonObject();
+		var settings = new JsonObject();
+		for (var i = 0; i < indices; i++)
+		{
+			var properties = new JsonObject();
+			for (var f = 0; f < fields; f++)
+				properties[$"field_{f}"] = new JsonObject { ["type"] = "text", ["analyzer"] = "standard" };
+			mapping[$"idx-{i}"] = new JsonObject { ["mappings"] = new JsonObject { ["properties"] = properties } };
+			settings[$"idx-{i}"] = new JsonObject();
+		}
+
+		return (mapping, settings);
+	}
+
+	[Test]
+	public void The_index_summary_describes_at_most_three_indices()
+	{
+		var (mapping, settings) = Indices(5, 3);
+
+		var text = Nullean.Judy.Elasticsearch.IndexSummary.Summarize(mapping, settings);
+
+		text.Should().Contain("Index idx-0").And.Contain("Index idx-2").And.NotContain("Index idx-3");
+		text.Should().Contain("2 more indices match");
+	}
+
+	[Test]
+	public void The_index_summary_is_cut_at_the_length_cap_and_says_so()
+	{
+		var (mapping, settings) = Indices(1, 400);
+
+		var text = Nullean.Judy.Elasticsearch.IndexSummary.Summarize(mapping, settings);
+
+		text.Length.Should().BeLessThan(Nullean.Judy.Elasticsearch.IndexSummary.MaxChars + 100);
+		text.Should().Contain("the summary was cut");
+	}
+
+	[Test]
+	public void The_prompts_carry_the_index_summary_only_when_there_is_one()
+	{
+		const string info = "Index docs\n  fields:\n    title: text analyzer=english";
+
+		var with = Suggester.BuildPrompt("dsl", Template, "ndcg@10", 0.5, [], 2, info);
+		var without = Suggester.BuildPrompt("dsl", Template, "ndcg@10", 0.5, [], 2);
+		var diagnose = Diagnoser.BuildPrompt(new DiagnoseContext("s", "t", "dsl", Template, "ndcg@10", 0.5, [], info));
+
+		with.Should().Contain("Index mapping and settings").And.Contain("title: text analyzer=english");
+		diagnose.Should().Contain("title: text analyzer=english");
+		without.Should().NotContain("Index mapping");
+		Suggester.SystemPrompt("dsl").Should().Contain("the index mapping");
 	}
 
 	// --- end to end with a scripted model and delegate targets ---
@@ -247,6 +327,78 @@ public class AdvisingTests
 			CancellationToken.None
 		);
 		chat.Calls[0].User.Should().Contain("not found in the index").And.Contain("## Query q1").And.NotContain("## Query q2");
+	}
+
+	private sealed class Described(string? info, Exception? fails = null) : ISearchTarget, IIndexInfo
+	{
+		public string Name => "t";
+
+		public Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken) => Task.FromResult(Hits("/bad", "/other"));
+
+		public Task<string?> DescribeIndexAsync(CancellationToken cancellationToken) =>
+			fails is null ? Task.FromResult(info) : Task.FromException<string?>(fails);
+
+		public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+	}
+
+	private static Task<int> Diagnose(Scratch s, ISearchTarget target, IChatClient chat, bool noIndexInfo = false) =>
+		s.Cli((_, _) => target, chat).DiagnoseAsync(
+			"s.judgements.yaml",
+			"t",
+			null,
+			["q1"],
+			5,
+			null,
+			null,
+			null,
+			null,
+			false,
+			1,
+			CancellationToken.None,
+			noIndexInfo
+		);
+
+	[Test]
+	public async Task Diagnose_sends_the_index_summary_unless_asked_not_to()
+	{
+		using var s = new Scratch();
+		var chat = new Chat("x");
+
+		(await Diagnose(s, new Described("Index i\n  fields:\n    title: text analyzer=english"), chat)).Should().Be(ExitCode.Ok, s.Err.ToString());
+		(await Diagnose(s, new Described("Index i\n  fields:\n    title: text analyzer=english"), chat, true)).Should().Be(ExitCode.Ok);
+
+		chat.Calls[0].User.Should().Contain("title: text analyzer=english");
+		chat.Calls[1].User.Should().NotContain("analyzer=english");
+		s.Err.ToString().Should().Contain("including the index mapping and settings");
+	}
+
+	[Test]
+	public async Task A_cluster_that_refuses_the_mapping_read_costs_a_warning_not_the_run()
+	{
+		using var s = new Scratch();
+		var chat = new Chat("still answers");
+
+		var code = await Diagnose(s, new Described(null, new HttpRequestException("GET /i/_mapping returned 403: forbidden")), chat);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		chat.Calls.Should().ContainSingle();
+		chat.Calls[0].User.Should().NotContain("Index mapping");
+		s.Err.ToString().Should().Contain("warning: could not read the index mapping").And.Contain("403");
+	}
+
+	[Test]
+	public async Task Suggest_sends_the_index_summary_too()
+	{
+		using var s = new Scratch();
+		var chat = new Chat("""[{"name":"v","rationale":"r","template":{"query":{"match":{"body":"{{query}}"}},"size":"{{size}}"}}]""");
+
+		await s.Cli(
+			(_, _) => new Described("Index i\n    body: text analyzer=standard"),
+			chat,
+			(_, _, n, _) => new DelegateTarget(n, (_, _) => Task.FromResult(Hits("/good")))
+		).SuggestAsync("s.judgements.yaml", "t", null, 1, 8, 0.25, null, null, null, null, false, 1, CancellationToken.None);
+
+		chat.Calls[0].User.Should().Contain("body: text analyzer=standard");
 	}
 
 	[Test]

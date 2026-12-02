@@ -36,11 +36,19 @@ public static partial class Suggester
 	private const string CommonPrompt =
 		"""
 
-		Propose variants that you expect to improve those queries without hurting the others. Change one idea per variant (a boost, a field, a phrase or minimum_should_match clause, a rescore) so the effect can be told apart. Only use fields that appear in the current template or in the documents shown. The variants are run against a labelled set and kept only if they measurably help, so be specific and do not hedge.
+		Propose variants that you expect to improve those queries without hurting the others. Change one idea per variant (a boost, a field, a phrase or minimum_should_match clause, a rescore) so the effect can be told apart. Only use fields that appear in the current template, the index mapping or the documents shown, and respect what the mapping says about each: a keyword field is not analysed, a semantic_text field needs a semantic query, and an analyzer decides which terms can match. The variants are run against a labelled set and kept only if they measurably help, so be specific and do not hedge.
 		""";
 
 	/// <summary>Builds the user prompt.</summary>
-	public static string BuildPrompt(string kind, string template, string metric, double mean, IReadOnlyList<FailedQuery> failures, int variants)
+	public static string BuildPrompt(
+		string kind,
+		string template,
+		string metric,
+		double mean,
+		IReadOnlyList<FailedQuery> failures,
+		int variants,
+		string? indexInfo = null
+	)
 	{
 		var sb = new StringBuilder();
 		sb
@@ -52,6 +60,7 @@ public static partial class Suggester
 			.AppendLine("```");
 		sb.Append("Mean ").Append(metric).Append(" over the set: ").AppendLine(mean.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture));
 		sb.Append("Propose ").Append(variants).AppendLine(" variants.");
+		Diagnoser.AppendIndex(sb, indexInfo);
 		Diagnoser.AppendFailures(sb, failures);
 		return sb.ToString();
 	}

@@ -40,8 +40,8 @@ mise run delete-index     # when you are done
 | `judy run <set> --target t` | Runs the set, prints the scorecard (`--format text\|md\|json`), writes `{set}.{target}.results.yaml` and, when judy built the request, `.requests.jsonl`. Exit 1 when a gate is breached, 3 when searches failed. Appends markdown to `$GITHUB_STEP_SUMMARY` when set. |
 | `judy compare <baseline> <candidate>` | Each side is a results file, or a target to run now (needs `--set`). Per-query deltas, wins/losses, a paired randomization test, `--max-regression` for a CI gate. `name:key=value` runs a target with a parameter changed. |
 | `judy judge <set> --target t` | The LLM labels unjudged top-k documents into `{set}.llm.yaml`. `--dry-run` counts calls first; `--max-calls` caps spend. |
-| `judy diagnose <set> --target t` | An LLM explains why the worst queries rank their relevant documents badly. Unlike `judge` it sees the request, what came back, and the judged documents that did not (text fetched from a `dsl` target, with ids that match nothing flagged). Writes `{set}.{target}.diagnosis.md`. `--dry-run`, `--query`, `--max-queries`. |
-| `judy suggest <set> --target t` | An LLM proposes variants of a `dsl` or `esql` target's template. judy validates them (must parse, use `{{query}}`/`?query`, differ from the current one), runs each against the whole set and compares it with the current template on the queries the model saw and on a hash-chosen holdout (`--holdout 0.3`) it did not. A gain on seen queries only is reported as likely overfit. Variants are written next to the set; your configuration is never changed. |
+| `judy diagnose <set> --target t` | An LLM explains why the worst queries rank their relevant documents badly. Unlike `judge` it sees the request, what came back, and the judged documents that did not (text fetched from a `dsl` target, with ids that match nothing flagged). It also gets the index's mapping and settings (field types, analyzers, scoring settings; see below). Writes `{set}.{target}.diagnosis.md`. `--dry-run`, `--query`, `--max-queries`, `--no-index-info`. |
+| `judy suggest <set> --target t` | An LLM proposes variants of a `dsl` or `esql` target's template. judy validates them (must parse, use `{{query}}`/`?query`, differ from the current one), runs each against the whole set and compares it with the current template on the queries the model saw and on a hash-chosen holdout (`--holdout 0.3`) it did not. A gain on seen queries only is reported as likely overfit. The model also sees the index mapping and settings (`--no-index-info` leaves them out). Variants are written next to the set; your configuration is never changed. |
 | `judy modes <set> --target lexical --target semantic [--router r]` | Runs targets that each retrieve one way and optionally a router that picks per query (a builder that goes semantic only above N words), and compares them per query: each mode, the oracle (best mode for every query, the ceiling for any router), the breakdown by query length, and how often the router chose a mode that scored lower. |
 | `judy synthesize <corpus.ndjson> --id url --title title --text body` | An LLM writes keyword and question queries for each document; the document is the grade 3 answer and the style becomes a tag. Quick to get a first set; other relevant documents stay unjudged until `judge`. |
 | `judy review <set>` | Approve, reject or skip each LLM label. An approved label counts as a human rating. |
@@ -73,6 +73,15 @@ Metrics only look at the ranked list, so they score every retrieval mode alike. 
 - **Routing.** `judy modes` shows whether a router such as "semantic only above two words" picks well, against the best single mode and the oracle.
 - **Holes.** Semantic retrieval surfaces documents nobody judged, and unjudged documents count as not relevant. `compare` warns when the two
   sides judged different shares of their top results; `judy judge` fills the gaps.
+
+## What the advisors see of the index
+
+`diagnose` and `suggest` read `GET {index}/_mapping` and `_settings` and add a condensed summary to the prompt: one line per field with its type and
+analysis (`title: text analyzer=english`, multi-fields as `title.raw`, `semantic_text` with its inference id and model settings, `copy_to`), plus the
+settings that change scoring (`analysis`, `similarity`, `number_of_shards`, pipelines, sort). Uuids, dates and versions are left out, at most three
+indices are described and the summary is cut at 8,000 characters. It works for `dsl` and `builder` targets (with an index) and for `esql` targets whose
+`FROM` names an index; a `??idx` parameter has none to read. When the cluster refuses the read (an API key without `view_index_metadata`) you get a
+warning and the run goes on without it. The judge never sees any of this.
 
 ## Judgement sets
 
