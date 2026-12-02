@@ -133,6 +133,14 @@ public class ElasticsearchTests
 	}
 
 	[Test]
+	public void Eis_stream_ignores_chunks_without_choices()
+	{
+		var stream =
+			"data: {\"choices\":[],\"usage\":{\"total_tokens\":5}}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"choices\":[],\"usage\":{}}\n\ndata: [DONE]\n\n";
+		EisChat.ReadStream(stream).Should().Be("hi");
+	}
+
+	[Test]
 	public async Task The_builder_protocol_round_trips_through_a_real_process()
 	{
 		if (OperatingSystem.IsWindows())

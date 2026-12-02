@@ -1,0 +1,24 @@
+{"index": {"_id": "/docs/analysis/configure"}}
+{"url": "/docs/analysis/configure", "title": "Configure text analysis", "body": "How to configure a custom analyzer with tokenizers and filters for text analysis."}
+{"index": {"_id": "/docs/analysis/reference"}}
+{"url": "/docs/analysis/reference", "title": "Text analysis reference", "body": "Reference of built-in analyzers, tokenizers and token filters."}
+{"index": {"_id": "/docs/mapping/fields"}}
+{"url": "/docs/mapping/fields", "title": "Mapping field types", "body": "Field data types such as keyword, text, date and numeric."}
+{"index": {"_id": "/docs/search/query-dsl"}}
+{"url": "/docs/search/query-dsl", "title": "Query DSL", "body": "Compose match, bool and term queries with the query DSL."}
+{"index": {"_id": "/docs/search/esql"}}
+{"url": "/docs/search/esql", "title": "ES|QL search functions", "body": "Use MATCH and full text functions in ES|QL queries."}
+{"index": {"_id": "/docs/index/bulk"}}
+{"url": "/docs/index/bulk", "title": "Bulk indexing", "body": "Index many documents in one request with the bulk API."}
+{"index": {"_id": "/docs/security/api-keys"}}
+{"url": "/docs/security/api-keys", "title": "API keys", "body": "Create and manage API keys to authenticate requests."}
+{"index": {"_id": "/docs/ilm/overview"}}
+{"url": "/docs/ilm/overview", "title": "Index lifecycle management", "body": "Automate rollover and deletion of indices over time."}
+{"index": {"_id": "/docs/aggs/terms"}}
+{"url": "/docs/aggs/terms", "title": "Terms aggregation", "body": "Group documents by field values with the terms aggregation."}
+{"index": {"_id": "/docs/cloud/serverless"}}
+{"url": "/docs/cloud/serverless", "title": "Serverless projects", "body": "Run Elasticsearch without managing clusters in a serverless project."}
+{"index": {"_id": "/docs/analysis/stemming"}}
+{"url": "/docs/analysis/stemming", "title": "Stemming", "body": "Reduce words to their root form with stemmer token filters during text analysis."}
+{"index": {"_id": "/docs/relevance/scoring"}}
+{"url": "/docs/relevance/scoring", "title": "Relevance scoring", "body": "How BM25 scores documents and how to tune relevance."}

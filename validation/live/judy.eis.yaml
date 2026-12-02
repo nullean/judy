@@ -1,0 +1,8 @@
+clusters:
+  live: {url: "env:ES_URL", api_key: "env:ES_API_KEY"}
+targets:
+  dsl:     {dsl:     {cluster: live, index: judy-validation-docs, file: queries/full.json}}
+  esql:    {esql:    {cluster: live, file: queries/full.esql}}
+  builder: {builder: {cluster: live, index: judy-validation-docs, command: [./builder.sh]}}
+docs: {id: url, title: title, text: [body]}
+judge: {provider: eis, cluster: live, inference_id: ".anthropic-claude-4.5-haiku-chat_completion"}
