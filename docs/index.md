@@ -1,9 +1,9 @@
 # judy
 
-**Know whether a search change made search better, before your users tell you.**
+**Measure, judge and improve your Elasticsearch search.**
 
-judy scores a set of judged queries against your search, compares a baseline with a candidate query by query, and tells
-you whether the difference is real or noise. It is one native binary that runs the same way on a laptop and in CI.
+judy scores your search against queries that people have rated. It asks an LLM to rate the results nobody has rated. It tests
+every change before you ship it, and it tells you if the change is real. It runs on your laptop and in CI, as one native binary.
 
 ```text
 $ judy compare lexical hybrid --set wands.judgements.yaml
@@ -14,22 +14,22 @@ ndcg@10: lexical -> hybrid over 479 paired queries
   244 better, 146 same, 89 worse   p = 0.0001 (a real difference at 5%)
 ```
 
-That is a real run on WANDS, Wayfair's public product search dataset: 480 queries, 42,994 products and 231,873 human
-judgements, against an Elasticsearch Serverless project.
+That is a real run on WANDS, a public example dataset: 480 rated queries and 42,994 products, in an Elasticsearch Serverless
+project. judy works with any index, alias or data stream. It is built for Elasticsearch, and it also scores any search API over
+HTTP and the run files that other tools write (TREC format). New terms? See the [glossary](concepts/glossary.md).
 
-## What it is for
+## What it does
 
-- **Metrics you can trust.** nDCG, MRR, ERR, Success@k, Precision@k, Recall@k and Judged@k. On the validation set judy's mean
-  nDCG@5 is `0.9237767155100333`; Elasticsearch's `_rank_eval` says `0.923776715535`.
-- **Differences, not just scores.** Paired per query, with the most improved and most regressed queries and a randomization test.
-- **Your search, however you build it.** Query DSL, ES|QL, an HTTP API, a TREC run file, or your own query-building code run as a
-  process. See [dynamic query building](workflow/dynamic-queries.md).
-- **Lexical, semantic and hybrid.** judy works out how each query was answered and shows whether a router pays off. See
-  [modes](concepts/modes.md).
-- **An LLM that helps without grading its own homework.** The [judge](llm/judging.md) never sees the request;
-  [diagnose and suggest](llm/diagnose.md) see the request and the index mapping, and every proposal is measured on
-  queries the model never saw.
-- **Built for CI.** [Gates and exit codes](workflow/ci.md) that mean something.
+- **Measures.** judy reports seven scores per search, including [nDCG and MRR](concepts/metrics.md). It checked them against
+  Elasticsearch's `_rank_eval`: the mean nDCG@5 is `0.9237767155100333` in judy and `0.923776715535` in Elasticsearch.
+- **Compares.** Each query is scored on both versions. judy lists the queries that got better and worse, and a
+  [permutation test](https://en.wikipedia.org/wiki/Permutation_test) says if the difference is real.
+- **Judges.** The [LLM judge](llm/judging.md) rates the results nobody has rated. It never sees your search request.
+- **Improves.** [Diagnose](llm/diagnose.md) and [suggest](llm/suggest.md) see the request and the index mapping. judy tests every
+  proposal on queries the model never saw.
+- **Fits your search.** Query DSL, ES|QL, or [your own query-building code](workflow/dynamic-queries.md). judy also works out how
+  each query was answered, so you can see if a [router](concepts/modes.md) pays off.
+- **Gates CI.** A score below the gate exits with code 1. See [CI](workflow/ci.md).
 
 ## Where to start
 
