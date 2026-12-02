@@ -1,0 +1,21 @@
+* text=auto eol=lf
+*.cs text diff=csharp
+*.slnx text eol=lf
+*.csproj text eol=lf
+*.props text eol=lf
+*.targets text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.png binary
+*.ico binary
+
+# Verified snapshots are compared after LF normalisation, but keep them LF in the working tree too.
+*.verified.* text eol=lf
+
+# Binary snapshots are stored exactly as given: the rule above must not normalise their line endings.
+*.verified.png binary
+*.received.png binary
