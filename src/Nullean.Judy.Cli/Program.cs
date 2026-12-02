@@ -43,6 +43,7 @@ namespace Nullean.Judy.Cli
 		/// <param name="labels">all (the default) counts LLM labels from the cache where no human rating exists; human ignores them.</param>
 		/// <param name="k">The depth, overriding the set's.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
+		/// <param name="noExplain">Leave out the plain-words reading that follows the numbers.</param>
 		public static async Task<int> Run(
 			[Argument] string set,
 			string target,
@@ -51,8 +52,9 @@ namespace Nullean.Judy.Cli
 			string format = "text",
 			string labels = "all",
 			int? k = null,
-			int concurrency = 4
-		) => await Cli().RunAsync(set, target, config, output, format, labels, k, concurrency, CancellationToken.None).ConfigureAwait(false);
+			int concurrency = 4,
+			bool noExplain = false
+		) => await Cli().RunAsync(set, target, config, output, format, labels, k, concurrency, CancellationToken.None, !noExplain).ConfigureAwait(false);
 
 		/// <summary>
 		/// Compare a baseline with a candidate, per query: the mean, wins and losses, the most improved and regressed queries,
@@ -67,6 +69,7 @@ namespace Nullean.Judy.Cli
 		/// <param name="maxRegression">Exit 1 when the candidate's mean is lower than the baseline's by more than this.</param>
 		/// <param name="format">text (the default), md or json.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
+		/// <param name="noExplain">Leave out the plain-words reading that follows the numbers.</param>
 		public static async Task<int> Compare(
 			[Argument] string baseline,
 			[Argument] string candidate,
@@ -76,10 +79,11 @@ namespace Nullean.Judy.Cli
 			string labels = "all",
 			double? maxRegression = null,
 			string format = "text",
-			int concurrency = 4
+			int concurrency = 4,
+			bool noExplain = false
 		) =>
 			await Cli()
-				.CompareAsync(set, baseline, candidate, config, metric, labels, maxRegression, format, concurrency, CancellationToken.None)
+				.CompareAsync(set, baseline, candidate, config, metric, labels, maxRegression, format, concurrency, CancellationToken.None, !noExplain)
 				.ConfigureAwait(false);
 
 		/// <summary>
@@ -95,6 +99,7 @@ namespace Nullean.Judy.Cli
 		/// <param name="labels">all (the default) or human.</param>
 		/// <param name="format">text (the default) or json.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
+		/// <param name="noExplain">Leave out the plain-words reading that follows the numbers.</param>
 		public static async Task<int> Modes(
 			[Argument] string set,
 			string[]? target = null,
@@ -103,8 +108,9 @@ namespace Nullean.Judy.Cli
 			string? metric = null,
 			string labels = "all",
 			string format = "text",
-			int concurrency = 4
-		) => await Cli().ModesAsync(set, target, router, config, metric, labels, format, concurrency, CancellationToken.None).ConfigureAwait(false);
+			int concurrency = 4,
+			bool noExplain = false
+		) => await Cli().ModesAsync(set, target, router, config, metric, labels, format, concurrency, CancellationToken.None, !noExplain).ConfigureAwait(false);
 
 		/// <summary>
 		/// Have the LLM label the unjudged documents a target returns, and record them in {set}.llm.yaml. The model sees the
