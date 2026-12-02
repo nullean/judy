@@ -1,0 +1,142 @@
+using System.Globalization;
+using System.Text.Json;
+using Nullean.Judy.Model;
+
+namespace Nullean.Judy.Import;
+
+/// <summary>
+/// Reads WANDS, Wayfair's product search relevance dataset (MIT licensed): tab-separated <c>query.csv</c>, <c>label.csv</c> and
+/// <c>product.csv</c>. Exact becomes grade 3, Partial grade 1 and Irrelevant grade 0, so an ideal ranking puts exact matches first.
+/// </summary>
+public static class Wands
+{
+	/// <summary>The grade for a label.</summary>
+	/// <exception cref="FormatException">The label is not Exact, Partial or Irrelevant.</exception>
+	public static int Grade(string label) => label switch
+	{
+		"Exact" => 3,
+		"Partial" => 1,
+		"Irrelevant" => 0,
+		_ => throw new FormatException($"Unknown WANDS label '{label}'; expected Exact, Partial or Irrelevant."),
+	};
+
+	/// <summary>Builds the judgement set from the query and label files. Ratings are keyed by the product id.</summary>
+	/// <exception cref="FormatException">A row does not have the expected columns.</exception>
+	public static JudgementSet ToSet(string queries, string labels, string name = "wands", int k = 10) => ToSet(queries, labels, out _, out _, name, k);
+
+	/// <summary>
+	/// Builds the judgement set, collapsing a product labelled more than once for the same query. The real files contain such
+	/// repeats, a few with different labels; the higher grade is kept so the result does not depend on row order.
+	/// </summary>
+	/// <param name="queries">query.csv.</param>
+	/// <param name="labels">label.csv.</param>
+	/// <param name="duplicates">How many repeated (query, product) pairs were collapsed.</param>
+	/// <param name="conflicts">How many of those carried different grades.</param>
+	/// <param name="name">The set's name.</param>
+	/// <param name="k">The depth to measure at.</param>
+	public static JudgementSet ToSet(string queries, string labels, out int duplicates, out int conflicts, string name = "wands", int k = 10)
+	{
+		var text = new Dictionary<string, string>(StringComparer.Ordinal);
+		List<string> order = [];
+		foreach (var (line, row) in Rows(queries, 3, "query.csv"))
+		{
+			if (row[0] == "query_id")
+				continue;
+			text[row[0]] = row[1];
+			order.Add(row[0]);
+		}
+
+		var ratings = order.ToDictionary(id => id, _ => new List<KeyValuePair<string, int>>(), StringComparer.Ordinal);
+		var position = new Dictionary<(string Query, string Product), int>();
+		duplicates = 0;
+		conflicts = 0;
+		foreach (var (line, row) in Rows(labels, 4, "label.csv"))
+		{
+			if (row[0] == "id")
+				continue;
+			if (!ratings.TryGetValue(row[1], out var list))
+				throw new FormatException($"label.csv line {line}: query {row[1]} is not in query.csv.");
+			var grade = Grade(row[3]);
+			if (position.TryGetValue((row[1], row[2]), out var at))
+			{
+				duplicates++;
+				if (list[at].Value != grade)
+					conflicts++;
+				list[at] = new(row[2], Math.Max(list[at].Value, grade));
+				continue;
+			}
+
+			position[(row[1], row[2])] = list.Count;
+			list.Add(new(row[2], grade));
+		}
+
+		return new JudgementSet
+		{
+			Name = name,
+			Description = "WANDS, the Wayfair ANnotation Dataset (MIT). Exact is grade 3, Partial grade 1, Irrelevant grade 0.",
+			K = k,
+			Queries = [.. order.Select(id => new JudgedQuery { Id = id, Q = text[id], Ratings = ratings[id] })],
+		};
+	}
+
+	/// <summary>
+	/// Converts product.csv to the Elasticsearch bulk format, one <c>index</c> action per product with <c>_id</c> the product id.
+	/// Empty fields are left out and the numeric ones become numbers.
+	/// </summary>
+	public static IEnumerable<string> ToBulk(string products)
+	{
+		foreach (var (line, row) in Rows(products, 9, "product.csv"))
+		{
+			if (row[0] == "product_id")
+				continue;
+			yield return $"{{\"index\":{{\"_id\":\"{row[0]}\"}}}}";
+			using var stream = new MemoryStream();
+			using (var json = new Utf8JsonWriter(stream))
+			{
+				json.WriteStartObject();
+				json.WriteString("product_id", row[0]);
+				Text(json, "product_name", row[1]);
+				Text(json, "product_class", row[2]);
+				Text(json, "category_hierarchy", row[3]);
+				Text(json, "product_description", row[4]);
+				Text(json, "product_features", row[5]);
+				Number(json, "rating_count", row[6], line);
+				Number(json, "average_rating", row[7], line);
+				Number(json, "review_count", row[8], line);
+				json.WriteEndObject();
+			}
+
+			yield return System.Text.Encoding.UTF8.GetString(stream.ToArray());
+		}
+	}
+
+	private static void Text(Utf8JsonWriter json, string name, string value)
+	{
+		if (!string.IsNullOrWhiteSpace(value))
+			json.WriteString(name, value.Trim());
+	}
+
+	private static void Number(Utf8JsonWriter json, string name, string value, int line)
+	{
+		if (string.IsNullOrWhiteSpace(value))
+			return;
+		if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+			throw new FormatException($"product.csv line {line}: {name} '{value}' is not a number.");
+		json.WriteNumber(name, number);
+	}
+
+	private static IEnumerable<(int Line, string[] Row)> Rows(string text, int columns, string file)
+	{
+		var number = 0;
+		foreach (var line in text.ReplaceLineEndings("\n").Split('\n'))
+		{
+			number++;
+			if (line.Length == 0)
+				continue;
+			var row = line.Split('\t');
+			if (row.Length != columns)
+				throw new FormatException($"{file} line {number}: expected {columns} tab-separated columns but found {row.Length}.");
+			yield return (number, row);
+		}
+	}
+}

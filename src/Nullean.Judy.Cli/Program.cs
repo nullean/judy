@@ -193,6 +193,11 @@ namespace Nullean.Judy.Cli
 		/// <param name="name">The set's name. Defaults to website-search.</param>
 		public static int WebsiteSearch([Argument] string csv, string? output = null, string? name = null) => Cli().ImportWebsiteSearch(csv, output, name);
 
+		/// <summary>Convert the WANDS product search dataset (MIT, from github.com/wayfair/WANDS) into a judgement set (Exact 3, Partial 1, Irrelevant 0) and an Elasticsearch bulk file of its products.</summary>
+		/// <param name="directory">The folder holding query.csv, label.csv and product.csv.</param>
+		/// <param name="output">The folder to write wands.judgements.yaml and wands.products.ndjson to. Defaults to the current folder.</param>
+		public static int Wands([Argument] string directory, string? output = null) => Cli().ImportWands(directory, output);
+
 		/// <summary>Convert TREC topics and qrels into a judgement set.</summary>
 		/// <param name="topics">Topics: one line per query, the id then the text.</param>
 		/// <param name="qrels">Qrels: query id, iteration, document id, grade.</param>

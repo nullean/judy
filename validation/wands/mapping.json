@@ -1,0 +1,1 @@
+{"mappings":{"properties":{"product_id":{"type":"keyword"},"product_name":{"type":"text"},"product_class":{"type":"text"},"category_hierarchy":{"type":"text"},"product_description":{"type":"text"},"product_features":{"type":"text"},"rating_count":{"type":"double"},"average_rating":{"type":"double"},"review_count":{"type":"double"}}}}

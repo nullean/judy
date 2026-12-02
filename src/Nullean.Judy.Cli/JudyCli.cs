@@ -295,6 +295,46 @@ internal sealed class JudyCli(
 			return ExitCode.Ok;
 		});
 
+	/// <summary>Converts the WANDS files (query.csv, label.csv, product.csv) into a judgement set and an Elasticsearch bulk file of the products.</summary>
+	public int ImportWands(string directory, string? outputDirectory) =>
+		GuardSync(() =>
+		{
+			var dir = Resolve(directory);
+
+			string Read(string file) =>
+				File.Exists(Path.Combine(dir, file))
+					? File.ReadAllText(Path.Combine(dir, file))
+					: throw new FormatException($"{directory} has no {file}; fetch the dataset first.");
+
+			var set = Wands.ToSet(Read("query.csv"), Read("label.csv"), out var duplicates, out var conflicts);
+			var target = Resolve(outputDirectory ?? ".");
+			Directory.CreateDirectory(target);
+			var setPath = Path.Combine(target, "wands.judgements.yaml");
+			Write(setPath, set.ToYaml());
+			var bulkPath = Path.Combine(target, "wands.products.ndjson");
+			var tmp = bulkPath + ".tmp";
+			var products = 0;
+			using (var writer = new StreamWriter(tmp, false, new UTF8Encoding(false)))
+			{
+				foreach (var line in Wands.ToBulk(Read("product.csv")))
+				{
+					writer.Write(line);
+					writer.Write('\n');
+					if (line.StartsWith("{\"index\"", StringComparison.Ordinal))
+						products++;
+				}
+			}
+
+			File.Move(tmp, bulkPath, overwrite: true);
+			output.WriteLine($"{Relative(setPath)}: {set.Queries.Count} queries, {set.Queries.Sum(q => q.Ratings.Count)} judgements");
+			output.WriteLine($"{Relative(bulkPath)}: {products} products");
+			if (duplicates > 0)
+				output.WriteLine(
+					$"{duplicates} products were labelled twice for the same query ({conflicts} with different labels; the higher grade was kept)"
+				);
+			return ExitCode.Ok;
+		});
+
 	/// <summary>Converts TREC topics and qrels into a judgement set.</summary>
 	public int ImportTrec(string topicsPath, string qrelsPath, string? outputPath, string? name, int k) =>
 		GuardSync(() =>
