@@ -305,10 +305,38 @@ namespace Nullean.Judy.Cli
 		/// <param name="name">The set's name. Defaults to website-search.</param>
 		public static int WebsiteSearch([Argument] string csv, string? output = null, string? name = null) => Cli().ImportWebsiteSearch(csv, output, name);
 
-		/// <summary>Convert the WANDS product search dataset (MIT, from github.com/wayfair/WANDS) into a judgement set (Exact 3, Partial 1, Irrelevant 0) and an Elasticsearch bulk file of its products.</summary>
-		/// <param name="directory">The folder holding query.csv, label.csv and product.csv.</param>
-		/// <param name="output">The folder to write wands.judgements.yaml and wands.products.ndjson to. Defaults to the current folder.</param>
-		public static int Wands([Argument] string directory, string? output = null) => Cli().ImportWands(directory, output);
+		/// <summary>
+		/// Import WANDS, Wayfair's product search dataset (MIT, github.com/wayfair/WANDS), as an example: its 480 judged queries become
+		/// a judgement set (Exact 3, Partial 1, Irrelevant 0). With no folder it downloads the dataset at a pinned commit. With --cluster
+		/// or --url it also creates an index and loads the 42,994 products into it.
+		/// </summary>
+		/// <param name="directory">A folder already holding query.csv, label.csv and product.csv. Leave it out to download them.</param>
+		/// <param name="output">The folder to write wands.judgements.yaml to. Defaults to the current folder.</param>
+		/// <param name="commit">The commit, tag or branch of wayfair/WANDS to download. Defaults to the one judy was built against.</param>
+		/// <param name="cluster">A cluster in judy.yaml to load the products into.</param>
+		/// <param name="url">An Elasticsearch URL to load the products into, instead of --cluster. Accepts env:NAME.</param>
+		/// <param name="apiKey">The API key for --url. Accepts env:NAME.</param>
+		/// <param name="config">The configuration file for --cluster. Defaults to judy.yaml.</param>
+		/// <param name="index">The index to create. Defaults to judy-wands.</param>
+		/// <param name="noSemantic">Leave out the semantic_text field, so loading runs no inference.</param>
+		/// <param name="inferenceId">The inference endpoint for the semantic_text field. Defaults to the cluster's default.</param>
+		/// <param name="recreate">Delete the index first when it already exists.</param>
+		public static async Task<int> Wands(
+			[Argument] string? directory = null,
+			string? output = null,
+			string? commit = null,
+			string? cluster = null,
+			string? url = null,
+			string? apiKey = null,
+			string? config = null,
+			string index = "judy-wands",
+			bool noSemantic = false,
+			string? inferenceId = null,
+			bool recreate = false
+		) =>
+			await Cli()
+				.ImportWandsAsync(directory, output, commit, cluster, url, apiKey, config, index, noSemantic, inferenceId, recreate, CancellationToken.None)
+				.ConfigureAwait(false);
 
 		/// <summary>Convert TREC topics and qrels into a judgement set.</summary>
 		/// <param name="topics">Topics: one line per query, the id then the text.</param>

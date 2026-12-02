@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Nullean.Judy.Advising;
 using Nullean.Judy.Comparing;
 using Nullean.Judy.Configuration;
+using Nullean.Judy.Elasticsearch;
 using Nullean.Judy.Import;
 using Nullean.Judy.Judging;
 using Nullean.Judy.Model;
@@ -460,45 +461,112 @@ internal sealed class JudyCli(
 			return ExitCode.Ok;
 		});
 
-	/// <summary>Converts the WANDS files (query.csv, label.csv, product.csv) into a judgement set and an Elasticsearch bulk file of the products.</summary>
-	public int ImportWands(string directory, string? outputDirectory) =>
-		GuardSync(() =>
+	/// <summary>
+	/// Converts WANDS into a judgement set. The files come from a folder, or are downloaded at a pinned commit. The products are
+	/// written as an Elasticsearch bulk file, or, when a cluster is named, loaded into a new index.
+	/// </summary>
+	public async Task<int> ImportWandsAsync(
+		string? directory,
+		string? outputDirectory,
+		string? commit,
+		string? clusterName,
+		string? url,
+		string? apiKey,
+		string? configPath,
+		string index,
+		bool noSemantic,
+		string? inferenceId,
+		bool recreate,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
 		{
-			var dir = Resolve(directory);
+			if (clusterName is not null && url is not null)
+				throw new FormatException("Pass --cluster (a cluster in judy.yaml) or --url, not both.");
+			if (directory is not null && commit is not null)
+				throw new FormatException("--commit picks what to download; with a folder there is nothing to download.");
+			Wands.Source source;
+			if (directory is null)
+			{
+				var ref_ = commit ?? Wands.DefaultCommit;
+				output.WriteLine($"downloading WANDS at {(ref_.Length == 40 ? ref_[..7] : ref_)} from github.com/wayfair/WANDS");
+				using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+				source = await Wands.DownloadAsync(http, ref_, cancellationToken).ConfigureAwait(false);
+			}
+			else
+			{
+				var dir = Resolve(directory);
 
-			string Read(string file) =>
-				File.Exists(Path.Combine(dir, file))
-					? File.ReadAllText(Path.Combine(dir, file))
-					: throw new FormatException($"{directory} has no {file}; fetch the dataset first.");
+				string Read(string file) =>
+					File.Exists(Path.Combine(dir, file))
+						? File.ReadAllText(Path.Combine(dir, file))
+						: throw new FormatException($"{directory} has no {file}. Leave the folder out to download the dataset.");
 
-			var set = Wands.ToSet(Read("query.csv"), Read("label.csv"), out var duplicates, out var conflicts);
+				source = new Wands.Source(Read("query.csv"), Read("label.csv"), Read("product.csv"));
+			}
+
+			var set = Wands.ToSet(source.Queries, source.Labels, out var duplicates, out var conflicts);
 			var target = Resolve(outputDirectory ?? ".");
 			Directory.CreateDirectory(target);
 			var setPath = Path.Combine(target, "wands.judgements.yaml");
 			Write(setPath, set.ToYaml());
-			var bulkPath = Path.Combine(target, "wands.products.ndjson");
-			var tmp = bulkPath + ".tmp";
-			var products = 0;
-			using (var writer = new StreamWriter(tmp, false, new UTF8Encoding(false)))
-			{
-				foreach (var line in Wands.ToBulk(Read("product.csv")))
-				{
-					writer.Write(line);
-					writer.Write('\n');
-					if (line.StartsWith("{\"index\"", StringComparison.Ordinal))
-						products++;
-				}
-			}
-
-			File.Move(tmp, bulkPath, overwrite: true);
 			output.WriteLine($"{Relative(setPath)}: {set.Queries.Count} queries, {set.Queries.Sum(q => q.Ratings.Count)} judgements");
-			output.WriteLine($"{Relative(bulkPath)}: {products} products");
 			if (duplicates > 0)
 				output.WriteLine(
 					$"{duplicates} products were labelled twice for the same query ({conflicts} with different labels; the higher grade was kept)"
 				);
+
+			var lines = Wands.ToBulk(source.Products).ToList();
+			var products = lines.Count / 2;
+			if (clusterName is null && url is null)
+			{
+				var bulkPath = Path.Combine(target, "wands.products.ndjson");
+				var tmp = bulkPath + ".tmp";
+				File.WriteAllLines(tmp, lines, new UTF8Encoding(false));
+				File.Move(tmp, bulkPath, overwrite: true);
+				output.WriteLine($"{Relative(bulkPath)}: {products} products (pass --cluster or --url to load them into an index)");
+				return ExitCode.Ok;
+			}
+
+			var timeout = TimeSpan.FromMinutes(5);
+			using var client = url is not null
+				? new EsClient(ConfigValue.Require(url, "--url"), ConfigValue.Resolve(apiKey, "--api-key"), null, null, timeout)
+				: Factories.CreateClient(
+					(File.Exists(Resolve(configPath ?? "judy.yaml"))
+						? JudyConfig.Load(Resolve(configPath ?? "judy.yaml"))
+						: throw new FormatException($"No configuration at {Relative(Resolve(configPath ?? "judy.yaml"))}. Pass --config, or use --url.")).Cluster(
+						clusterName,
+						"--cluster"
+					),
+					$"clusters.{clusterName}",
+					timeout
+				);
+			output.WriteLine(
+				$"loading {products} products into {index}" +
+					(noSemantic ? "" : " with a semantic_text field, which runs inference over every product (a few minutes)")
+			);
+			var tenth = Math.Max(products / 10, 1);
+			var reported = 0;
+			var loaded = await IndexLoader.LoadAsync(
+				client,
+				index,
+				IndexLoader.WandsMappings(!noSemantic, inferenceId),
+				lines,
+				recreate,
+				500,
+				n =>
+				{
+					if (n == products || n / tenth > reported)
+					{
+						reported = n / tenth;
+						output.WriteLine($"  {n}/{products}");
+					}
+				},
+				cancellationToken
+			).ConfigureAwait(false);
+			output.WriteLine($"{index}: {loaded} products");
 			return ExitCode.Ok;
-		});
+		}).ConfigureAwait(false);
 
 	/// <summary>Converts TREC topics and qrels into a judgement set.</summary>
 	public int ImportTrec(string topicsPath, string qrelsPath, string? outputPath, string? name, int k) =>

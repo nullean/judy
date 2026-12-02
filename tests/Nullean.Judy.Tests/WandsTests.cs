@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Nullean.Judy.Cli;
@@ -96,19 +97,62 @@ public class WandsTests
 			);
 			var output = new StringWriter();
 
-			var code = new JudyCli(output, new StringWriter(), dir, _ => null).ImportWands(".", "out");
+			var code = new JudyCli(output, new StringWriter(), dir, _ => null)
+				.ImportWandsAsync(".", "out", null, null, null, null, null, "judy-wands", false, null, false, CancellationToken.None)
+				.GetAwaiter()
+				.GetResult();
 
 			code.Should().Be(ExitCode.Ok);
 			output.ToString().Should().Contain("2 queries, 4 judgements").And.Contain("1 products");
 			File.ReadAllLines(Path.Combine(dir, "out", "wands.products.ndjson")).Should().HaveCount(2);
 			JudgementSet.Load(Path.Combine(dir, "out", "wands.judgements.yaml")).Queries.Should().HaveCount(2);
 
-			var missing = new JudyCli(output, new StringWriter(), dir, _ => null).ImportWands("nowhere", null);
+			var missing = new JudyCli(output, new StringWriter(), dir, _ => null)
+				.ImportWandsAsync("nowhere", null, null, null, null, null, null, "judy-wands", false, null, false, CancellationToken.None)
+				.GetAwaiter()
+				.GetResult();
 			missing.Should().Be(ExitCode.Usage);
 		}
 		finally
 		{
 			Directory.Delete(dir, true);
 		}
+	}
+
+	private sealed class Files(Func<string, HttpStatusCode> status) : HttpMessageHandler
+	{
+		public List<string> Urls { get; } = [];
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			var url = request.RequestUri!.ToString();
+			Urls.Add(url);
+			var code = status(url);
+			var text = url.EndsWith("query.csv", StringComparison.Ordinal) ? Queries : url.EndsWith("label.csv", StringComparison.Ordinal) ? Labels : "p";
+			return Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(text) });
+		}
+	}
+
+	[Test]
+	public async Task The_download_reads_the_three_files_at_the_pinned_commit()
+	{
+		var files = new Files(_ => HttpStatusCode.OK);
+
+		var source = await Wands.DownloadAsync(new HttpClient(files), Wands.DefaultCommit, CancellationToken.None);
+
+		source.Queries.Should().Be(Queries);
+		source.Labels.Should().Be(Labels);
+		files.Urls.Should().HaveCount(3).And.AllSatisfy(u => u.Should().Contain("/WANDS/" + Wands.DefaultCommit + "/dataset/"));
+		Wands.DefaultCommit.Should().HaveLength(40);
+	}
+
+	[Test]
+	public async Task A_commit_that_does_not_exist_is_a_usage_error_that_says_so()
+	{
+		var missing = async () => await Wands.DownloadAsync(new HttpClient(new Files(_ => HttpStatusCode.NotFound)), "nope", CancellationToken.None);
+		var odd = async () => await Wands.DownloadAsync(new HttpClient(new Files(_ => HttpStatusCode.OK)), "a b?x=1", CancellationToken.None);
+
+		(await missing.Should().ThrowAsync<FormatException>()).Which.Message.Should().Contain("no query.csv at 'nope'");
+		await odd.Should().ThrowAsync<FormatException>();
 	}
 }
