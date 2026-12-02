@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "curb-cli": {
+      "version": "0.16.1",
+      "commands": [
+        "curb"
+      ],
+      "rollForward": false
+    }
+  }
+}

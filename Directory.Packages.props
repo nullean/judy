@@ -1,0 +1,24 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <GlobalPackageReference Include="MinVer" Version="8.0.0" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Runtime dependencies. Each needs a justification here. -->
+    <!-- The CLI's command parsing, source-generated and AOT-clean; the same parser as the nullean snap tool. -->
+    <PackageVersion Include="Nullean.Argh" Version="0.30.1" />
+    <!-- YAML 1.2 for judgement sets and results; AOT-safe. Used by Nullean.Judy from the core milestone on. -->
+    <PackageVersion Include="SharpYaml" Version="3.18.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Test dependencies. TUnit and AwesomeAssertions track the latest stable release only. -->
+    <PackageVersion Include="TUnit" Version="1.87.12" />
+    <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
+    <PackageVersion Include="CsCheck" Version="5.0.1" />
+  </ItemGroup>
+</Project>
