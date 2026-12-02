@@ -25,7 +25,8 @@ public sealed class EisChat(EsClient client, string inferenceId, string model, i
 		var text = await client.PostTextAsync(
 			$"/_inference/chat_completion/{Uri.EscapeDataString(inferenceId)}/_stream",
 			body,
-			cancellationToken
+			cancellationToken,
+			"text/event-stream"
 		).ConfigureAwait(false);
 		return ReadStream(text);
 	}

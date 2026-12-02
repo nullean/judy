@@ -244,4 +244,29 @@ public class ElasticsearchTests
 			Directory.Delete(dir, true);
 		}
 	}
+
+	[Test]
+	public async Task Eis_reads_a_server_sent_event_stream_through_the_transport()
+	{
+		var stream =
+			"\uFEFFevent: message\ndata: {\"choices\":[{\"delta\":{\"content\":\"hel\"}}]}\n\nevent: message\ndata: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\ndata: [DONE]\n\n";
+		var handler = new StreamHandler(stream);
+		using var client = new EsClient("http://es.test:9200", "k", null, null, handler: handler);
+
+		var answer = await new EisChat(client, ".model-chat_completion", "m").CompleteAsync("system", "user", CancellationToken.None);
+
+		answer.Should().Be("hello");
+		handler.Accept.Should().Be("text/event-stream");
+	}
+
+	private sealed class StreamHandler(string body) : HttpMessageHandler
+	{
+		public string? Accept { get; private set; }
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			Accept = string.Join(",", request.Headers.Accept.Select(a => a.MediaType));
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "text/event-stream") });
+		}
+	}
 }

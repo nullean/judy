@@ -58,8 +58,12 @@ public sealed class EsClient : IDisposable
 	}
 
 	/// <summary>Sends a POST with a JSON body and returns the response text.</summary>
-	public Task<string> PostTextAsync(string path, JsonNode body, CancellationToken cancellationToken) =>
-		SendAsync(HttpMethod.POST, path, body.ToJsonString(), null, cancellationToken);
+	/// <param name="path">The path and query.</param>
+	/// <param name="body">The JSON body.</param>
+	/// <param name="cancellationToken">Cancels the request.</param>
+	/// <param name="accept">The media type to ask for when it is not JSON, such as <c>text/event-stream</c>. The transport otherwise drops a body of another type.</param>
+	public Task<string> PostTextAsync(string path, JsonNode body, CancellationToken cancellationToken, string? accept = null) =>
+		SendAsync(HttpMethod.POST, path, body.ToJsonString(), null, cancellationToken, accept);
 
 	/// <summary>Sends a POST with no body, as <c>_refresh</c> wants.</summary>
 	public async Task PostEmptyAsync(string path, CancellationToken cancellationToken) =>
@@ -102,11 +106,23 @@ public sealed class EsClient : IDisposable
 		};
 	}
 
-	private async Task<string> SendAsync(HttpMethod method, string path, string? body, string? contentType, CancellationToken cancellationToken)
+	private async Task<string> SendAsync(
+		HttpMethod method,
+		string path,
+		string? body,
+		string? contentType,
+		CancellationToken cancellationToken,
+		string? accept = null
+	)
 	{
-		var configuration = contentType is null
+		var configuration = contentType is null && accept is null
 			? null
-			: new RequestConfiguration { ContentType = contentType, Accept = "application/json", EnableHttpCompression = true };
+			: new RequestConfiguration
+			{
+				ContentType = contentType ?? "application/json",
+				Accept = accept ?? "application/json",
+				EnableHttpCompression = contentType is not null,
+			};
 		var response = await _transport.RequestAsync<StringResponse>(
 			new EndpointPath(method, path),
 			body is null ? null : PostData.String(body),
