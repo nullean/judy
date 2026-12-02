@@ -1,21 +1,31 @@
 # Dynamic query building
 
-Most real search is not one static template. The application looks at the query and decides: a short query goes lexical, a long
-one goes semantic, a filter is added when the user is in a region, a boost depends on the tenant. A static template cannot measure
+Most real search is not one static template. The application looks at the query and decides. A short query goes lexical, and a long one goes semantic. A filter depends on
+the region, and a boost depends on the tenant. A static template cannot measure
 that, and a copy of the logic in a test drifts from production.
 
-A `builder` target runs **your query-building code**. For every query judy starts your command, hands it the query, and reads
-back the request to send. It can be a bash script, a Node or Python file, or a wrapper around the function your application
-already uses. judy then sends the request to Elasticsearch itself, so it always knows exactly what was sent, and records it.
+A `builder` target runs **your query-building code**. For every query, judy starts your command, hands it the query, and reads back the request to send. The command can be a bash script, a Node or Python file, or a wrapper around the function your application already uses. judy then sends the request to Elasticsearch itself. It knows exactly what it sent, and it records the request.
+
+```mermaid
+sequenceDiagram
+    participant J as judy
+    participant B as Your command
+    participant E as Elasticsearch
+    J->>B: start, with the query on standard input
+    B-->>J: one JSON line: the request to send
+    J->>E: send the request
+    E-->>J: ranked results
+    Note over J: score against the judgement set
+```
 
 ```yaml
 targets:
   router: {builder: {cluster: live, index: wands, command: [./router.sh]}, params: {min_words: 3}}
 ```
 
-That is all a builder is, which makes it quick to try an idea: edit a script, run `judy run` or `judy compare`, read the result.
-It is as easy for an agent to experiment with as for you: it can iterate on a query builder in a few lines of bash, measure each
-version, and only then write the real one.
+That is all a builder is. You try an idea fast: edit a script, run `judy run` or `judy compare`, and read the result.
+An agent can experiment with a builder as easily as you can. It can iterate on a query builder in a few lines of bash and
+measure each version. It writes the real one last.
 
 ## What your command receives
 
@@ -49,8 +59,8 @@ And, optionally, next to `dsl` or `esql`:
 | `"index"` | the index for this query, overriding the target's `index` (required if the target sets none) |
 | `"mode"` | `"lexical"`, `"semantic"` or `"hybrid"`: what this request is. It wins over what judy infers from the request |
 
-Everything after the first line is ignored. A line that is not JSON, a command that exits without printing, or no answer within
-`timeout_seconds` (60 by default) is an error that names the problem and includes the end of the command's standard error.
+Everything after the first line is ignored. Three cases are errors: a line that is not JSON, a command that exits without printing, and no answer within
+`timeout_seconds` (60 by default). The error names the problem and includes the end of the command's standard error.
 Keep standard output for the answer and write logs to standard error.
 
 ## A builder in a dozen lines
@@ -142,8 +152,8 @@ print(json({dsl: body}))
 
 ## When starting the command is too slow: `lifetime: process`
 
-Starting a process per query is fine for a script. If your builder is an application that takes seconds to start, or holds state
-worth keeping (a loaded model, a cache), ask for one long-lived process:
+Starting a process per query is fine for a script. Suppose your builder takes seconds to start, or holds state worth keeping, such as a loaded model or a cache. Ask for one
+long-lived process:
 
 ```yaml
 targets:
@@ -164,8 +174,8 @@ the process outlives the query: read the request line instead. judy sends a long
 
 ## What you get
 
-A builder target is an ordinary target: `judy run`, `judy compare`, `judy modes` and gates all work on it, and
-`{set}.{target}.requests.jsonl` holds the request your code built for every query:
+A builder target is an ordinary target. `judy run`, `judy compare`, `judy modes` and gates all work on it. The file
+`{set}.{target}.requests.jsonl` holds the request that your code built for every query:
 
 ```text
 {"id":"0","hash":"0d6519b2be78","request":{"size":10,"_source":[…],"query":{"multi_match":{…}}}}
