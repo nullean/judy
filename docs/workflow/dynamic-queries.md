@@ -11,11 +11,11 @@ sequenceDiagram
     participant J as judy
     participant B as Your command
     participant E as Elasticsearch
-    J->>B: start, with the query on standard input
-    B-->>J: one JSON line: the request to send
-    J->>E: send the request
+    J->>B: the query
+    B-->>J: the request
+    J->>E: search
     E-->>J: ranked results
-    Note over J: score against the judgement set
+    Note over J: score the results
 ```
 
 ```yaml
