@@ -156,7 +156,7 @@ public static class PlainWords
 		var worst = r.Targets.OrderBy(t => t.Mean).First();
 		lines.Add(
 			$"On its own, {best.Name} is the best way to search here ({Fmt(best.Mean)} {r.Metric}) and {worst.Name} the weakest ({Fmt(worst.Mean)}). " +
-				"A router is the logic that picks lexical, semantic or hybrid for each query; the numbers below say whether one is worth having."
+				"A router is the logic that picks lexical, semantic or hybrid for each query; the numbers above say whether one is worth having."
 		);
 		var headroom = r.Oracle - best.Mean;
 		lines.Add(
