@@ -12,7 +12,8 @@ namespace Nullean.Judy.Judging;
 /// <param name="Labelled">Documents labelled.</param>
 /// <param name="Skipped">Documents with neither a title nor text, which cannot be judged.</param>
 /// <param name="Failures">Queries whose judging failed, with the reason; the others were still labelled.</param>
-public sealed record JudgeReport(int Planned, int Calls, int Labelled, int Skipped, IReadOnlyList<string> Failures);
+/// <param name="OverBudget">Queries left unjudged because the call budget was used up. That is the cap doing its job, not a failure.</param>
+public sealed record JudgeReport(int Planned, int Calls, int Labelled, int Skipped, IReadOnlyList<string> Failures, int OverBudget = 0);
 
 /// <summary>Finds the unjudged documents a run returned and has the model label them, filling the cache.</summary>
 public static class JudgeRunner
@@ -73,6 +74,7 @@ public static class JudgeRunner
 			return new JudgeReport(planned, calls, 0, skipped, []);
 
 		var labelled = 0;
+		var overBudget = 0;
 		List<string> failures = [];
 		var budget = maxCalls;
 		var lockObject = new Lock();
@@ -84,7 +86,7 @@ public static class JudgeRunner
 			{
 				if (budget < needed)
 				{
-					failures.Add($"{item.Run.Query.Q}: skipped, the call budget (--max-calls {maxCalls}) is used up");
+					overBudget++;
 					return;
 				}
 
@@ -133,7 +135,7 @@ public static class JudgeRunner
 			}
 		})).ConfigureAwait(false);
 
-		return new JudgeReport(planned, calls, labelled, skipped, failures);
+		return new JudgeReport(planned, calls, labelled, skipped, failures, overBudget);
 	}
 
 	private static string Trim(string? text) => text is null ? "" : text.Length <= LlmJudge.MaxTextChars ? text : text[..LlmJudge.MaxTextChars];

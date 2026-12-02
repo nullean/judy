@@ -61,7 +61,8 @@ internal sealed class JudyCli(
 		string labels,
 		int? k,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool explain = true
 	) =>
 		await Guard(async () =>
 		{
@@ -90,11 +91,15 @@ internal sealed class JudyCli(
 
 			var gates = executed.Card.Evaluate(set, executed.Run.TargetName);
 			var misses = executed.Data.Items.Where(i => i.Error is null && i.FirstRelevantRank is null && i.Metrics.Count > 0).ToList();
-			PrintScorecard(format, executed.Data, gates, misses);
+			PrintScorecard(format, executed.Data, gates, misses, explain);
 			error.WriteLine($"wrote {Relative(resultsPath)}");
 
 			if (environment("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary && format != "json")
-				File.AppendAllText(summary, ReportWriter.Markdown(executed.Data, gates, misses) + "\n");
+				File.AppendAllText(
+					summary,
+					ReportWriter.Markdown(executed.Data, gates, misses) +
+						(explain ? PlainWords.Markdown(PlainWords.Scorecard(executed.Data, gates, misses)) : "") + "\n"
+				);
 
 			if (executed.Data.Errors > 0)
 				return ExitCode.Io;
@@ -112,7 +117,8 @@ internal sealed class JudyCli(
 		double? maxRegression,
 		string format,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool explain = true
 	) =>
 		await Guard(async () =>
 		{
@@ -144,14 +150,18 @@ internal sealed class JudyCli(
 					break;
 				case "md":
 					output.Write(ReportWriter.Markdown(comparison));
+					if (explain)
+						output.Write(PlainWords.Markdown(PlainWords.Comparison(comparison)));
 					break;
 				default:
 					output.Write(ReportWriter.Text(comparison));
+					if (explain)
+						output.Write(PlainWords.Text(PlainWords.Comparison(comparison)));
 					break;
 			}
 
 			if (environment("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary && format != "json")
-				File.AppendAllText(summary, ReportWriter.Markdown(comparison) + "\n");
+				File.AppendAllText(summary, ReportWriter.Markdown(comparison) + (explain ? PlainWords.Markdown(PlainWords.Comparison(comparison)) : "") + "\n");
 
 			return maxRegression is { } allowed && comparison.MeanDelta < -allowed ? ExitCode.Failed : ExitCode.Ok;
 		}).ConfigureAwait(false);
@@ -169,7 +179,8 @@ internal sealed class JudyCli(
 		string labels,
 		string format,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool explain = true
 	) =>
 		await Guard(async () =>
 		{
@@ -192,7 +203,12 @@ internal sealed class JudyCli(
 			if (format == "json")
 				output.WriteLine(ModesJson(report).ToJsonString(Indented));
 			else
+			{
 				output.Write(ModeAnalysis.Text(report));
+				if (explain)
+					output.Write(PlainWords.Text(PlainWords.Modes(report)));
+			}
+
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
 
@@ -289,6 +305,10 @@ internal sealed class JudyCli(
 			);
 			if (report.Skipped > 0)
 				output.WriteLine($"{report.Skipped} documents have no title or text and were not judged.");
+			if (report.OverBudget > 0)
+				output.WriteLine(
+					$"{report.OverBudget} queries were left unjudged because --max-calls {maxCalls} was reached. Run it again with a higher --max-calls to judge the rest; documents that have a label are not asked about twice."
+				);
 			foreach (var failure in report.Failures)
 				error.WriteLine("failed: " + failure);
 			output.WriteLine("Review them with 'judy review'; until approved they count only with --labels all, and a human rating always wins.");
@@ -908,7 +928,7 @@ internal sealed class JudyCli(
 		return (JudyConfig.Load(path), set, cache);
 	}
 
-	private void PrintScorecard(string format, ResultsData data, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses)
+	private void PrintScorecard(string format, ResultsData data, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses, bool explain)
 	{
 		switch (format)
 		{
@@ -917,9 +937,13 @@ internal sealed class JudyCli(
 				break;
 			case "md":
 				output.Write(ReportWriter.Markdown(data, gates, misses));
+				if (explain)
+					output.Write(PlainWords.Markdown(PlainWords.Scorecard(data, gates, misses)));
 				break;
 			default:
 				output.Write(ReportWriter.Text(data, gates, misses));
+				if (explain)
+					output.Write(PlainWords.Text(PlainWords.Scorecard(data, gates, misses)));
 				break;
 		}
 	}
