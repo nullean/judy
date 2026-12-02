@@ -208,7 +208,11 @@ public sealed class BuilderTarget : ISearchTarget
 	{
 		if (_process is { HasExited: false })
 			return _process;
-		var info = new ProcessStartInfo(_command[0])
+		// a relative path to the program ("./router.sh") is relative to the target's folder, not to wherever judy was started
+		var program = _command[0];
+		if (_workingDirectory is not null && !Path.IsPathRooted(program) && program.AsSpan().IndexOfAny('/', '\\') >= 0)
+			program = Path.GetFullPath(Path.Combine(_workingDirectory, program));
+		var info = new ProcessStartInfo(program)
 		{
 			RedirectStandardInput = true,
 			RedirectStandardOutput = true,

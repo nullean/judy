@@ -268,6 +268,52 @@ public class ModesTests
 	}
 
 	[Test]
+	public async Task The_modes_command_reports_a_target_whose_queries_failed_instead_of_scoring_it_zero()
+	{
+		var dir = Directory.CreateTempSubdirectory("judy-modes-").FullName;
+		try
+		{
+			File.WriteAllText(
+				Path.Combine(dir, "judy.yaml"),
+				"targets:\n  lexical: {run: {file: x.run}}\n  semantic: {run: {file: x.run}}\n  router: {run: {file: x.run}}\n"
+			);
+			File.WriteAllText(Path.Combine(dir, "x.run"), "");
+			File.WriteAllText(Path.Combine(dir, "s.judgements.yaml"), "name: s\nk: 2\nqueries:\n  - {q: aa, id: a, ratings: {/good: 3}}\n");
+
+			ISearchTarget Make(JudyConfig c, TargetConfig t) =>
+				new DelegateTarget(
+					t.Name,
+					(_, _) => t.Name == "router"
+						? throw new InvalidOperationException("The query builder command './router.sh' could not be started")
+						: Task.FromResult(new SearchOutcome([new Hit("/good", null, null, null)], null, t.Name))
+				);
+
+			var output = new StringWriter();
+			var error = new StringWriter();
+
+			var code = await new JudyCli(output, error, dir, _ => null, Make).ModesAsync(
+				"s.judgements.yaml",
+				["lexical", "semantic"],
+				"router",
+				null,
+				null,
+				"all",
+				"text",
+				1,
+				CancellationToken.None
+			);
+
+			code.Should().Be(ExitCode.Io);
+			error.ToString().Should().Contain("router: 1 of 1 queries failed").And.Contain("could not be started");
+			output.ToString().Should().BeEmpty();
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
+
+	[Test]
 	public void Semantic_fields_come_from_the_configuration()
 	{
 		var config = JudyConfig.Parse("modes:\n  semantic_fields: [body_semantic, title_semantic]\n", ".");

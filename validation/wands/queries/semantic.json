@@ -1,0 +1,1 @@
+{"size":"{{size}}","_source":["product_id","product_name","product_class","product_description"],"query":{"semantic":{"field":"product_semantic","query":"{{query}}"}}}

@@ -77,7 +77,7 @@ description = "Download the WANDS product search dataset (MIT) into .cache/wands
 run = "validation/wands/fetch.sh"
 
 [tasks.load-wands]
-description = "Convert WANDS with judy and bulk-load judy-wands (about 43k products) into ES_URL; keeps the index"
+description = "Convert WANDS with judy and bulk-load judy-wands (about 43k products, with a semantic_text field, so it runs inference) into ES_URL; keeps the index"
 run = "validation/wands/load.sh create"
 
 [tasks.delete-wands]
