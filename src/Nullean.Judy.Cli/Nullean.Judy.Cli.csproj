@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- a dotnet tool, not a library: net11.0 alone, so the TargetFrameworks src/ libraries get from
+         Directory.Build.props is cleared -->
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Nullean.Judy.Cli</RootNamespace>
+    <!-- Argh's help and usage text read the assembly name, so it is the command people type. -->
+    <AssemblyName>judy</AssemblyName>
+
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>judy</ToolCommandName>
+    <PackageId>Nullean.Judy.Cli</PackageId>
+    <Title>judy: search relevance judgements, metrics and LLM judging</Title>
+    <Description>Run judged queries against a search target, score them (nDCG, MRR, ERR, Success@k), compare a baseline with a candidate, and label unjudged results with an LLM.</Description>
+    <PackageTags>search;relevance;ndcg;elasticsearch;dotnet-tool;cli</PackageTags>
+
+    <!-- Native AOT tool packaging, as nullean/snapshots does it for snap: one package per RID, each built on a matching
+         runner, plus a framework-dependent 'any' fallback. -->
+    <RuntimeIdentifiers>linux-x64;linux-arm64;win-x64;win-arm64;osx-arm64;any</RuntimeIdentifiers>
+    <ToolPackageRuntimeIdentifiers>linux-x64;linux-arm64;win-x64;win-arm64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
+    <RollForward>Major</RollForward>
+    <!-- Argh generates public members without docs; this tool has no public API. -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- AOT only when a RID is targeted (dotnet pack -r <rid>); otherwise these would be baked into the portable
+       fallback's runtimeconfig.json. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'any'">
+    <PublishAot>true</PublishAot>
+    <PublishSelfContained>true</PublishSelfContained>
+    <StripSymbols>true</StripSymbols>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EventSourceSupport>false</EventSourceSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Nullean.Argh" />
+    <ProjectReference Include="../Nullean.Judy/Nullean.Judy.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nullean.Judy.Tests" />
+  </ItemGroup>
+
+</Project>

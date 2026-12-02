@@ -1,0 +1,63 @@
+# Bootstraps the toolchain and is the one entry point: `mise run <task>`, the same task names in every nullean repo.
+# The .NET SDK version lives only in global.json: the first dotnet entry reads it from there (sdk.version is the first
+# "version" key). The libraries also target net10.0, whose reference assemblies come from NuGet; the tests run on
+# net11.0, so no .NET 10 runtime is installed.
+
+[env]
+DOTNET_NOLOGO = "1"
+DOTNET_CLI_TELEMETRY_OPTOUT = "1"
+DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1"
+
+[tools]
+dotnet = ["""{{ read_file(path='global.json') | split(pat='"version"') | nth(n=1) | split(pat='"') | nth(n=1) }}"""]
+gh = "latest"
+zizmor = "1"
+
+[tasks.setup]
+description = "Restore the local .NET tools (curb)"
+run = "dotnet tool restore"
+
+[tasks.build]
+description = "Build the solution"
+run = "dotnet build -c Release"
+
+[tasks.test]
+description = "Build, then run every test project, one at a time so a failure names its project (as CI does)"
+depends = ["build"]
+run = '''
+#!/usr/bin/env bash
+set -uo pipefail
+failed=0
+for project in tests/*/*.csproj; do
+  dotnet test -c Release --no-build --project "$project" || failed=1
+done
+exit $failed
+'''
+
+[tasks.pack]
+description = "Build, then pack the libraries into .artifacts/package-output (the judy tool packages come from CI's per-RID jobs)"
+depends = ["build"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+for project in src/*/*.csproj; do
+  case "$project" in *Nullean.Judy.Cli*) continue ;; esac
+  dotnet pack "$project" -c Release --no-build -o .artifacts/package-output
+done
+ls .artifacts/package-output
+'''
+
+[tasks.format]
+description = "Format the repository with curb"
+depends = ["setup"]
+run = "dotnet curb format ."
+
+[tasks.check]
+description = "Fail on formatting drift (curb) and on workflow findings (zizmor)"
+depends = ["setup"]
+run = ["dotnet curb check .", "zizmor --min-severity medium ."]
+
+[tasks.ci]
+description = "What CI's build job runs on every push: build, test, pack the libraries, then the curb formatting check"
+depends = ["test"]
+run = [{ task = "pack" }, "dotnet tool restore && dotnet curb check ."]

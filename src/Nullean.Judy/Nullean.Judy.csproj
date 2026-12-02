@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Nullean.Judy</RootNamespace>
+    <Description>Search relevance judgements, ranking metrics and LLM relevance judging: graded judgement sets, nDCG, MRR, ERR, scorecards and paired comparisons.</Description>
+    <PackageTags>search;relevance;ndcg;elasticsearch;llm-as-a-judge;evaluation</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nullean.Judy.Tests" />
+  </ItemGroup>
+
+</Project>

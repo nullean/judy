@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="CsCheck" />
+    <ProjectReference Include="../../src/Nullean.Judy/Nullean.Judy.csproj" />
+    <ProjectReference Include="../../src/Nullean.Judy.Cli/Nullean.Judy.Cli.csproj" />
+  </ItemGroup>
+
+</Project>
