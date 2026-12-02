@@ -28,9 +28,12 @@ run() {
   printf '$ %s\n%s\n[exit %s]\n' "$*" "$out" "$code"
 }
 
-run "$@" --version
-[ "$code" -eq 0 ] || fail "--version should exit 0"
-[ -n "$out" ] || fail "--version should print a version"
+# dnx reads --version as its own option (the package version), so only the installed tool can answer it.
+if [ "$1" != "dotnet" ]; then
+  run "$@" --version
+  [ "$code" -eq 0 ] || fail "--version should exit 0"
+  [ -n "$out" ] || fail "--version should print a version"
+fi
 
 run "$@" run fruit.judgements.yaml --target baseline --no-explain
 case "$out" in *"ndcg@5"*) ;; *) fail "run should print a scorecard with ndcg@5" ;; esac
