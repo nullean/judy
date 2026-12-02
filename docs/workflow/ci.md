@@ -90,6 +90,6 @@ diff well.
 
 - **Run the same judgement set everywhere.** A set is a file: commit it next to the code that changes the search.
 - **Mind `judged@k`.** A new query that returns many unjudged documents can lower a score without being worse. Look at the
-  `judged@k` line, and fill the gaps with [`judy judge`](judge.md) when it drops.
+  `judged@k` line, and fill the gaps with [`judy judge`](../llm/judging.md) when it drops.
 - **Cap spend in CI.** `judy judge` has `--max-calls`; leave the LLM commands out of the pull request job and run them on a
   schedule.

@@ -14,6 +14,7 @@ toc:
     children:
       - file: index.md
       - file: elasticsearch.md
+      - file: offline.md
   - folder: concepts
     children:
       - file: index.md
@@ -21,14 +22,22 @@ toc:
       - file: metrics.md
       - file: targets.md
       - file: modes.md
+      - file: reading-output.md
   - folder: workflow
     children:
       - file: index.md
       - file: compare.md
       - file: ci.md
-      - file: judge.md
-      - file: diagnose-suggest.md
       - file: dynamic-queries.md
+  - folder: llm
+    children:
+      - file: index.md
+      - file: providers.md
+      - file: judging.md
+      - file: synthesize.md
+      - file: diagnose.md
+      - file: suggest.md
+      - file: trust.md
   - folder: reference
     children:
       - file: index.md
