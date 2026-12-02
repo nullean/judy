@@ -23,8 +23,8 @@ queries:
 ## Grades
 
 Grades are integers from 0 up; 0 is irrelevant and 3 is a perfect answer in the examples on these pages. A document counts as
-relevant when its grade is at least `threshold`. [nDCG](metrics.md) uses the grades themselves (a grade-3 document is worth much
-more than a grade-1 one); the other metrics only need relevant or not.
+relevant when its grade is at least `threshold`. [nDCG](metrics.md) uses the grades themselves, so a grade-3 document is worth much more than a grade-1 one. The other metrics
+only need relevant or not.
 
 `relevant: [...]` is shorthand for a list of documents at the threshold grade, for when you only know which documents are right.
 
@@ -43,14 +43,14 @@ with ambiguous queries ("jaguar").
 
 ## Tags
 
-Every query can carry `tags`. Scorecards and results files report each metric per tag next to the overall number. judy adds two
-groups itself: `words:1`, `words:2` and `words:3+` by query length, and `mode:lexical`, `mode:semantic` or `mode:hybrid` by how
+Every query can carry `tags`. Scorecards and results files report each metric per tag, next to the overall number. judy adds two groups itself. One is
+`words:1`, `words:2` and `words:3+`, by query length. The other is `mode:lexical`, `mode:semantic` or `mode:hybrid`, by how
 the query was answered (see [modes](modes.md)).
 
 ## Gates
 
-`gates` maps a target name to minimum metric values. `judy run` prints each gate as `ok` or `FAIL` and exits with code 1 when any
-is breached:
+`gates` maps a target name to minimum metric values. `judy run` prints each gate as `ok` or `FAIL`. It exits with code 1 when
+a gate fails:
 
 ```text
 gates

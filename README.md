@@ -33,20 +33,20 @@ New to the terms? Read the [glossary](https://judy.nullean.net/concepts/glossary
 
 ## Why judy
 
-- **An LLM as the judge, so you do not have to rate every result.** Semantic search returns documents nobody judged, and unjudged
-  counts as not relevant. `judy judge` has a model label them from the query and the document text alone. It works with the
+- **An LLM as the judge, so you do not have to rate every result.** Semantic search returns documents that nobody rated. An
+unrated result counts as not relevant. `judy judge` has a model label them from the query and the document text alone. It works with the
   **Elastic Inference Service**, **Anthropic**, and **any OpenAI-compatible endpoint**. Labels are cached, never overwrite a human
   rating, and you can approve them with `judy review`. See [LLM as a judge](#llm-as-a-judge).
-- **A loop an agent can run.** `judy diagnose` explains why the worst queries fail, with the index mapping in view, and
-  `judy suggest` tries its ideas against your judgements, including queries the model never saw. Judge, diagnose, suggest and a
+- **A loop an agent can run.** `judy diagnose` explains why the worst queries fail, with the index mapping in view. `judy suggest` tries its ideas against
+your judgements, including queries the model never saw. Judge, diagnose, suggest and a
   gated compare make [one scriptable loop](#the-improvement-loop): the model proposes, judy decides, the same way every time.
-- **Numbers you can trust.** nDCG, MRR, ERR, Success@k, Precision@k and Recall@k, plus Judged@k, which tells you how much of your
-  top results anyone has actually judged. On the validation set, judy's mean nDCG@5 is `0.9237767155100333` and Elasticsearch's own
+- **Numbers you can trust.** judy reports nDCG, MRR, ERR, Success@k, Precision@k and Recall@k. It adds Judged@k, which tells
+you how much of your top results anyone has rated. On the validation set, judy's mean nDCG@5 is `0.9237767155100333` and Elasticsearch's own
   `_rank_eval` says `0.923776715535`.
 - **Differences, not just scores.** Every comparison is paired per query, lists the most improved and most regressed queries, and
   runs a randomization test. A gain over three queries says so: `p = 0.25 (not distinguishable from noise)`.
-- **Your search, however you build it.** Query DSL templates, ES|QL, an HTTP API, a TREC run file, or **your own query-building
-  code**, run once per query so a shell script can try it. If your application builds queries dynamically, judy measures the
+- **Your search, however you build it.** Use Query DSL templates, ES|QL, or **your own query-building code**. judy runs that
+code once per query, so a shell script can try it. If your application builds queries dynamically, judy measures the
   queries your application really sends.
 - **Knows how each query was answered.** Lexical, semantic or hybrid is worked out per query. `judy modes` shows whether a
   *router*, the logic that picks a mode per query, is worth having.
@@ -73,7 +73,7 @@ judge: {provider: eis, cluster: live}                  # or anthropic, or openai
 ```
 
 The target is a Query DSL body with `{{query}}` and `{{size}}` placeholders. Secrets are `env:` references, so the file can be
-committed. A judgement set can start from nothing: `judy synthesize` has an LLM write queries for your documents, and `judy judge`
+committed. A judgement set can start from nothing. `judy synthesize` has an LLM write queries for your documents, and `judy judge`
 labels what comes back (see [LLM as a judge](#llm-as-a-judge)). Or write it by hand, see [Judgement sets](#judgement-sets).
 
 ```sh
@@ -101,9 +101,11 @@ loading 42994 products into judy-wands with a semantic_text field, which runs in
 judy-wands: 42994 products
 ```
 
-That took 2 minutes 45 seconds here. `--cluster live` uses a cluster from `judy.yaml`, `--no-semantic` leaves out the `semantic_text`
-field (and the inference cost), `--index` names the index, `--commit` picks another revision, `--recreate` replaces an existing
-index (without it judy refuses to touch one). Run `judy import wands` without `--url` or `--cluster` to write the judgement set
+That took 2 minutes 45 seconds here.
+
+Options: `--cluster live` uses a cluster from `judy.yaml`. `--no-semantic` leaves out the `semantic_text` field and its inference
+cost. `--index` names the index, and `--commit` picks another revision. `--recreate` replaces an existing index. Without it,
+judy refuses to touch one. Run `judy import wands` without `--url` or `--cluster` to write the judgement set
 only.
 
 Then describe the search. Write `queries/lexical.json`:
@@ -190,14 +192,14 @@ What you get from one command:
 - **Automatic groups.** judy tags every query with its length (`words:1`, `words:2`, `words:3+`) and how it was answered
   (`mode:lexical`). Here a one-word query scores 0.900 and a three-word query 0.567: the long queries are where this search is weak.
 - **Misses.** The 32 queries with nothing relevant in the top ten, named. Start there.
-- **In plain words.** The `in plain words` block says what the numbers mean for someone who does not know what nDCG is: how many
-  queries get a relevant first result, how good the ordering is, whether the judgements cover what was returned, where to look
-  first. It is added after the numbers and changes none of them.
+- **In plain words.** The `in plain words` block says what the numbers mean, for someone who does not know what nDCG is. It
+tells you how many queries get a relevant first result, how good the order is, and whether the judgements cover the results.
+It says where to look first. It is added after the numbers and changes none of them.
 - **A results file.** `wands.lexical.results.yaml` holds every query's metrics and ranked ids, so later comparisons need no cluster.
   `wands.lexical.requests.jsonl` holds the exact request sent for each query.
 
-`judged@10  0.865` says 86.5% of what the search returned in the top ten has a judgement. The rest counts as not relevant, so keep
-an eye on it, especially for semantic search, which surfaces documents nobody labelled (see [LLM as a judge](#llm-as-a-judge)).
+`judged@10  0.865` says 86.5% of what the search returned in the top ten has a judgement. The rest counts as not relevant. Watch this number, especially for semantic search, which surfaces documents that nobody
+rated (see [LLM as a judge](#llm-as-a-judge)).
 
 ## Compare two ways of searching
 
@@ -276,9 +278,8 @@ labelled 178 of 557 documents with .anthropic-claude-4.5-haiku-chat_completion (
 Review them with 'judy review'; until approved they count only with --labels all, and a human rating always wins.
 ```
 
-(When the cap is reached, judy says how many queries were left unjudged. It is not a failure.) Those 178 labels moved hybrid from
-`judged@10 0.886` to `0.923` and `ndcg@10` from 0.661 to 0.666, and judy prints the human-only number beside each metric so you can
-see the effect:
+(When the cap is reached, judy says how many queries were left unjudged. It is not a failure.) Those 178 labels moved hybrid from `judged@10 0.886` to `0.923`, and `ndcg@10` from 0.661 to 0.666. judy prints the
+human-only number beside each metric, so you see the effect:
 
 ```text
   ndcg@10    0.666   (human labels only: 0.661)
@@ -291,9 +292,9 @@ What makes it a fair judge:
   so it cannot be swayed by how the engine did.
 - **Labels are a cache**, in `wands.llm.yaml`. `--labels human` ignores them, and `judy review` lets you approve, reject or skip
   each one. An approved label becomes a human rating, and **a human rating always wins**.
-- **Three backends.** `judge: {provider: eis, cluster: live, inference_id: …}` for the Elastic Inference Service (the run above),
-  `{provider: anthropic}` with `ANTHROPIC_API_KEY`, or `{provider: openai, base_url: …, model: …}` for any OpenAI-compatible
-  endpoint. See [LLM as a judge in the docs](https://judy.nullean.net/llm/).
+- **Three providers.** Use `judge: {provider: eis, cluster: live, inference_id: …}` for the Elastic Inference Service (the run
+above). Use `{provider: anthropic}` with `ANTHROPIC_API_KEY` for Anthropic. Use `{provider: openai, base_url: …, model: …}`
+for any OpenAI-compatible endpoint. See [LLM as a judge in the docs](https://judy.nullean.net/llm/).
 
 ### `judy judge` or `judy diagnose`?
 
@@ -334,26 +335,26 @@ judy compare lexical candidate --set wands.judgements.yaml --max-regression 0.01
 - **Deterministic where it counts.** The proposals vary from run to run. The measurement does not: the same requests against the
   same judgements give the same numbers and the same p-value, from a fixed seed.
 - **Scriptable end to end.** Every step has `--format json`, `--dry-run` or `--max-calls`, and an exit code.
-- **Proposals are files, not edits.** Nothing in your configuration changes until your script or agent copies a variant over a
-  template, after the gate says yes.
+- **Proposals are files, not edits.** Your configuration changes only when your script or agent copies a variant over a
+template. It does that after the gate says yes.
 - **The model sees only what it needs.** The judge never sees the request. The advisors do, and the index mapping, but never the
   held-out queries.
 
 ![Three suggested variants measured on queries the model saw and on 144 it did not: min-should-match-75 loses 0.049 ndcg@10, the semantic_text variant gains 0.037](docs/images/holdout.svg)
 
-That is a real `judy suggest` run on WANDS: the sensible-sounding idea lost on queries the model never saw, and the one that used
-the unused `semantic_text` field won on both halves. Judged queries wear out, though: a holdout you reuse every round stops being
+That is a real `judy suggest` run on WANDS. The idea that sounded sensible lost on queries the model never saw. The idea that
+used the unused `semantic_text` field won on both halves. Judged queries wear out, though: a holdout you reuse every round stops being
 held out, so bring fresh judged queries now and then.
 
 ## Dynamic query building
 
-Most real search is not one static template. The application looks at the query and decides: a short query goes lexical, a long
-one goes semantic, a filter is added when the user is in a region, a boost depends on the tenant. A static template cannot
+Most real search is not one static template. The application looks at the query and decides. A short query goes lexical, and a long one goes semantic. A filter depends on
+the region, and a boost depends on the tenant. A static template cannot
 measure that, and a copy of the logic in a test drifts from production.
 
-A `builder` target runs **your query-building code**, **once per query by default**: judy starts the command, writes the request
-as JSON to its standard input and environment (`JUDY_QUERY`, `JUDY_SIZE`, …), reads the answer from the first line of its standard
-output, and the process exits. That makes it easy to script, and an agent can try a query builder in a plain bash script before
+A `builder` target runs **your query-building code**, **once per query by default**. judy starts the command and writes the
+request as JSON to its standard input and environment (`JUDY_QUERY`, `JUDY_SIZE`, …). It reads the answer from the first line
+of standard output, and the process exits. That makes it easy to script, and an agent can try a query builder in a plain bash script before
 building out the real search. For a builder that is expensive to start, set `lifetime: process` and judy keeps one process and
 talks to it in JSON lines.
 
@@ -399,8 +400,8 @@ can also return `"index"` per query, or `{"esql": "...", "params": [...]}`, or `
 ## Does your router pay off? `judy modes`
 
 A **router** is the logic that decides, for each query, how to search it: lexical (matching words), semantic (matching meaning) or
-hybrid (both, fused). "Only go semantic above two words" is a router, and a plausible one. `judy modes` runs each way of searching
-on its own, then your router, and says whether the router beats simply always using the best single one. Run on WANDS, with
+hybrid (both, fused). "Only go semantic above two words" is a router, and a plausible one. `judy modes` runs each way of searching on its own, then your router. It says whether the router beats always using the best
+single mode. Run on WANDS, with
 labels that include the LLM's (excerpt):
 
 ```text
@@ -447,9 +448,9 @@ Your numbers will differ. The point is that you can find out in a minute, with a
 
 ## Ask for a diagnosis, then for a fix
 
-`judy diagnose` takes the worst queries and asks an LLM why they rank their relevant documents badly. Unlike the judge, **this
-advisor sees the request**, what came back, the judged documents that did not, and **the index mapping and settings**: field
-types, analyzers, `copy_to`, `semantic_text` inference ids and the settings that affect scoring.
+`judy diagnose` takes the worst queries and asks an LLM why they rank their relevant documents badly. Unlike the judge, **this advisor sees the request**. It also sees what came back, the judged documents that did not come
+back, and **the index mapping and settings**. That means field types, analyzers, `copy_to`, `semantic_text` inference ids and
+the settings that affect scoring.
 
 ```text
 $ judy diagnose wands.judgements.yaml --target lexical --max-queries 2
@@ -469,8 +470,8 @@ An excerpt of the answer, which judy also writes to `wands.lexical.diagnosis.md`
 - **Ignored field:** Again `product_semantic` is not queried. The embedding would relate "beds with LEDs" to LED-lit beds directly.
 ```
 
-Because it was shown the mapping, the model noticed what no one had told it: the index has a populated `semantic_text` field and
-the query never uses it. A diagnosis is a hypothesis. `judy suggest` turns it into an experiment:
+The model saw the mapping, so it noticed what no one had told it. The index has a populated `semantic_text` field, and the
+query never uses it. A diagnosis is a hypothesis. `judy suggest` turns it into an experiment:
 
 ```text
 $ judy suggest wands.judgements.yaml --target lexical --variants 3
@@ -489,16 +490,16 @@ semantic-hybrid-product-semantic +0.033 (130w 35l, p=0.00) +0.037 (60w 16l, p=0.
 Nothing was changed in your configuration. To adopt a variant, copy its file over the target's template and confirm with: judy compare <results> <results>.
 ```
 
-(The model's explanation of each variant and the file it was written to are printed under its row; they are left out here.) What
-makes this trustworthy:
+judy prints the model's explanation of each variant and the file name under its row. This excerpt leaves them out. What makes
+it trustworthy:
 
-- **The model only sees queries outside the holdout.** judy splits the queries by a hash of their id (30% held out, no split under
-  four queries) and measures every variant on both halves. A gain on the queries the model saw that does not carry over is reported
+- **The model never sees the holdout.** judy splits the queries by a hash of their id. It holds out 30%, and makes no split
+under four queries. It measures every variant on both halves. A gain on the queries the model saw that does not carry over is reported
   as *likely overfit*.
 - **Bad ideas are caught.** `min-should-match-75` sounds sensible, and it lost 0.049 nDCG on the held-out queries (p = 0.03).
   judy says "no gain" and shows you why.
-- **The good idea is measured.** Putting the semantic field into the query gained 0.033 on the queries the model saw and 0.037 on
-  144 it did not, winning on 60 of them and losing on 16.
+- **The good idea is measured.** Putting the semantic field into the query gained 0.033 on the queries the model saw. It gained
+0.037 on the 144 it did not see, with 60 queries better and 16 worse.
 - **Validated before it runs.** A variant has to parse, use `{{query}}` (or `?query`), and differ from the current one.
   Your configuration is never changed: variants are files next to the set.
 
@@ -692,19 +693,22 @@ modes: {semantic_fields: [body_semantic]}   # fields that make a match query cou
 
 ### Lexical, semantic and hybrid
 
-judy works out how each query was answered from the request: a `semantic`, `knn`, `sparse_vector` or `rank_vectors` query is
-semantic, a `match` on ordinary fields is lexical, an `rrf` retriever of both is hybrid, and ES|QL `KNN(...)`, `MATCH(...)` and
-`FUSE` are read the same way. A `match` on a `semantic_text` field looks lexical, so list such fields under `modes:
+judy works out how each query was answered from the request. A `semantic`, `knn`, `sparse_vector` or `rank_vectors` query is
+semantic. A `match` on ordinary fields is lexical. An `rrf` retriever of both is hybrid.
+
+judy reads ES|QL `KNN(...)`, `MATCH(...)` and `FUSE` the same way. A `match` on a `semantic_text` field looks lexical, so list such fields under `modes:
 {semantic_fields: [...]}`. A builder can state its mode and that always wins.
 
 ### What the advisors see of the index
 
-`diagnose` and `suggest` read `GET {index}/_mapping` and `_settings` and add one line per field with its type and analysis
-(`title: text analyzer=english`, multi-fields as `title.raw`, `semantic_text` with its inference id and model settings), plus the
-settings that change scoring (`analysis`, `similarity`, `number_of_shards`, pipelines, sort). Uuids, dates and versions are left
-out, at most three indices are described, and the summary is cut at 8,000 characters. It works for `dsl` and `builder` targets
-(with an index) and for `esql` targets whose `FROM` names an index. When the cluster refuses the read, you get a warning and the run
-goes on without it. The judge never sees any of this.
+`diagnose` and `suggest` read `GET {index}/_mapping` and `_settings`. They add one line per field with its type and analysis,
+such as `title: text analyzer=english`. They add the settings that change scoring, such as `analysis`, `similarity`,
+`number_of_shards`, pipelines and sort.
+
+judy leaves out uuids, dates and versions, describes at most three indices, and cuts the summary at 8,000 characters. It works for
+`dsl` and `builder` targets (with an index) and for `esql` targets whose `FROM` names an index. When the cluster refuses the
+read, you get a warning and the run goes on without it. The judge never sees any of this. See
+[what the model sees](https://judy.nullean.net/llm/trust/).
 
 ## Datasets to try it on
 

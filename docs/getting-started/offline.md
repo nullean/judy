@@ -1,8 +1,8 @@
 # Offline mode: no cluster
 
-judy does not need Elasticsearch to measure a search. In **offline mode** a target is a *run file*: the ranked results an earlier
-system produced, in the TREC format `trec_eval` and `ranx` use. judy scores it against your judgements exactly as it would score a
-live search, so you can try every command, wire judy into CI, or score a system judy cannot call, with nothing but the binary.
+judy does not need Elasticsearch to measure a search. In **offline mode** a target is a *run file*. A run file holds the ranked
+results of an earlier system, in the TREC format that `trec_eval` and `ranx` use. judy scores it against your judgements as it
+scores a live search. You can try every command, wire judy into CI, or score a system judy cannot call. You need only the binary.
 
 A *judgement set* says which results are good for which query. A *target* is whatever answers the queries; here it is a run
 file. Make a folder and write four files:
@@ -43,8 +43,8 @@ targets:
 EOF
 ```
 
-Grades run from 0 (irrelevant) to 3 (perfect). A run file's query ids (`q1`) are matched to the set's `id`s: leave the ids out
-and judy keys the queries by their text, so nothing matches. Score the baseline:
+Grades run from 0 (irrelevant) to 3 (perfect). judy matches the query ids in a run file (`q1`) to the `id`s in the set. If you leave the ids out, judy keys the queries by
+their text, and nothing matches. Score the baseline:
 
 ```text
 $ judy run fruit.judgements.yaml --target baseline

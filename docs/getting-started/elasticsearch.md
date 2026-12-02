@@ -127,8 +127,8 @@ What one command gives you:
   (`mode:lexical`). A one-word query scores 0.900 and a three-word query 0.567: the long queries are where this search is weak.
 - **Misses.** The 32 queries with nothing relevant in the top ten, named. Start there.
 - **In plain words.** What the numbers mean for someone new to them, added after the numbers. `--no-explain` leaves it out.
-- **A results file.** `wands.lexical.results.yaml` holds every query's metrics and ranked ids, so later comparisons need no
-  cluster. `wands.lexical.requests.jsonl` holds the exact request sent for each query.
+- **A results file.** `wands.lexical.results.yaml` holds each query's scores and ranked ids, so later comparisons need no cluster.
+  The file `wands.lexical.requests.jsonl` holds the request judy sent for each query.
 
 `judged@10  0.865` says 86.5% of what the search returned in the top ten has a judgement. The rest counts as not relevant, so
 keep an eye on it, especially for semantic search, which surfaces documents nobody labelled. The [judge](../llm/judging.md)

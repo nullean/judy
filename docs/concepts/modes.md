@@ -1,12 +1,22 @@
 # Lexical, semantic and hybrid
 
-Metrics only look at the ranked list, so they score every retrieval mode alike. What judy adds around that is knowing *how* each
-query was answered, so you can ask whether lexical, semantic or hybrid retrieval does better, for which queries, and whether
-routing pays off.
+Metrics only look at the ranked list, so they score every retrieval mode alike. judy adds one more fact: *how* each query was
+answered. You can then ask which mode does better, for which queries, and whether routing pays off.
 
-**A router** is whatever decides, for each query, how to search it. A common one: short keyword queries go lexical and longer,
-natural-language ones go semantic or hybrid. It might be an `if` in your application, a classifier, or a rule you are considering.
-In judy a router is a [builder](../workflow/dynamic-queries.md) target: your code looks at the query and returns the request.
+**A router** decides, for each query, how to search it. A common router sends short keyword queries to lexical search, and longer natural-language queries to semantic or hybrid search. It might be an `if` in your application, a classifier, or a rule you are considering. In judy a router is a [builder](../workflow/dynamic-queries.md) target: your code reads the query and returns the request.
+
+```mermaid
+flowchart LR
+    Q["Query"] --> R{"Router"}
+    R -->|"short"| L["Lexical<br/>match the words"]
+    R -->|"long"| S["Semantic<br/>match the meaning"]
+    R -->|"either"| H["Hybrid<br/>both, fused"]
+    L --> Res["Results"]
+    S --> Res
+    H --> Res
+```
+
+The [glossary](glossary.md) defines *mode* (how a search matched) and *oracle* (the best score any router can reach).
 
 ## How judy knows the mode
 
@@ -46,13 +56,13 @@ tag words:3+
   ndcg@10    0.566
 ```
 
-On WANDS a one-word query scores 0.900 with lexical search and a three-word query 0.566: where the search is weak is a fact you
-get without asking.
+On WANDS a one-word query scores 0.900 with lexical search, and a three-word query scores 0.566. You see where the search is
+weak without asking.
 
 ## `judy modes`: is routing worth it?
 
-"Only go semantic above two words" is a plausible router. `judy modes` runs targets that each retrieve one way, and optionally a
-router, and compares them query by query, so you can see whether any routing beats simply always using the best mode:
+"Only go semantic above two words" is a plausible router. `judy modes` runs targets that each retrieve one way, and
+optionally a router, and compares them query by query. You see if routing beats always using the best mode:
 
 ```text
 $ judy modes wands.judgements.yaml --target lexical --target semantic --target hybrid --router router
@@ -96,15 +106,14 @@ human-only 0.594 and 0.661.
 - **Routed by mode.** How the router actually split the queries, and what each half scored.
 - **By query length.** The best target in each bucket (marked `*`), next to the oracle for that bucket.
 
-On this data hybrid beats every single mode in every length bucket, semantic beats lexical from two words up, and lexical beats
+On this data hybrid beats every single mode in every length bucket. Semantic beats lexical from two words up. Lexical beats
 semantic only on one-word queries. Your data will differ; the point is to find out in a minute.
 
-Targets for `modes` are ordinary [targets](targets.md): two or more that each retrieve one way (`--target` is repeatable), and a
-router that is usually a [builder](../workflow/dynamic-queries.md) with `--router`. A target that fails is reported by name and the
+Targets for `modes` are ordinary [targets](targets.md). Pass two or more that each retrieve one way (`--target` is
+repeatable). Pass a router with `--router`, usually a [builder](../workflow/dynamic-queries.md). A target that fails is reported by name and the
 command exits 3, never as a score of zero.
 
 ## Holes in the judgements
 
-Semantic retrieval surfaces documents nobody judged, and unjudged documents count as not relevant. A semantic or hybrid target can
-therefore look worse than it is. `judy compare` warns when the two sides judged noticeably different shares of their top results,
-and [`judy judge`](../llm/judging.md) fills the gaps.
+Semantic retrieval surfaces documents nobody judged, and unjudged documents count as not relevant. A semantic or hybrid target can therefore look worse than it is. `judy compare` warns when the two sides judged different
+shares of their top results. [`judy judge`](../llm/judging.md) fills the gaps.

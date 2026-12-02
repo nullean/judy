@@ -17,8 +17,7 @@ judge: {provider: eis, cluster: live, inference_id: .anthropic-claude-4.5-haiku-
 | [`anthropic`](#anthropic) | Anthropic's API | `ANTHROPIC_API_KEY` |
 | [`openai`](#openai-compatible-endpoints) | any server that speaks the OpenAI chat completions API | a `base_url` and a `model`; an `api_key` if the server wants one |
 
-`--provider` and `--model` on a command override the configuration for one run, so you can try another model without editing the
-file: `judy judge wands.judgements.yaml --target hybrid --provider anthropic --model claude-sonnet-5-5`.
+`--provider` and `--model` override the configuration for one run. You can try another model without editing the file: `judy judge wands.judgements.yaml --target hybrid --provider anthropic --model claude-sonnet-5-5`.
 
 ## The Elastic Inference Service
 
@@ -84,5 +83,5 @@ Write keys as `env:NAME`, which reads the environment variable when it is used, 
 
 The judge makes many small calls, one per few documents, so cost scales with how many results are unjudged. Run
 `judy judge … --dry-run` to see how many calls a run needs before you choose. judy's examples use a small, fast model
-(`claude-haiku-5-5`). If you doubt the labels, grade a sample with a larger model and compare the two with `judy review`: the
-labels are yours to check, and an approved one counts as a human rating.
+(`claude-haiku-5-5`). If you doubt the labels, grade a sample with a larger model and compare the two with `judy review`. The labels are yours to
+check. An approved label counts as a human rating.

@@ -42,19 +42,19 @@ The `in plain words` block is added after the numbers and changes none of them; 
 - **The mean** is the average difference in the metric over the paired queries (`ndcg@10` by default, or `--metric`).
 - **Better, same, worse** count queries. A good mean with 89 worse queries is a change to look at before you ship, and the
   *most regressed* list is where to start.
-- **`p`** comes from a two-sided paired randomization (sign-flip) test of the mean difference against zero: it asks how often
-  a mean this far from zero appears when each query's difference is as likely to be positive as negative. With up to 16 pairs
-  judy tries every sign pattern; with more it tries 10,000 random ones from a fixed seed, so **the answer is the same on every
-  run**. With three queries a perfect improvement still gives `p = 0.25`, and judy says so:
+- **`p`** comes from a two-sided paired [permutation test](https://en.wikipedia.org/wiki/Permutation_test) (a sign-flip test)
+of the mean difference against zero. It asks how often a mean this far from zero appears when each query's difference is as
+likely to be positive as negative. With up to 16 pairs judy tries every sign pattern. With more pairs it tries 10,000 random patterns from a fixed seed. **The
+answer is the same on every run**. With three queries a perfect improvement still gives `p = 0.25`, and judy says so:
 
   ```text
   3 better, 0 same, 0 worse   p = 0.25 (not distinguishable from noise)
   ```
 
-- **"were sent a different search request"** counts queries whose request differs between the two sides, which is expected when
-  you change the query and worth noticing when you did not.
-- **"could not be paired"** counts queries only one side had, or that had no value in one of the runs (for example a query with no
-  relevant documents).
+- **"were sent a different search request"** counts the queries whose request differs between the two sides. You expect this
+when you change the query. Look closer when you did not.
+- **"could not be paired"** counts the queries that only one side had. It also counts queries with no value in one run, such as
+a query with no relevant documents.
 
 ## Options
 
@@ -91,5 +91,5 @@ judy compare set.prod.results.yaml candidate --set set.yaml
 
 ## Warnings you should believe
 
-If the two sides judged noticeably different shares of their top results (a gap in `judged@k` of 0.10 or more), `compare` says
-so, because the side with more unjudged documents is being scored unfairly. Run [`judy judge`](../llm/judging.md) and compare again.
+If the two sides judged different shares of their top results, `compare` says so. The gap in `judged@k` that triggers it is
+0.10. The side with more unjudged documents is scored unfairly. Run [`judy judge`](../llm/judging.md) and compare again.

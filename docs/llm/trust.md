@@ -21,8 +21,9 @@ cap what a run spends.
 - **Cluster details beyond the mapping summary.** The summary leaves out uuids, dates and versions, describes at most three
   indices and is cut at 8,000 characters.
 
-If a query or a document text must not leave your network, use a model that runs inside it: the [Elastic Inference Service](providers.md#the-elastic-inference-service) on your own cluster, or
-an [OpenAI-compatible endpoint](providers.md#openai-compatible-endpoints) you host.
+Suppose a query or a document text must not leave your network. Use a model that runs inside it. Choose the
+[Elastic Inference Service](providers.md#the-elastic-inference-service) on your own cluster, or an
+[OpenAI-compatible endpoint](providers.md#openai-compatible-endpoints) that you host.
 
 ## Controlling cost
 

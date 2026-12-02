@@ -12,8 +12,8 @@ For each of the worst queries:
 
 - the query, its intent, and its score;
 - the request judy sent, and the top results with their grades (`3`, `1`, `0`, or `?` for unjudged) and text;
-- the judged-relevant documents that were **not** returned, best grades first: at most ten per query, with a count of the rest
-  (a WANDS query can have hundreds). For a `dsl` target their text is fetched from the index, and ids that match nothing are flagged
+- the judged-relevant documents that were **not** returned, best grades first. judy sends at most ten per query, with a count
+of the rest. A WANDS query can have hundreds. For a `dsl` target their text is fetched from the index, and ids that match nothing are flagged
   as possibly wrong;
 - the request template, and the mean of the metric over the whole set.
 
@@ -47,8 +47,8 @@ The answer is printed and written to `wands.lexical.diagnosis.md`. An excerpt:
 - **Ignored field:** Again `product_semantic` is not queried. The embedding would relate "beds with LEDs" to LED-lit beds directly.
 ```
 
-Because it was shown the mapping, the model noticed what nobody had told it: the index has a populated `semantic_text` field, and
-the query never uses it. Without the mapping, the same model wrote "I can't see the index mapping, so the analyzers are
+The model saw the mapping, so it noticed what nobody had told it. The index has a populated `semantic_text` field, and the
+query never uses it. Without the mapping, the same model wrote "I can't see the index mapping, so the analyzers are
 assumptions to verify".
 
 | Option | Meaning |

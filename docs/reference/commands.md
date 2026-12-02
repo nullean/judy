@@ -90,8 +90,8 @@ that did not and the index mapping and settings. Writes `{set}.{target}.diagnosi
 
 ## `judy suggest <set>`
 
-Has an LLM propose variants of a `dsl` or `esql` target's template, runs each against the set and compares it with the current one,
-on the queries the model saw and on a held-out share.
+An LLM proposes variants of a `dsl` or `esql` target's template. judy runs each against the set and compares it with the
+current one. It tests on the queries the model saw and on a held-out share.
 
 | Option | Meaning |
 |---|---|
@@ -105,8 +105,9 @@ on the queries the model saw and on a held-out share.
 
 ## `judy synthesize <corpus>`
 
-Has an LLM write search queries for the documents of a corpus file (JSON lines, or an Elasticsearch bulk file) and builds a set in
-which each document is the perfect answer to its own queries, tagged `style:keyword` or `style:question`.
+An LLM writes search queries for the documents of a corpus file (JSON lines, or an Elasticsearch bulk file). judy builds a
+set in which each document is the perfect answer to its own queries. Each query is tagged `style:keyword` or
+`style:question`.
 
 | Option | Meaning |
 |---|---|
@@ -147,8 +148,8 @@ judy import wands --cluster live --index wands
 ```
 
 With no folder judy downloads the three files at the commit it was built against. It converts the judgements (Exact is grade 3,
-Partial 1, Irrelevant 0). When a cluster is named it creates the index, with a `semantic_text` field `product_semantic` fed from the
-name, class and description, and bulk loads the products.
+Partial 1, Irrelevant 0). When you name a cluster, judy creates the index and bulk loads the products. The index has a `semantic_text` field
+`product_semantic`, fed from the name, class and description.
 
 | Option | Meaning |
 |---|---|

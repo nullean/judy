@@ -1,17 +1,18 @@
 # Writing a first set: `judy synthesize`
 
-No judgements yet? `judy synthesize` has a model write queries for your own documents, and builds a judgement set in which each
-document is the grade-3 answer to the queries written for it.
+No judgements yet? `judy synthesize` has a model write queries for your own documents. It builds a judgement set in which each document is the
+grade-3 answer to the queries written for it.
 
 ```sh
 judy synthesize corpus.ndjson --id url --title title --text body --max-docs 200
 ```
 
-`corpus.ndjson` is one JSON document per line. `--id`, `--title` and `--text` name the fields (`--text` can be repeated). For each
-sampled document the model sees its title and text (clipped to 3,000 characters) and writes queries in two styles: **keyword**,
-one to four words as people type them, and **question**, a natural sentence. It is told not to copy the document's wording. Each
-query is tagged `style:keyword` or `style:question`, so the scorecard has a group for each and you can see which kind your search
-handles better.
+`corpus.ndjson` is one JSON document per line. `--id`, `--title` and `--text` name the fields, and `--text` can be repeated.
+
+For each sampled document, the model sees its title and text, clipped to 3,000 characters. It writes queries in two styles. A
+**keyword** query has one to four words, as people type them. A **question** query is a natural sentence. The model must not copy the document's wording.
+
+Each query is tagged `style:keyword` or `style:question`. The scorecard then has a group for each, and you see which kind your search handles better.
 
 Count the cost first with `--dry-run`, which says how many calls it would make and sends nothing.
 

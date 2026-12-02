@@ -1,7 +1,7 @@
 # In CI
 
-judy is built to fail a build for the right reason. A gate names a number that must hold, `--max-regression` names a drop you
-will not accept, and exit codes say which kind of failure it was.
+judy is built to fail a build for the right reason. A gate names a number that must hold. `--max-regression` names a drop you will not accept. Exit codes say which kind of
+failure happened.
 
 ## Exit codes
 
@@ -36,8 +36,7 @@ gates
   FAIL success@1 0.333 < 0.500
 ```
 
-`judy run` exits 1 when any gate fails. Set gates a little under what you measure today: a gate that sits exactly at the current
-score fails on noise, and a gate far below it never fires.
+`judy run` exits 1 when any gate fails. Set gates a little under what you measure today. A gate at the current score fails on noise. A gate far below it never fires.
 
 ## Regressions
 
@@ -62,7 +61,7 @@ It exits 1 when the candidate's mean is lower than the baseline's by more than 0
   run: judy compare search.main.results.yaml search.candidate.results.yaml --max-regression 0.01
 ```
 
-`judy run` appends its markdown to `$GITHUB_STEP_SUMMARY` when that variable is set, so the scorecard shows on the run page
+`judy run` appends its markdown to `$GITHUB_STEP_SUMMARY` when that variable is set. The scorecard then shows on the run page
 without a step of its own. `--format md` prints the same table for a pull request comment:
 
 ```text
