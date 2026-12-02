@@ -61,6 +61,10 @@ public sealed class EsClient : IDisposable
 	public Task<string> PostTextAsync(string path, JsonNode body, CancellationToken cancellationToken) =>
 		SendAsync(HttpMethod.POST, path, body.ToJsonString(), null, cancellationToken);
 
+	/// <summary>Sends a POST with no body, as <c>_refresh</c> wants.</summary>
+	public async Task PostEmptyAsync(string path, CancellationToken cancellationToken) =>
+		await SendAsync(HttpMethod.POST, path, null, null, cancellationToken).ConfigureAwait(false);
+
 	/// <summary>Sends a PUT with a JSON body and returns the parsed JSON response.</summary>
 	public async Task<JsonNode> PutAsync(string path, JsonNode body, CancellationToken cancellationToken)
 	{
@@ -83,8 +87,13 @@ public sealed class EsClient : IDisposable
 	/// <exception cref="HttpRequestException">The cluster answered with anything but 200 or 404.</exception>
 	public async Task<bool> ExistsAsync(string path, CancellationToken cancellationToken)
 	{
-		var response = await _transport.RequestAsync<StringResponse>(new EndpointPath(HttpMethod.HEAD, path), null, null, null, cancellationToken)
-			.ConfigureAwait(false);
+		var response = await _transport.RequestAsync<StringResponse>(
+			new EndpointPath(HttpMethod.HEAD, path),
+			null,
+			null,
+			null,
+			cancellationToken
+		).ConfigureAwait(false);
 		return response.ApiCallDetails.HttpStatusCode switch
 		{
 			200 => true,
@@ -95,10 +104,16 @@ public sealed class EsClient : IDisposable
 
 	private async Task<string> SendAsync(HttpMethod method, string path, string? body, string? contentType, CancellationToken cancellationToken)
 	{
-		var configuration = contentType is null ? null : new RequestConfiguration { ContentType = contentType, Accept = "application/json", EnableHttpCompression = true };
-		var response = await _transport
-			.RequestAsync<StringResponse>(new EndpointPath(method, path), body is null ? null : PostData.String(body), null, configuration, cancellationToken)
-			.ConfigureAwait(false);
+		var configuration = contentType is null
+			? null
+			: new RequestConfiguration { ContentType = contentType, Accept = "application/json", EnableHttpCompression = true };
+		var response = await _transport.RequestAsync<StringResponse>(
+			new EndpointPath(method, path),
+			body is null ? null : PostData.String(body),
+			null,
+			configuration,
+			cancellationToken
+		).ConfigureAwait(false);
 		if (!response.ApiCallDetails.HasSuccessfulStatusCode)
 			throw Failure(method, path, response);
 		return response.Body;
@@ -108,7 +123,10 @@ public sealed class EsClient : IDisposable
 	{
 		var details = response.ApiCallDetails;
 		if (details.HttpStatusCode is not { } status)
-			return new HttpRequestException($"{method} {path} could not reach the cluster: {details.OriginalException?.Message ?? "no response"}", details.OriginalException);
+			return new HttpRequestException(
+				$"{method} {path} could not reach the cluster: {details.OriginalException?.Message ?? "no response"}",
+				details.OriginalException
+			);
 		return new HttpRequestException($"{method} {path} returned {status}: {Reason(response.Body)}");
 	}
 

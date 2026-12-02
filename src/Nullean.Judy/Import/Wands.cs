@@ -10,6 +10,41 @@ namespace Nullean.Judy.Import;
 /// </summary>
 public static class Wands
 {
+	/// <summary>The WANDS commit judy was built against, so a download gives the same data every time.</summary>
+	public const string DefaultCommit = "3b74dcf4ba29ab8ff3e6a50b5b09fc627cb882b5";
+
+	/// <summary>The three files of the dataset, as text.</summary>
+	/// <param name="Queries">query.csv.</param>
+	/// <param name="Labels">label.csv.</param>
+	/// <param name="Products">product.csv.</param>
+	public sealed record Source(string Queries, string Labels, string Products);
+
+	/// <summary>Where a dataset file lives for a commit, tag or branch.</summary>
+	public static string Url(string commit, string file) => $"https://raw.githubusercontent.com/wayfair/WANDS/{commit}/dataset/{file}";
+
+	/// <summary>Downloads query.csv, label.csv and product.csv at a commit (a SHA, tag or branch).</summary>
+	/// <exception cref="FormatException">The commit is not a plausible git ref, or the dataset has no such commit.</exception>
+	/// <exception cref="HttpRequestException">GitHub could not be reached or answered with an error.</exception>
+	public static async Task<Source> DownloadAsync(HttpClient http, string commit, CancellationToken cancellationToken)
+	{
+		if (commit.Length == 0 || !commit.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or '/'))
+			throw new FormatException($"'{commit}' is not a git commit, tag or branch name.");
+
+		async Task<string> Get(string file)
+		{
+			using var response = await http.GetAsync(Url(commit, file), cancellationToken).ConfigureAwait(false);
+			if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+				throw new FormatException($"WANDS has no {file} at '{commit}'. Pass --commit with a commit, tag or branch of github.com/wayfair/WANDS.");
+			response.EnsureSuccessStatusCode();
+			return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+		}
+
+		var queries = Get("query.csv");
+		var labels = Get("label.csv");
+		var products = Get("product.csv");
+		return new Source(await queries.ConfigureAwait(false), await labels.ConfigureAwait(false), await products.ConfigureAwait(false));
+	}
+
 	/// <summary>The grade for a label.</summary>
 	/// <exception cref="FormatException">The label is not Exact, Partial or Irrelevant.</exception>
 	public static int Grade(string label) => label switch
