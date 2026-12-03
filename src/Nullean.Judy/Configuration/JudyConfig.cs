@@ -60,6 +60,9 @@ public sealed class JudyConfig
 	/// <summary>The LLM judge, if configured.</summary>
 	public JudgeConfig? Judge { get; init; }
 
+	/// <summary>The LLM that grades recorded answers (<c>grade:</c>), if configured. <c>judy grade</c> falls back to <see cref="Judge"/> without it, so the grader can differ from the judge.</summary>
+	public JudgeConfig? Grade { get; init; }
+
 	/// <summary>Fields that hold semantic_text or vectors, from <c>modes.semantic_fields</c>.</summary>
 	public IReadOnlySet<string> SemanticFields { get; init; } = new HashSet<string>();
 
@@ -118,23 +121,8 @@ public sealed class JudyConfig
 			docs?["text"].AsStringList("docs.text") ?? []
 		);
 
-		JudgeConfig? judge = null;
-		if (root["judge"].AsMap("judge") is { } j)
-		{
-			var provider = j["provider"].AsString("judge.provider") ?? throw new FormatException("judge.provider is required: anthropic, openai or eis.");
-			if (provider is not ("anthropic" or "openai" or "eis"))
-				throw new FormatException($"judge.provider '{provider}' must be anthropic, openai or eis.");
-			judge = new JudgeConfig(
-				provider,
-				j["model"].AsString("judge.model"),
-				j["base_url"].AsString("judge.base_url"),
-				j["api_key"].AsString("judge.api_key"),
-				j["cluster"].AsString("judge.cluster"),
-				j["inference_id"].AsString("judge.inference_id"),
-				j["effort"].AsString("judge.effort"),
-				j["batch_size"].AsInt("judge.batch_size") ?? 5
-			);
-		}
+		var judge = ReadJudge(root["judge"], "judge");
+		var grade = ReadJudge(root["grade"], "grade");
 
 		return new JudyConfig
 		{
@@ -144,6 +132,7 @@ public sealed class JudyConfig
 			Docs = fields,
 			Normalizer = new IdNormalizer(docs?["normalize"].AsStringList("docs.normalize") ?? []),
 			Judge = judge,
+			Grade = grade,
 			SemanticFields = root["modes"].AsMap("modes")?["semantic_fields"].AsStringList("modes.semantic_fields").ToHashSet(StringComparer.Ordinal) ?? [],
 		};
 	}
@@ -179,6 +168,25 @@ public sealed class JudyConfig
 		return Clusters.TryGetValue(name, out var cluster)
 			? cluster
 			: throw new FormatException($"{what} names the cluster '{name}', which is not defined under clusters.");
+	}
+
+	private static JudgeConfig? ReadJudge(YamlNode? node, string section)
+	{
+		if (node.AsMap(section) is not { } j)
+			return null;
+		var provider = j["provider"].AsString($"{section}.provider") ?? throw new FormatException($"{section}.provider is required: anthropic, openai or eis.");
+		if (provider is not ("anthropic" or "openai" or "eis"))
+			throw new FormatException($"{section}.provider '{provider}' must be anthropic, openai or eis.");
+		return new JudgeConfig(
+			provider,
+			j["model"].AsString($"{section}.model"),
+			j["base_url"].AsString($"{section}.base_url"),
+			j["api_key"].AsString($"{section}.api_key"),
+			j["cluster"].AsString($"{section}.cluster"),
+			j["inference_id"].AsString($"{section}.inference_id"),
+			j["effort"].AsString($"{section}.effort"),
+			j["batch_size"].AsInt($"{section}.batch_size") ?? 5
+		);
 	}
 }
 

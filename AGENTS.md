@@ -12,6 +12,7 @@ Layout and conventions follow [nullean/snapshots](https://github.com/nullean/sna
   been mutated on purpose to confirm the suite fails.
 - The LLM judge sees the user's query, the optional `intent` and the document text. It never sees the search request,
   the scores or the rank.
+- The answer grader sees only the inputs its check names.
 - Secrets are `env:` references only and never appear in output.
 - Scripts are bash or POSIX sh and run on macOS's bash 3.2.
 - Every pull request carries exactly one release label. In 0.x, `breaking` bumps the minor version.

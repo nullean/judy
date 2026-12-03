@@ -79,7 +79,7 @@ A `PValue` below 0.05 means the difference is unlikely to be chance. The test is
 
 ## Grade recorded answers
 
-`AnswerChecks.Evaluate` checks the answers that a system recorded. It is a pure function of the set, the answers and an `IdNormalizer`, and it makes no model call. See [Grade recorded answers](answers.md).
+`AnswerChecks.Evaluate` checks the answers that a system recorded. It is a pure function of the set, the answers and an `IdNormalizer`, and it makes no model call. Pass a `GradeBook` to add `facts`, `clean` and `abstain`. See [Grade recorded answers](answers.md).
 
 ```csharp
 using Nullean.Judy.Grading;

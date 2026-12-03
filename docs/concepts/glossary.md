@@ -15,6 +15,7 @@ Each term has one meaning in judy. Other pages link here the first time they use
 | **Paired comparison** | A comparison that scores each query on both versions, so a difference belongs to the change and not to the queries. |
 | **p-value** | The chance of seeing a difference this large if the change did nothing. A value under 0.05 means the difference is probably real. judy computes it with a [permutation test](https://en.wikipedia.org/wiki/Permutation_test). |
 | **LLM judge** | A language model that grades results nobody rated. It sees the query and the document, never the search request. See [the LLM judge](../llm/judging.md). |
+| **LLM grader** | A language model that checks a recorded answer against one fact, one claim or one question. It sees only the inputs of that check. See [the LLM grader](../workflow/answers.md#the-llm-grader). |
 | **Gate** | A minimum score in a set. A run that falls below it exits with code 1. |
 | **Mode** | How a search matched: *lexical* (the words), *semantic* (the meaning) or *hybrid* (both). |
 | **Router** | The logic that picks a mode for each query. See [modes](modes.md). |

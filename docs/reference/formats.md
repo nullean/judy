@@ -11,6 +11,7 @@ judy reads and writes plain files, so they can be committed, diffed and kept as 
 | `{set}.{target}.answers.yaml` | the chat or RAG system under test | the answers it recorded. See the answers section below |
 | `{set}.{target}.grade.results.yaml`, `{set}.{target}.partial.grade.results.yaml` | `judy grade` | the checks on those answers, for all queries or for the selected ones only |
 | `{set}.llm.yaml` | `judy judge` | LLM labels, kept apart from your set |
+| `{set}.grades.yaml` | `judy grade` | LLM grades of the facts, claims and questions of the answers. See [Grades](#grades-setgradesyaml) |
 | `{set}.{target}.diagnosis.md` | `judy diagnose` | the advisor's answer |
 | `{set}.{target}.{variant}.json` / `.esql` | `judy suggest` | a proposed template |
 | `*.run` | other systems, `judy export run` | a TREC run |
@@ -127,12 +128,37 @@ results:
     metrics: {recall: 0.5, citations: 0}
     missing: [/docs/tool]          # relevant documents that the context lacks
     bad_citations: [/docs/x]       # cited ids that are not in the context
+    missing_facts: [the dotnet tool command]   # must_include facts that the answer does not state
+    claims_made: [that root is required]       # must_not claims that the answer makes
+    declined: false                # for answerable: false, whether the answer declined
+    ungraded: [facts]              # checks that have no grade yet
   - id: rag-002
     error: no answer recorded      # or the error of the answers file
     metrics: {}
 ```
 
-A query with an `error` counts in no mean. A metric is absent from a query when it has no meaning there.
+A query with an `error` counts in no mean. A metric is absent from a query when it has no meaning there. The metrics `facts`, `clean` and `abstain` appear only when the LLM grader ran.
+
+## Grades: `{set}.grades.yaml`
+
+`judy grade` writes this file, and `judy review` changes it. Check it in with the set. The last entry for a query, a check and an item that fits the inputs is the one in force.
+
+```yaml
+entries:
+  - query: rag-001
+    check: facts                       # facts, clean or abstain
+    item: the dotnet tool command      # the fact or claim; absent for abstain
+    pass: true                         # the answer passes the check
+    model: claude-sonnet-5-5
+    prompt: v1
+    key: 4f1c9a0e2b7d3c58              # a hash of what the check saw, the model and the prompt version
+    input: 9d2e7b61a0c4f358            # a hash of what the check saw
+    status: approved                   # absent while pending; approved or overridden after a review
+    reason: The answer names the command.
+    answer: "Install it with dotnet tool install."   # the start of the answer, for review
+```
+
+Judy reuses a model grade when its `key` matches. It reuses an approved or overridden grade when its `input` matches, whatever the model or prompt version.
 
 ## Requests: `{set}.{target}.requests.jsonl`
 

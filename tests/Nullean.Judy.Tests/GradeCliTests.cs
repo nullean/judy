@@ -52,8 +52,12 @@ public class GradeCliTests
 			string[]? query = null,
 			string? config = null,
 			string? output = null,
-			bool noLlm = false
-		) => Cli().Grade("rag.judgements.yaml", answers, config, output, format, tags, query, noLlm);
+			bool noLlm = true
+		) =>
+			Cli()
+				.GradeAsync("rag.judgements.yaml", answers, config, output, format, tags, query, noLlm, false, 200, null, null, 4, CancellationToken.None)
+				.GetAwaiter()
+				.GetResult();
 
 		public string Read(string name) => File.ReadAllText(Path.Combine(Dir, name));
 
@@ -238,7 +242,11 @@ public class GradeCliTests
 		using var s = new Scratch();
 		var summary = Path.Combine(s.Dir, "summary.md");
 
-		var code = s.Cli(n => n == "GITHUB_STEP_SUMMARY" ? summary : null).Grade("rag.judgements.yaml", null, null, null, "md");
+		var code = s
+			.Cli(n => n == "GITHUB_STEP_SUMMARY" ? summary : null)
+			.GradeAsync("rag.judgements.yaml", null, null, null, "md", null, null, true, false, 200, null, null, 4, CancellationToken.None)
+			.GetAwaiter()
+			.GetResult();
 
 		code.Should().Be(ExitCode.Ok, s.Err.ToString());
 		s.Out.ToString().Should().Contain("### rag answers from candidate").And.Contain("| recall |").And.Contain("| gate |");

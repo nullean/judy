@@ -82,7 +82,7 @@ Every entry in `must_include` and `must_not` is a non-empty string. judy rejects
 
 A query with `answerable: false` has no relevant document. judy rejects a set that gives such a query a rating at or above the `threshold`. The message names the query and the line. Remove the rating or the key to fix it.
 
-This version stores `must_include` and `must_not` and does not check them. An LLM will grade them in a later version. See [Grade recorded answers](../workflow/answers.md).
+The LLM grader checks each `must_include` fact and each `must_not` claim against the answer. It checks `answerable: false` as the declining of the question. See [Grade recorded answers](../workflow/answers.md).
 
 ## Required ranks
 

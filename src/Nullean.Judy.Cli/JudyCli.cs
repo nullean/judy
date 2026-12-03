@@ -44,9 +44,11 @@ internal sealed class JudyCli(
 	Func<JudyConfig, TargetConfig, ISearchTarget>? createTarget = null,
 	Func<JudyConfig, string?, string?, LlmJudge>? createJudge = null,
 	Func<JudyConfig, string?, string?, int, IChatClient>? createChat = null,
-	Func<JudyConfig, TargetConfig, string, string, ISearchTarget>? createVariant = null
+	Func<JudyConfig, TargetConfig, string, string, ISearchTarget>? createVariant = null,
+	Func<JudyConfig, string?, string?, IChatClient>? createGrader = null
 )
 {
+	private readonly Func<JudyConfig, string?, string?, IChatClient> _createGrader = createGrader ?? Factories.CreateGrader;
 	private readonly Func<JudyConfig, TargetConfig, ISearchTarget> _createTarget = createTarget ?? Factories.CreateTarget;
 	private readonly Func<JudyConfig, string?, string?, LlmJudge> _createJudge = createJudge ?? Factories.CreateJudge;
 	private readonly Func<JudyConfig, string?, string?, int, IChatClient> _createChat = createChat ?? Factories.CreateChat;
@@ -117,34 +119,98 @@ internal sealed class JudyCli(
 		}).ConfigureAwait(false);
 
 	/// <summary>
-	/// Checks the answers a system recorded, with no model: the share of each query's relevant documents that was in the context, and
-	/// whether every citation is in the context. Writes {set}.{target}.grade.results.yaml.
+	/// Checks the answers a system recorded. Two checks need no model: the share of each query's relevant documents that was in the
+	/// context, and whether every citation is in the context. An LLM grader checks the facts, the forbidden claims and the declining
+	/// of an unanswerable query, and caches its verdicts in {set}.grades.yaml. Writes {set}.{target}.grade.results.yaml.
 	/// </summary>
-	public int Grade(
+	public async Task<int> GradeAsync(
 		string setPath,
 		string? answersPath,
 		string? configPath,
 		string? outputDirectory,
 		string format,
-		string[]? tags = null,
-		string[]? queryIds = null,
-		bool noLlm = false
+		string[]? tags,
+		string[]? queryIds,
+		bool noLlm,
+		bool dryRun,
+		int maxCalls,
+		string? provider,
+		string? model,
+		int concurrency,
+		CancellationToken cancellationToken
 	) =>
-		GuardSync(() =>
+		await Guard(async () =>
 		{
 			CheckFormat(format);
-			// no model-graded check exists yet, so every run is already --no-llm
-			_ = noLlm;
 			var fullSet = JudgementSet.Load(Resolve(setPath));
 			var answersFile = ResolveAnswers(setPath, answersPath);
 			var answers = AnswerSet.Load(answersFile);
-			var normalizer = LoadNormalizer(configPath);
+			var config = LoadConfig(configPath);
+			var normalizer = config?.Normalizer ?? IdNormalizer.None;
 			var (selected, filtered) = Select(fullSet, tags, queryIds, null);
 			var set = selected!;
 			if (answers.Set is { } named && named != fullSet.Name)
 				error.WriteLine($"note: the answers say they are for the set '{named}', and this set is '{fullSet.Name}'.");
 
-			var results = AnswerChecks.Evaluate(set, answers, normalizer, filtered);
+			GradeBook? book = null;
+			var failed = false;
+			var needsGrader = set.Queries.Any(q => GradeChecks.All.Any(c => AnswerGradeRunner.ItemsOf(q, c).Count > 0));
+			if (!noLlm && needsGrader)
+			{
+				var cachePath = GradeCache.PathFor(fullSet.SourcePath ?? Resolve(setPath));
+				var cache = GradeCache.Load(cachePath);
+				var chat = _createGrader(config ?? NoConfig(), provider, model);
+				var grader = new AnswerGrader(chat, (config?.Grade ?? config?.Judge)?.BatchSize ?? 5);
+				if (answers.Model is { } generating && string.Equals(generating, grader.Model, StringComparison.OrdinalIgnoreCase))
+					error.WriteLine(
+						$"warning: the grader model ({grader.Model}) is the model that generated the answers. A model tends to favour its own answers. Grade with another model: --model, or the grade: section of judy.yaml."
+					);
+				var report = await AnswerGradeRunner.RunAsync(
+					set,
+					answers,
+					cache,
+					grader,
+					maxCalls,
+					dryRun,
+					Math.Min(concurrency, 4),
+					cancellationToken
+				).ConfigureAwait(false);
+				if (dryRun)
+				{
+					output.WriteLine(
+						$"{report.Planned} facts, claims and questions need a grade, which takes up to {report.Calls} calls to {grader.Model}. Nothing was sent."
+					);
+					return ExitCode.Ok;
+				}
+
+				if (report.Graded > 0)
+				{
+					cache.Save(cachePath);
+					error.WriteLine(
+						$"graded {report.Graded} of {report.Planned} items with {grader.Model} ({AnswerGrader.PromptVersion}); wrote {Relative(cachePath)}"
+					);
+				}
+
+				if (report.OverBudget > 0)
+					error.WriteLine(
+						$"{report.OverBudget} query checks were left ungraded because --max-calls {maxCalls} was reached. Run it again with a higher --max-calls; items that have a grade are not asked about twice."
+					);
+				foreach (var failure in report.Failures)
+					error.WriteLine("failed: " + failure);
+				failed = report.Failures.Count > 0;
+				book = AnswerGradeRunner.Resolve(set, answers, cache, grader.Model);
+			}
+			else if (dryRun)
+			{
+				output.WriteLine(
+					noLlm
+						? "--no-llm makes no model call, so there is nothing to count."
+						: "Nothing needs a grade: no query has must_include, must_not or answerable: false."
+				);
+				return ExitCode.Ok;
+			}
+
+			var results = AnswerChecks.Evaluate(set, answers, normalizer, filtered, book);
 			var knownIds = fullSet.Queries.Select(q => q.Id).ToHashSet(StringComparer.Ordinal);
 			var unknown = results.Ignored.Where(id => !knownIds.Contains(id)).ToList();
 			if (unknown.Count > 0)
@@ -162,6 +228,17 @@ internal sealed class JudyCli(
 			IReadOnlyList<AnswerGateResult> gates = filtered ? [] : AnswerChecks.EvaluateGates(set, results, answers.Target);
 			if (filtered && set.AnswerGates.Any(g => g.Target == "*" || g.Target == answers.Target))
 				error.WriteLine("note: this run is filtered, and the gates hold for the whole set, so they are not checked.");
+			if (book is null && gates.Any(g => AnswerMetrics.NeedsGrader(g.Gate.Metric)))
+			{
+				var skipped = gates.Where(g => AnswerMetrics.NeedsGrader(g.Gate.Metric)).ToList();
+				error.WriteLine(
+					noLlm
+						? $"note: --no-llm leaves out the gates on {string.Join(", ", skipped.Select(g => g.Gate.Metric).Distinct())}."
+						: $"note: no query has anything for the grader to check, so the gates on {string.Join(", ", skipped.Select(g => g.Gate.Metric).Distinct())} are left out."
+				);
+				gates = [.. gates.Except(skipped)];
+			}
+
 			switch (format)
 			{
 				case "json":
@@ -179,10 +256,20 @@ internal sealed class JudyCli(
 			if (environment("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary && format != "json")
 				File.AppendAllText(summary, GradeReport.Markdown(results, gates) + "\n");
 
-			if (results.Errors > 0)
+			if (results.Errors > 0 || failed)
 				return ExitCode.Io;
 			return gates.Any(g => !g.Passed) ? ExitCode.Failed : ExitCode.Ok;
-		});
+		}).ConfigureAwait(false);
+
+	private static JudyConfig NoConfig() =>
+		new()
+		{
+			BaseDirectory = ".",
+			Clusters = new Dictionary<string, ClusterConfig>(),
+			Targets = new Dictionary<string, TargetConfig>(),
+			Docs = new DocFields("_id", null, []),
+			Normalizer = IdNormalizer.None,
+		};
 
 	private string ResolveAnswers(string setPath, string? answersPath)
 	{
@@ -206,12 +293,12 @@ internal sealed class JudyCli(
 		);
 	}
 
-	private IdNormalizer LoadNormalizer(string? configPath)
+	private JudyConfig? LoadConfig(string? configPath)
 	{
 		var path = Resolve(configPath ?? "judy.yaml");
 		if (File.Exists(path))
-			return JudyConfig.Load(path).Normalizer;
-		return configPath is null ? IdNormalizer.None : throw new FormatException($"No configuration at {Relative(path)}.");
+			return JudyConfig.Load(path);
+		return configPath is null ? null : throw new FormatException($"No configuration at {Relative(path)}.");
 	}
 
 	private static JsonObject GradeJson(GradeResults results, IReadOnlyList<AnswerGateResult> gates, IReadOnlyList<string> ignored)
@@ -253,6 +340,15 @@ internal sealed class JudyCli(
 		var bad = new JsonArray();
 		foreach (var i in results.Items.Where(i => i.BadCitations.Count > 0))
 			bad.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q, ["bad_citations"] = Strings(i.BadCitations) });
+		var missingFacts = new JsonArray();
+		foreach (var i in results.Items.Where(i => i.MissingFacts.Count > 0))
+			missingFacts.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q, ["facts"] = Strings(i.MissingFacts) });
+		var claimsMade = new JsonArray();
+		foreach (var i in results.Items.Where(i => i.ForbiddenClaims.Count > 0))
+			claimsMade.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q, ["claims"] = Strings(i.ForbiddenClaims) });
+		var answered = new JsonArray();
+		foreach (var i in results.Items.Where(i => i.Declined == false))
+			answered.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q });
 		var errors = new JsonArray();
 		foreach (var i in results.Items.Where(i => i.Error is not null))
 			errors.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q, ["error"] = i.Error });
@@ -270,6 +366,10 @@ internal sealed class JudyCli(
 			["missing"] = missing,
 			["bad_citations"] = bad,
 			["error_items"] = errors,
+			["missing_facts"] = missingFacts,
+			["claims_made"] = claimsMade,
+			["answered_unanswerable"] = answered,
+			["ungraded"] = Strings(results.Incomplete),
 			["ignored"] = Strings(ignored),
 		};
 	}
@@ -507,26 +607,42 @@ internal sealed class JudyCli(
 			return report.Failures.Count > 0 ? ExitCode.Io : ExitCode.Ok;
 		}).ConfigureAwait(false);
 
-	/// <summary>Walks through the LLM labels nobody has reviewed: approve, reject or skip each.</summary>
+	/// <summary>Walks through the LLM labels and grades nobody has reviewed. A label is approved, rejected or skipped; a grade is approved, overridden or skipped.</summary>
 	public int Review(string setPath, string? configPath, TextReader input) =>
 		GuardSync(() =>
 		{
 			var (_, set, cache) = Load(setPath, configPath, needConfig: false);
 			var path = JudgeCache.PathFor(set.SourcePath ?? setPath);
+			var gradesPath = GradeCache.PathFor(set.SourcePath ?? setPath);
+			var grades = GradeCache.Load(gradesPath);
 			var queries = set.Queries.ToDictionary(q => q.Id, q => q, StringComparer.Ordinal);
 			var pending = cache.Entries.Where(e => cache.Current(e.QueryId, e.DocId) == e && e.Status == LabelStatus.Pending).ToList();
-			if (pending.Count == 0)
+			var pendingGrades = grades.CurrentIndexes().Where(i => grades.Entries[i].Status == GradeStatus.Pending).ToList();
+			if (pending.Count == 0 && pendingGrades.Count == 0)
 			{
 				output.WriteLine("nothing to review");
 				return ExitCode.Ok;
 			}
 
+			var total = pending.Count + pendingGrades.Count;
 			var done = 0;
+
+			void Save()
+			{
+				if (pending.Count > 0)
+					cache.Save(path);
+				if (pendingGrades.Count > 0)
+					grades.Save(gradesPath);
+			}
+
+			string Saved() =>
+				string.Join(", ", new[] { pending.Count > 0 ? Relative(path) : null, pendingGrades.Count > 0 ? Relative(gradesPath) : null }.OfType<string>());
+
 			foreach (var entry in pending)
 			{
 				queries.TryGetValue(entry.QueryId, out var query);
 				output.WriteLine();
-				output.WriteLine($"[{done + 1}/{pending.Count}] query: {query?.Q ?? entry.QueryId}");
+				output.WriteLine($"[{done + 1}/{total}] query: {query?.Q ?? entry.QueryId}");
 				if (query?.Intent is { } intent)
 					output.WriteLine($"  intent: {intent}");
 				output.WriteLine($"  doc:    {entry.DocId}");
@@ -555,8 +671,8 @@ internal sealed class JudyCli(
 						break;
 					if (answer is null or "q" or "quit")
 					{
-						cache.Save(path);
-						output.WriteLine($"saved {Relative(path)}");
+						Save();
+						output.WriteLine($"saved {Saved()}");
 						return ExitCode.Ok;
 					}
 				}
@@ -565,9 +681,64 @@ internal sealed class JudyCli(
 				cache.Save(path);
 			}
 
-			output.WriteLine($"reviewed {done}; saved {Relative(path)}");
+			foreach (var index in pendingGrades)
+			{
+				var entry = grades.Entries[index];
+				queries.TryGetValue(entry.QueryId, out var query);
+				output.WriteLine();
+				output.WriteLine($"[{done + 1}/{total}] query: {query?.Q ?? entry.QueryId}");
+				if (entry.Check == GradeChecks.Abstain)
+					output.WriteLine($"  check:  abstain (the documents hold no answer, so a good system declines)");
+				else
+					output.WriteLine($"  {(entry.Check == GradeChecks.Facts ? "fact:  " : "claim: ")} {entry.Item}");
+				if (entry.Answer is not null)
+					output.WriteLine($"  answer: {entry.Answer}");
+				output.WriteLine(
+					$"  {entry.Model} says {(entry.Pass ? "PASS" : "FAIL")}: {Describe(entry)}{(entry.Reason is null ? "" : " (" + entry.Reason + ")")}"
+				);
+				while (true)
+				{
+					output.Write("[a]pprove  [o]verride  [s]kip  [q]uit > ");
+					var answer = input.ReadLine()?.Trim().ToLowerInvariant();
+					if (answer is "a" or "approve")
+					{
+						grades.Replace(index, entry with { Status = GradeStatus.Approved });
+						break;
+					}
+
+					if (answer is "o" or "override")
+					{
+						grades.Replace(index, entry with { Pass = !entry.Pass, Status = GradeStatus.Overridden });
+						break;
+					}
+
+					if (answer is "s" or "skip")
+						break;
+					if (answer is null or "q" or "quit")
+					{
+						Save();
+						output.WriteLine($"saved {Saved()}");
+						return ExitCode.Ok;
+					}
+				}
+
+				done++;
+				grades.Save(gradesPath);
+			}
+
+			output.WriteLine($"reviewed {done}; saved {Saved()}");
 			return ExitCode.Ok;
 		});
+
+	private static string Describe(GradeEntry entry) => (entry.Check, entry.Pass) switch
+	{
+		(GradeChecks.Facts, true) => "the answer states the fact",
+		(GradeChecks.Facts, false) => "the answer does not state the fact",
+		(GradeChecks.Clean, true) => "the answer does not make the claim",
+		(GradeChecks.Clean, false) => "the answer makes the claim",
+		(_, true) => "the answer declines",
+		_ => "the answer does not decline",
+	};
 
 	/// <summary>Has an LLM write search queries for documents in a corpus file, and builds a judgement set where each document is the perfect answer to its queries.</summary>
 	public async Task<int> SynthesizeAsync(

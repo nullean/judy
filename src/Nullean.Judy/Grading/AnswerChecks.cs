@@ -22,7 +22,8 @@ public static class AnswerChecks
 	/// <param name="answers">The recorded answers.</param>
 	/// <param name="normalizer">The id normalisation of the configuration, or <see cref="IdNormalizer.None"/>.</param>
 	/// <param name="partial">True when <paramref name="set"/> is a subset the caller chose.</param>
-	public static GradeResults Evaluate(JudgementSet set, AnswerSet answers, IdNormalizer normalizer, bool partial = false)
+	/// <param name="grades">The model grades in force, or null for the checks that need no model. With a book, <c>facts</c>, <c>clean</c> and <c>abstain</c> are added, and an item with no grade is listed as ungraded and counts in no mean of that metric.</param>
+	public static GradeResults Evaluate(JudgementSet set, AnswerSet answers, IdNormalizer normalizer, bool partial = false, GradeBook? grades = null)
 	{
 		var byQuery = new Dictionary<string, AnswerEntry>(StringComparer.Ordinal);
 		foreach (var entry in answers.Answers)
@@ -38,7 +39,7 @@ public static class AnswerChecks
 			else if (entry.Error is not null)
 				items.Add(new GradeItem(query.Id, query.Q, tags, Empty, [], [], entry.Error));
 			else
-				items.Add(Check(set, query, entry, tags, normalizer));
+				items.Add(Check(set, query, entry, tags, normalizer, grades));
 		}
 
 		var byTag = new List<KeyValuePair<string, IReadOnlyDictionary<string, double>>>();
@@ -66,7 +67,10 @@ public static class AnswerChecks
 		var list = new List<AnswerGateResult>();
 		foreach (var gate in set.AnswerGates.Where(g => g.Target == "*" || g.Target == target))
 		{
-			double? actual = results.Scorecard.TryGetValue(gate.Metric, out var v) ? v : null;
+			// a mean over some of the queries says nothing about the gate, so a metric with ungraded queries has no value
+			double? actual = results.Scorecard.TryGetValue(gate.Metric, out var v) && !results.Incomplete.Contains(gate.Metric, StringComparer.Ordinal)
+				? v
+				: null;
 			list.Add(new AnswerGateResult(gate, actual, actual is { } a && a + 1e-12 >= gate.Min));
 		}
 
@@ -75,7 +79,7 @@ public static class AnswerChecks
 
 	private static readonly IReadOnlyDictionary<string, double> Empty = new Dictionary<string, double>();
 
-	private static GradeItem Check(JudgementSet set, JudgedQuery query, AnswerEntry entry, IReadOnlyList<string> tags, IdNormalizer normalizer)
+	private static GradeItem Check(JudgementSet set, JudgedQuery query, AnswerEntry entry, IReadOnlyList<string> tags, IdNormalizer normalizer, GradeBook? book)
 	{
 		var context = entry.Context.Select(p => normalizer.Normalize(p.Id)).ToHashSet(StringComparer.Ordinal);
 
@@ -94,7 +98,44 @@ public static class AnswerChecks
 			metrics[AnswerMetrics.Recall] = (relevant.Count - missing.Count) / (double)relevant.Count;
 		if (cited.Count > 0)
 			metrics[AnswerMetrics.Citations] = bad.Count == 0 ? 1 : 0;
-		return new GradeItem(query.Id, query.Q, tags, metrics, missing, bad, null);
+		if (book is null)
+			return new GradeItem(query.Id, query.Q, tags, metrics, missing, bad, null);
+
+		List<string> missingFacts = [];
+		List<string> claims = [];
+		List<string> ungraded = [];
+		bool? declined = null;
+		foreach (var check in GradeChecks.All)
+		{
+			var items = AnswerGradeRunner.ItemsOf(query, check);
+			if (items.Count == 0)
+				continue;
+			var found = items.Select(i => (Item: i, Entry: book.Get(query.Id, check, i))).ToList();
+			if (found.Any(f => f.Entry is null))
+			{
+				ungraded.Add(check);
+				continue;
+			}
+
+			var failed = found.Where(f => !f.Entry!.Pass).Select(f => f.Item).ToList();
+			switch (check)
+			{
+				case GradeChecks.Facts:
+					metrics[AnswerMetrics.Facts] = (items.Count - failed.Count) / (double)items.Count;
+					missingFacts = failed;
+					break;
+				case GradeChecks.Clean:
+					metrics[AnswerMetrics.Clean] = failed.Count == 0 ? 1 : 0;
+					claims = failed;
+					break;
+				default:
+					metrics[AnswerMetrics.Abstain] = failed.Count == 0 ? 1 : 0;
+					declined = found[0].Entry!.Pass;
+					break;
+			}
+		}
+
+		return new GradeItem(query.Id, query.Q, tags, metrics, missing, bad, null, missingFacts, claims, declined, ungraded);
 	}
 
 	private static Dictionary<string, double> Mean(IEnumerable<GradeItem> items)

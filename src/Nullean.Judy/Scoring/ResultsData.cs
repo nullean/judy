@@ -193,6 +193,10 @@ public sealed class ResultsData
 	{
 		var root = YamlText.Parse(yaml).AsMap("The results file") ?? throw new FormatException("The results file is empty.");
 
+		// a grade results file has no depth: it has the shape of the results of judy grade, which compare reads the same way
+		if (root["k"] is null && root["labels"] is null)
+			return Grading.GradeResults.Parse(yaml).ToResultsData();
+
 		string Need(string key) => root[key].AsString(key) ?? throw new FormatException($"The results file has no '{key}'.");
 
 		int NeedInt(string key) => root[key].AsInt(key) ?? throw new FormatException($"The results file has no '{key}'.");
