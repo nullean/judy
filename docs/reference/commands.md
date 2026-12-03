@@ -23,7 +23,7 @@ judy built the request, `{set}.{target}.requests.jsonl`. Appends markdown to `$G
 | `--output <folder>` | where to write the results file (default: the set's folder) |
 | `--format text\|md\|json` | the output (default `text`) |
 | `--labels all\|human` | `all` counts cached LLM labels where no human rating exists; `human` ignores them |
-| `--k <n>` | the depth, overriding the set's |
+| `--k <n>` | the depth, overriding the set's. It must be at least the largest `required_rank`, or `judy run` exits 2 before it searches |
 | `--concurrency <n>` | how many queries run at once (default 4) |
 | `--no-explain` | leave out the [plain-words reading](../concepts/reading-output.md) that follows the numbers |
 
@@ -131,7 +131,7 @@ set in which each document is the perfect answer to its own queries. Each query 
 | `judy import wands` | the WANDS example dataset: downloads it, writes `wands.judgements.yaml`, and with `--cluster` or `--url` creates an index and loads the products. See [below](#judy-import-wands) |
 | `judy import trec` | TREC topics and qrels into a judgement set |
 | `judy import docs-builder` | a folder of docs-builder relevance sets (`*.json`) into judgement sets; a floor becomes gates |
-| `judy import website-search` | website-search's `judgements.csv` into a judgement set. The `source` and `mode` columns become tags. The `required_rank` column becomes each query's [`required_rank`](../concepts/judgements.md#required-ranks) |
+| `judy import website-search` | website-search's `judgements.csv` into a judgement set. The `source` and `mode` columns become tags. The `required_rank` column becomes each query's [`required_rank`](../concepts/judgements.md#required-ranks). The set's `k` is 10, or the largest required rank when that is higher |
 
 ## `judy export`
 

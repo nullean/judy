@@ -14,7 +14,8 @@ public sealed record RankMiss(string Id, string Q, int RequiredRank, int? FoundR
 /// <param name="Checked">How many queries had a required rank and a search that succeeded.</param>
 /// <param name="Misses">The queries that missed, in set order.</param>
 /// <param name="Errors">How many queries had a required rank but a failed search.</param>
-public sealed record RequiredRankResult(int Checked, IReadOnlyList<RankMiss> Misses, int Errors)
+/// <param name="Unjudged">How many queries had a required rank but nothing judged relevant. They are not checked, because no rank can be right.</param>
+public sealed record RequiredRankResult(int Checked, IReadOnlyList<RankMiss> Misses, int Errors, int Unjudged = 0)
 {
 	/// <summary>True when no query missed.</summary>
 	public bool Passed => Misses.Count == 0;
@@ -24,6 +25,7 @@ public sealed record RequiredRankResult(int Checked, IReadOnlyList<RankMiss> Mis
 	{
 		var checkedCount = 0;
 		var errors = 0;
+		var unjudged = 0;
 		List<RankMiss> misses = [];
 		foreach (var item in items)
 		{
@@ -35,11 +37,17 @@ public sealed record RequiredRankResult(int Checked, IReadOnlyList<RankMiss> Mis
 				continue;
 			}
 
+			if (item.Unjudged)
+			{
+				unjudged++;
+				continue;
+			}
+
 			checkedCount++;
 			if (item.FirstRelevantRank is not { } found || found > required)
 				misses.Add(new RankMiss(item.Id, item.Q, required, item.FirstRelevantRank));
 		}
 
-		return new RequiredRankResult(checkedCount, misses, errors);
+		return new RequiredRankResult(checkedCount, misses, errors, unjudged);
 	}
 }

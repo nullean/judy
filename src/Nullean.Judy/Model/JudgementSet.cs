@@ -103,7 +103,7 @@ public sealed class JudgementSet
 			}
 		}
 
-		var requiredRank = ReadRequiredRank(root["required_rank"], "required_rank");
+		var requiredRank = ReadRequiredRank(root["required_rank"], "required_rank", k);
 
 		var metrics = new List<MetricSpec>();
 		foreach (var text in root["metrics"].AsStringList("metrics"))
@@ -165,7 +165,7 @@ public sealed class JudgementSet
 				Q = q,
 				Intent = map["intent"].AsString("intent"),
 				Tags = map["tags"].AsStringList("tags"),
-				RequiredRank = ReadRequiredRank(map["required_rank"], $"required_rank of query '{id}'"),
+				RequiredRank = ReadRequiredRank(map["required_rank"], $"required_rank of query '{id}'", k),
 				Ratings = ratings,
 			});
 		}
@@ -185,7 +185,20 @@ public sealed class JudgementSet
 		};
 	}
 
-	private static int? ReadRequiredRank(YamlNode? node, string what)
+	/// <summary>The first query whose required rank is beyond <paramref name="k"/>, as a message, or null when every query can meet its required rank at that depth.</summary>
+	/// <param name="k">The depth a run asks the target for.</param>
+	public string? RequiredRankBeyond(int k)
+	{
+		foreach (var query in Queries)
+		{
+			if ((query.RequiredRank ?? RequiredRank) is { } rank && rank > k)
+				return $"The required_rank of query '{query.Id}' is {rank}, but the run uses k = {k}. A query cannot be found beyond k; raise k or lower required_rank.";
+		}
+
+		return null;
+	}
+
+	private static int? ReadRequiredRank(YamlNode? node, string what, int k)
 	{
 		if (node is null)
 			return null;
@@ -193,6 +206,8 @@ public sealed class JudgementSet
 		var rank = node.AsInt(what) ?? throw new FormatException($"{where} needs a whole number of 1 or more.");
 		if (rank < 1)
 			throw new FormatException($"{where} must be 1 or more; it is {rank}.");
+		if (rank > k)
+			throw new FormatException($"{where} is {rank} but k is {k}: a query cannot be found beyond k; raise k or lower required_rank.");
 		return rank;
 	}
 

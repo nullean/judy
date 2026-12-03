@@ -71,6 +71,31 @@ run "$@" run ranked.yaml --target baseline --no-explain
 [ "$code" -eq 1 ] || fail "a query that misses its required rank should exit 1"
 case "$out" in *"required ranks: 1 of 1 queries missed"*) ;; *) fail "a missed required rank should be listed" ;; esac
 
+# A required rank beyond k is an invalid set, so run exits 2 before it searches.
+cat > deep.yaml <<'EOF_SET'
+name: fruit
+k: 2
+required_rank: 5
+queries:
+  - {q: yellow fruit, id: q1, ratings: {/banana: 3}}
+EOF_SET
+run "$@" run deep.yaml --target baseline
+[ "$code" -eq 2 ] || fail "a required rank beyond k should exit 2"
+case "$out" in *"but k is 2"*) ;; *) fail "a required rank beyond k should name k" ;; esac
+
+# A query with nothing judged relevant is not checked, and is not a miss.
+cat > unjudged.yaml <<'EOF_SET'
+name: fruit
+k: 5
+required_rank: 3
+queries:
+  - {q: yellow fruit, id: q1, ratings: {/banana: 3, /lemon: 2}}
+  - {q: nothing judged, id: q9, ratings: {}}
+EOF_SET
+run "$@" run unjudged.yaml --target baseline --no-explain
+[ "$code" -eq 0 ] || fail "an unjudged query should not fail the run"
+case "$out" in *"not checked: nothing is judged relevant"*) ;; *) fail "an unjudged query should be reported as not checked" ;; esac
+
 run "$@" run fruit.judgements.yaml --target nosuchtarget
 [ "$code" -eq 2 ] || fail "an unknown target should exit 2"
 

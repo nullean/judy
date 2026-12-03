@@ -9,7 +9,13 @@ namespace Nullean.Judy.Reporting;
 public static class ReportWriter
 {
 	/// <summary>A scorecard as plain text.</summary>
-	public static string Text(ResultsData results, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses, int maxMisses = 10)
+	public static string Text(
+		ResultsData results,
+		IReadOnlyList<GateResult> gates,
+		IReadOnlyList<ResultItem> misses,
+		int maxMisses = 10,
+		RequiredRankResult? ranks = null
+	)
 	{
 		var sb = new StringBuilder();
 		sb.Append("set ").Append(results.Set).Append("  target ").Append(results.Target).Append("  labels ").Append(results.Labels).Append('\n');
@@ -36,12 +42,14 @@ public static class ReportWriter
 			sb.Append('\n');
 		}
 
-		var required = RequiredRankResult.Evaluate(results.Items);
-		if (required.Checked > 0 || required.Errors > 0)
+		var required = ranks ?? RequiredRankResult.Evaluate(results.Items);
+		if (required.Checked > 0 || required.Errors > 0 || required.Unjudged > 0)
 		{
 			sb.Append("required ranks: ").Append(required.Misses.Count).Append(" of ").Append(required.Checked).Append(" queries missed");
 			if (required.Errors > 0)
 				sb.Append(" (").Append(required.Errors).Append(" not checked: the search failed)");
+			if (required.Unjudged > 0)
+				sb.Append(" (").Append(required.Unjudged).Append(" not checked: nothing is judged relevant)");
 			sb.Append('\n');
 			foreach (var miss in required.Misses.Take(maxMisses))
 				sb
@@ -91,7 +99,13 @@ public static class ReportWriter
 	}
 
 	/// <summary>A scorecard as Markdown, for a GitHub step summary.</summary>
-	public static string Markdown(ResultsData results, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses, int maxMisses = 10)
+	public static string Markdown(
+		ResultsData results,
+		IReadOnlyList<GateResult> gates,
+		IReadOnlyList<ResultItem> misses,
+		int maxMisses = 10,
+		RequiredRankResult? ranks = null
+	)
 	{
 		var sb = new StringBuilder();
 		sb.Append("### ").Append(results.Set).Append(" on ").Append(results.Target).Append("\n\n");
@@ -129,12 +143,14 @@ public static class ReportWriter
 					.Append(" |\n");
 		}
 
-		var required = RequiredRankResult.Evaluate(results.Items);
-		if (required.Checked > 0 || required.Errors > 0)
+		var required = ranks ?? RequiredRankResult.Evaluate(results.Items);
+		if (required.Checked > 0 || required.Errors > 0 || required.Unjudged > 0)
 		{
 			sb.Append("\nrequired ranks: **").Append(required.Misses.Count).Append(" of ").Append(required.Checked).Append(" queries missed**");
 			if (required.Errors > 0)
 				sb.Append(" (").Append(required.Errors).Append(" not checked: the search failed)");
+			if (required.Unjudged > 0)
+				sb.Append(" (").Append(required.Unjudged).Append(" not checked: nothing is judged relevant)");
 			sb.Append('\n');
 			if (required.Misses.Count > 0)
 			{

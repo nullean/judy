@@ -90,20 +90,21 @@ internal sealed class JudyCli(
 				);
 
 			var gates = executed.Card.Evaluate(set, executed.Run.TargetName);
+			var ranks = RequiredRankResult.Evaluate(executed.Data.Items);
 			var misses = executed.Data.Items.Where(i => i.Error is null && i.FirstRelevantRank is null && i.Metrics.Count > 0).ToList();
-			PrintScorecard(format, executed.Data, gates, misses, explain);
+			PrintScorecard(format, executed.Data, gates, misses, explain, ranks);
 			error.WriteLine($"wrote {Relative(resultsPath)}");
 
 			if (environment("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary && format != "json")
 				File.AppendAllText(
 					summary,
-					ReportWriter.Markdown(executed.Data, gates, misses) +
+					ReportWriter.Markdown(executed.Data, gates, misses, ranks: ranks) +
 						(explain ? PlainWords.Markdown(PlainWords.Scorecard(executed.Data, gates, misses)) : "") + "\n"
 				);
 
 			if (executed.Data.Errors > 0)
 				return ExitCode.Io;
-			return gates.Any(g => !g.Passed) || !RequiredRankResult.Evaluate(executed.Data.Items).Passed ? ExitCode.Failed : ExitCode.Ok;
+			return gates.Any(g => !g.Passed) || !ranks.Passed ? ExitCode.Failed : ExitCode.Ok;
 		}).ConfigureAwait(false);
 
 	/// <summary>Compares two runs of a set: each side is a results file, or a target to run now.</summary>
@@ -894,6 +895,8 @@ internal sealed class JudyCli(
 	{
 		if (labels is not ("human" or "all"))
 			throw new FormatException("--labels must be human or all.");
+		if (set.RequiredRankBeyond(k ?? set.K) is { } beyond)
+			throw new FormatException(beyond);
 		var clock = Stopwatch.StartNew();
 		var run = await SetRunner.RunAsync(
 			set,
@@ -935,27 +938,34 @@ internal sealed class JudyCli(
 		return (JudyConfig.Load(path), set, cache);
 	}
 
-	private void PrintScorecard(string format, ResultsData data, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses, bool explain)
+	private void PrintScorecard(
+		string format,
+		ResultsData data,
+		IReadOnlyList<GateResult> gates,
+		IReadOnlyList<ResultItem> misses,
+		bool explain,
+		RequiredRankResult ranks
+	)
 	{
 		switch (format)
 		{
 			case "json":
-				output.WriteLine(ScorecardJson(data, gates, misses).ToJsonString(Indented));
+				output.WriteLine(ScorecardJson(data, gates, misses, ranks).ToJsonString(Indented));
 				break;
 			case "md":
-				output.Write(ReportWriter.Markdown(data, gates, misses));
+				output.Write(ReportWriter.Markdown(data, gates, misses, ranks: ranks));
 				if (explain)
 					output.Write(PlainWords.Markdown(PlainWords.Scorecard(data, gates, misses)));
 				break;
 			default:
-				output.Write(ReportWriter.Text(data, gates, misses));
+				output.Write(ReportWriter.Text(data, gates, misses, ranks: ranks));
 				if (explain)
 					output.Write(PlainWords.Text(PlainWords.Scorecard(data, gates, misses)));
 				break;
 		}
 	}
 
-	private static JsonObject ScorecardJson(ResultsData data, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses)
+	private static JsonObject ScorecardJson(ResultsData data, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses, RequiredRankResult required)
 	{
 		static JsonObject Means(IReadOnlyDictionary<string, double> values)
 		{
@@ -980,7 +990,6 @@ internal sealed class JudyCli(
 					["passed"] = g.Passed
 				}
 			);
-		var required = RequiredRankResult.Evaluate(data.Items);
 		var requiredMisses = new JsonArray();
 		foreach (var m in required.Misses)
 			requiredMisses.Add((JsonNode)new JsonObject { ["id"] = m.Id, ["q"] = m.Q, ["required_rank"] = m.RequiredRank, ["found_rank"] = m.FoundRank });
@@ -1006,6 +1015,7 @@ internal sealed class JudyCli(
 				["checked"] = required.Checked,
 				["missed"] = required.Misses.Count,
 				["errors"] = required.Errors,
+				["unjudged"] = required.Unjudged,
 				["misses"] = requiredMisses
 			},
 			["misses"] = missArray,

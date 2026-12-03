@@ -56,7 +56,7 @@ results:
 
 ### Required ranks
 
-A query with a [required rank](../concepts/judgements.md#required-ranks) carries it as `required_rank` in its entry. `first` is the rank of the first relevant document. The query misses when `first` is absent or larger than `required_rank`, unless it has an `error`. Files from earlier versions have no `required_rank`, and judy reads them as before.
+A query with a [required rank](../concepts/judgements.md#required-ranks) carries it as `required_rank` in its entry. `first` is the rank of the first relevant document. The query misses when `first` is absent or larger than `required_rank`, unless it has an `error` or `unjudged: true`. A query with nothing judged relevant carries `unjudged: true`, and judy does not check it. Files from earlier versions have no `required_rank`, and judy reads them as before.
 
 ### Stale judgements
 

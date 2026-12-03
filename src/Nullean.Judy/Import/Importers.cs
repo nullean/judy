@@ -118,7 +118,13 @@ public static class Importers
 			queries.Add(new JudgedQuery { Id = id, Q = text, Tags = tags, RequiredRank = requiredRank, Ratings = ratings });
 		}
 
-		return new JudgementSet { Name = name, Description = "Imported from website-search judgements.csv.", Queries = queries };
+		return new JudgementSet
+		{
+			Name = name,
+			Description = "Imported from website-search judgements.csv.",
+			K = Math.Max(10, queries.Select(x => x.RequiredRank ?? 0).DefaultIfEmpty(0).Max()),
+			Queries = queries
+		};
 	}
 
 	/// <summary>Reads CSV with quoted fields, doubled quotes and newlines inside quotes.</summary>

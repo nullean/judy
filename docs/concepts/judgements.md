@@ -66,7 +66,9 @@ See [In CI](../workflow/ci.md).
 
 `required_rank` says where the first relevant result of a query must rank. A set can give one value to every query, and a query can override it. Both are whole numbers of 1 or more. A query with neither is not checked.
 
-A query misses when its first relevant result ranks beyond its required rank, or when no relevant result comes back. `judy run` lists the misses and exits with code 1. A query whose search failed is an error, not a miss. Keep `k` at or above the largest required rank, because a target returns at most `k` results.
+A query misses when its first relevant result ranks beyond its required rank, or when no relevant result comes back. `judy run` lists the misses and exits with code 1. A query whose search failed is an error, not a miss. A query with nothing judged relevant is not checked, because no rank can be right for it.
+
+A required rank must not exceed `k`, because a target returns at most `k` results. judy rejects a set that breaks this rule, and names the line. `judy run --k` follows the same rule: it exits with code 2 before any search when a required rank exceeds the depth in use.
 
 A gate holds an average for a target. A required rank holds one query. See [Required ranks in CI](../workflow/ci.md#required-ranks).
 

@@ -58,11 +58,11 @@ required ranks: 2 of 227 queries missed
   MISS sso setup: needs rank 10, not found
 ```
 
-A query misses when its first relevant result ranks beyond its required rank, or when no relevant result comes back. `--labels human` and `--labels all` decide which documents count as relevant, as they do for the metrics. A miss exits with code 1, like a failed gate. A query whose search failed is an error and exits with code 3. It does not count as a miss. A query without a required rank is not checked.
+A query misses when its first relevant result ranks beyond its required rank, or when no relevant result comes back. A required rank must not exceed `k`. A set with a larger value is invalid, and `judy run --k` exits with code 2 before any search when `--k` is smaller than a required rank. A query with nothing judged relevant is not checked. judy lists it as `not checked: nothing is judged relevant`. `--labels human` and `--labels all` decide which documents count as relevant, as they do for the metrics. A miss exits with code 1, like a failed gate. A query whose search failed is an error and exits with code 3. It does not count as a miss. A query without a required rank is not checked.
 
 Use a gate when you care about the overall level of a metric. Use a required rank when a named query must keep working. The two combine: a run fails when either one fails.
 
-The `--format json` output has the same data under `required_ranks`: `checked`, `missed`, `errors` and a `misses` list. Each entry has `id`, `q`, `required_rank` and `found_rank`, which is `null` when the query found nothing. The results file records `required_rank` on each query that has one.
+The `--format json` output has the same data under `required_ranks`: `checked`, `missed`, `errors`, `unjudged` and a `misses` list. Each entry has `id`, `q`, `required_rank` and `found_rank`, which is `null` when the query found nothing. The results file records `required_rank` on each query that has one.
 
 ## Regressions
 

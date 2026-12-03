@@ -120,7 +120,17 @@ public sealed class Scorecard
 	public RequiredRankResult EvaluateRequiredRanks() =>
 		RequiredRankResult.Evaluate(
 			Queries.Select(
-				q => new ResultItem(q.Run.Query.Id, q.Run.Query.Q, null, q.Run.Error, q.FirstRelevantRank, q.Metrics, q.Marks, RequiredRank: q.RequiredRank)
+				q => new ResultItem(
+					q.Run.Query.Id,
+					q.Run.Query.Q,
+					null,
+					q.Run.Error,
+					q.FirstRelevantRank,
+					q.Metrics,
+					q.Marks,
+					RequiredRank: q.RequiredRank,
+					Unjudged: q.RequiredRank is not null && !q.Scorable
+				)
 			)
 		);
 

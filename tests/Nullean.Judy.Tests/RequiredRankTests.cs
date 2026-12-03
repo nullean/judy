@@ -304,4 +304,131 @@ public class RequiredRankTests
 			Directory.Delete(dir, true);
 		}
 	}
+
+	[Test]
+	public void A_required_rank_beyond_k_is_rejected_at_the_set_level_with_the_line_value_and_k() =>
+		new Action(() => JudgementSet.Parse("name: x\nk: 2\nrequired_rank: 5\nqueries:\n  - {q: a, ratings: {/a: 3}}\n"))
+			.Should()
+			.Throw<FormatException>()
+			.WithMessage("*required_rank (line 3) is 5 but k is 2*");
+
+	[Test]
+	public void A_required_rank_beyond_k_is_rejected_at_the_query_level_with_the_line_value_and_k() =>
+		new Action(() => JudgementSet.Parse("name: x\nk: 2\nqueries:\n  - {q: a, id: q1, required_rank: 5, ratings: {/a: 3}}\n"))
+			.Should()
+			.Throw<FormatException>()
+			.WithMessage("*required_rank of query 'q1' (line 4) is 5 but k is 2*");
+
+	[Test]
+	public void A_required_rank_equal_to_k_is_accepted() =>
+		JudgementSet.Parse("name: x\nk: 2\nrequired_rank: 2\nqueries:\n  - {q: a, ratings: {/a: 3}}\n").RequiredRank.Should().Be(2);
+
+	[Test]
+	public async Task A_k_override_below_a_required_rank_exits_2_before_any_search_is_sent()
+	{
+		var dir = Scratch("q1 Q0 /banana 1 9 t\nq3 Q0 /lemon 1 9 t\n");
+		File.WriteAllText(
+			Path.Combine(dir, "fruit.judgements.yaml"),
+			"name: fruit\nk: 5\nqueries:\n  - {q: yellow fruit, id: q1, required_rank: 4, ratings: {/banana: 3}}\n"
+		);
+		var searches = 0;
+		var err = new StringWriter();
+		try
+		{
+			var cli = new JudyCli(new StringWriter(), err, dir, _ => null, (_, _) => new DelegateTarget("t", (_, _) =>
+			{
+				searches++;
+				return Task.FromResult(new SearchOutcome([], null));
+			}));
+
+			var code = await cli.RunAsync("fruit.judgements.yaml", "t", null, null, "text", "all", 2, 1, CancellationToken.None);
+
+			code.Should().Be(ExitCode.Usage);
+			searches.Should().Be(0);
+			err.ToString().Should().Contain("q1").And.Contain("k = 2");
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
+
+	[Test]
+	public void The_importer_raises_k_to_the_largest_required_rank_and_keeps_ten_otherwise()
+	{
+		var high = Importers.FromWebsiteSearch("query,expected_path,required_rank\na,/a,25\nb,/b,3\n", "ws");
+		var low = Importers.FromWebsiteSearch("query,expected_path,required_rank\na,/a,3\n", "ws");
+		var none = Importers.FromWebsiteSearch("query,expected_path\na,/a\n", "ws");
+
+		high.K.Should().Be(25);
+		high.RequiredRankBeyond(high.K).Should().BeNull();
+		low.K.Should().Be(10);
+		none.K.Should().Be(10);
+	}
+
+	[Test]
+	public async Task A_required_rank_above_k_in_a_set_built_in_code_is_not_a_false_miss_when_the_run_uses_a_deep_enough_k()
+	{
+		var set = new JudgementSet { Name = "r", K = 5, Queries = [new JudgedQuery { Id = "q1", Q = "q1", RequiredRank = 4, Ratings = [new("/banana", 3)] }] };
+		var run = await SetRunner.RunAsync(
+			set,
+			new DelegateTarget(
+				"t",
+				(_, _) => Task.FromResult(new SearchOutcome([.. new[] { "/x", "/y", "/banana" }.Select(i => new Hit(i, null, null, null))], null))
+			),
+			IdNormalizer.None,
+			new RunOptions(),
+			CancellationToken.None
+		);
+
+		Scorecard.Compute(set, run, LabelBook.Create(set, IdNormalizer.None, null, false)).EvaluateRequiredRanks().Passed.Should().BeTrue();
+	}
+
+	[Test]
+	public async Task A_query_with_nothing_judged_relevant_is_counted_as_unjudged_and_is_never_a_miss()
+	{
+		var (_, card, data) = await RunAsync(
+			"name: r\nk: 5\nrequired_rank: 2\nqueries:\n  - {q: nothing judged, id: n, ratings: {}}\n  - {q: ok, id: a, ratings: {/a: 3}}\n",
+			new() { ["n"] = ["/x"], ["a"] = ["/a"] }
+		);
+
+		var result = RequiredRankResult.Evaluate(data.Items);
+
+		result.Unjudged.Should().Be(1);
+		result.Checked.Should().Be(1);
+		result.Misses.Should().BeEmpty();
+		ReportWriter.Text(data, [], []).Should().Contain("required ranks: 0 of 1 queries missed (1 not checked: nothing is judged relevant)");
+		ReportWriter.Markdown(data, [], []).Should().Contain("(1 not checked: nothing is judged relevant)");
+		ResultsData.Parse(data.ToYaml()).Items.Select(i => i.Unjudged).Should().Equal(true, false);
+		card.EvaluateRequiredRanks().Unjudged.Should().Be(1);
+	}
+
+	[Test]
+	public async Task Evaluating_the_scorecard_and_evaluating_its_results_items_agree()
+	{
+		var (_, card, data) = await RunAsync(
+			"name: r\nk: 5\nrequired_rank: 2\nqueries:\n  - {q: pass, id: p, ratings: {/p: 3}}\n  - {q: miss, id: m, ratings: {/m: 3}}\n  - {q: gone, id: g, ratings: {/g: 3}}\n  - {q: none, id: n, ratings: {}}\n  - {q: err, id: e, ratings: {/e: 3}}\n  - {q: free, id: f, required_rank: 5, ratings: {/f: 3}}\n",
+			new() { ["p"] = ["/p"], ["m"] = ["/x", "/y", "/m"], ["g"] = ["/x"], ["n"] = ["/x"], ["f"] = ["/x", "/f"] }
+		);
+
+		var fromCard = card.EvaluateRequiredRanks();
+		var fromData = RequiredRankResult.Evaluate(data.Items);
+
+		fromCard.Should().BeEquivalentTo(fromData);
+		fromData.Checked.Should().Be(4);
+		fromData.Misses.Select(m => m.Id).Should().Equal("m", "g");
+		fromData.Errors.Should().Be(1);
+		fromData.Unjudged.Should().Be(1);
+	}
+
+	[Test]
+	[Arguments("0")]
+	[Arguments("-4")]
+	public void A_results_file_with_a_required_rank_below_one_is_rejected(string value) =>
+		new Action(
+			() => ResultsData.Parse(
+				"set: s\ntarget: t\nk: 5\nlabels: human\nqueries: 1\nscorable: 1\nerrors: 0\nscorecard: {ndcg@5: 1}\nresults:\n  - id: a\n    required_rank: " +
+					value + "\n    metrics: {}\n    hits: []\n"
+			)
+		).Should().Throw<FormatException>().WithMessage("*required_rank*must be 1 or more*");
 }
