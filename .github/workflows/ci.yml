@@ -154,11 +154,20 @@ jobs:
           BINARY=$(find .artifacts/bin/Nullean.Judy.Cli -path "*release_${{ matrix.rid }}/native/judy${EXT}" -type f | head -1)
           [[ -n "$BINARY" ]] || { echo "no native binary found"; exit 1; }
           ls -la "$BINARY"
+          # The npm packages carry the same binary, so keep it apart from the .nupkg.
+          mkdir -p .artifacts/native-binary
+          cp "$BINARY" ".artifacts/native-binary/judy${EXT}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nupkg-cli-${{ matrix.rid }}
           path: .artifacts/package-output/*.nupkg
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-cli-${{ matrix.rid }}
+          path: .artifacts/native-binary/*
           if-no-files-found: error
 
   # A plain pack emits the root package, the portable 'any' fallback and managed per-RID packages. Only the first two
@@ -265,6 +274,108 @@ jobs:
           "$GITHUB_WORKSPACE/build/smoke-cli.sh" "$temp/tool/$judy"
           "$GITHUB_WORKSPACE/build/smoke-cli.sh" dotnet dnx "Nullean.Judy.Cli@$root" --add-source "$feed" --yes
 
+  # Packs the npm packages from the native binaries the aot-pack jobs built: @nullean/judy-<platform> for each, and
+  # @nullean/judy, which launches the right one. The version is the root tool package's, so npm and NuGet always agree.
+  # An npm package for a platform whose job did not run (osx-arm64 outside a push or release) is simply not packed.
+  npm-pack:
+    needs: [aot-pack, tool-pack]
+    if: ${{ !cancelled() && needs.aot-pack.result == 'success' && needs.tool-pack.result == 'success' }}
+    runs-on: ubuntu-latest
+    name: Pack the npm packages
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        with:
+          cache: false # this workflow publishes what these jobs build; never restore a cache a PR could have written
+        env:
+          MISE_JOBS: "1" # dotnet versions share one DOTNET_ROOT; installing them in parallel races
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: binary-cli-*
+          path: binaries
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nupkg-cli-root
+          path: root
+
+      - name: Pack
+        shell: bash
+        run: |
+          # shellcheck disable=SC2012 # the folder holds one .nupkg, named by package id and version
+          version="$(ls root | sed -n 's/^Nullean\.Judy\.Cli\.\([0-9][^/]*\)\.nupkg$/\1/p')"
+          [ -n "$version" ] || { echo "no root package"; exit 1; }
+          echo "version $version"
+          specs=()
+          for dir in binaries/binary-cli-*; do
+            rid="${dir#binaries/binary-cli-}"
+            binary="$(find "$dir" -type f -name 'judy*' | head -1)"
+            specs+=("$rid=$binary")
+          done
+          build/npm-pack.sh "$version" .artifacts/npm "${specs[@]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: .artifacts/npm/*.tgz
+          if-no-files-found: error
+
+  # Installs the packed npm packages the way a user does, on a runner of each platform, and runs the CLI smoke test
+  # through the launcher. Not on a release, which relies on main's run of it; macOS only on a push to main.
+  npm-smoke:
+    if: ${{ !cancelled() && github.event_name != 'release' && needs.npm-pack.result == 'success' }}
+    needs: [npm-pack]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: >-
+          ${{ fromJSON(github.event_name == 'push'
+            && '["ubuntu-latest", "windows-latest", "macos-latest"]'
+            || '["ubuntu-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    name: npm smoke test (${{ matrix.os }})
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        with:
+          cache: false # this workflow publishes what these jobs build; never restore a cache a PR could have written
+        env:
+          MISE_JOBS: "1" # dotnet versions share one DOTNET_ROOT; installing them in parallel races
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/npm
+
+      # Outside the checkout, in a fresh project: only the tarballs of this runner's platform and the launcher install.
+      - name: Install and run
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          temp="$RUNNER_TEMP"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then temp="$(cygpath -u "$RUNNER_TEMP")"; fi
+          mkdir "$temp/project"
+          cd "$temp/project"
+          npm init -y > /dev/null
+          # npm refuses a platform package that names another os or cpu when it is a direct argument, so name this one.
+          platform="$(node -p 'process.platform + "-" + process.arch')"
+          npm install --no-audit --no-fund \
+            "$temp/npm/nullean-judy-$platform-"*.tgz \
+            "$temp"/npm/nullean-judy-[0-9]*.tgz
+          ls node_modules/@nullean
+          "$GITHUB_WORKSPACE/build/smoke-cli.sh" node node_modules/@nullean/judy/bin/judy.js
+
   # Publishing to nuget.org: publishing the release-drafter draft releases, and the packages go out only once main-green has
   # seen main's run on the released commit pass. Pushing a tag on its own publishes nothing. A failed run can be re-run:
   # pushing is skipped for packages already there.
@@ -273,7 +384,7 @@ jobs:
   # nuget.org trusts this workflow file (ci.yml) through a trusted publishing policy, so there is no long-lived key.
   release:
     if: github.event_name == 'release'
-    needs: [main-green, build, aot-pack, tool-pack, zizmor]
+    needs: [main-green, build, aot-pack, tool-pack, npm-pack, zizmor]
     runs-on: ubuntu-latest
     name: Publish to nuget.org
     timeout-minutes: 20
@@ -300,6 +411,11 @@ jobs:
           path: packages
           merge-multiple: true
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: npm
+
       - name: Check every package has the tag's version
         shell: bash
         run: |
@@ -308,6 +424,12 @@ jobs:
           for package in packages/*.nupkg; do
             case "$(basename "$package")" in
               *".$version.nupkg") ;;
+              *) echo "::error::$(basename "$package") does not have version $version"; exit 1 ;;
+            esac
+          done
+          for package in npm/*.tgz; do
+            case "$(basename "$package")" in
+              *"-$version.tgz") ;;
               *) echo "::error::$(basename "$package") does not have version $version"; exit 1 ;;
             esac
           done
@@ -333,6 +455,31 @@ jobs:
             [ "$package" = "$root" ] || push "$package"
           done
           push "$root"
+
+      # npm trusted publishing: the workflow's OIDC token is exchanged for a short-lived one, so there is no npm token. The
+      # platform packages go first and the launcher last, so nobody can install a launcher whose binary is not there yet.
+      # A re-run skips a version that npm already has.
+      # Off until the owner has created the @nullean npm scope and set up trusted publishing for the six packages, then set
+      # the repository variable NPM_PUBLISH to true. Without that, a release would push to nuget.org and then fail here.
+      - name: npm publishing is off
+        if: ${{ vars.NPM_PUBLISH != 'true' }}
+        shell: bash
+        run: echo "::notice::npm packages were packed but not published. Set the repository variable NPM_PUBLISH to true to publish them."
+
+      - name: Publish to npm
+        if: ${{ vars.NPM_PUBLISH == 'true' }}
+        shell: bash
+        run: |
+          publish() {
+            name="$(tar -xzOf "$1" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).name')"
+            if npm view "$name@${GITHUB_REF_NAME}" version > /dev/null 2>&1; then
+              echo "$name@${GITHUB_REF_NAME} is already on npm"
+            else
+              npm publish "$1" --access public --provenance
+            fi
+          }
+          for package in npm/nullean-judy-[a-z]*.tgz; do publish "$package"; done
+          for package in npm/nullean-judy-[0-9]*.tgz; do publish "$package"; done
 
       # The release and its notes already exist: publishing the draft created them. Attach the packages, as releases
       # always had them; after the push, so an attached package is always on nuget.org. A re-run replaces them.

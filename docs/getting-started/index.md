@@ -15,6 +15,8 @@ judy --version
 0.1.0-alpha.0.8+c7179d34441799f1ae04e815ef67129bc98246f6
 ```
 
+On Node.js, `npx @nullean/judy` installs the same binary; see [Use judy from Node.js](node.md).
+
 The rest of these docs assume `judy` is on your `PATH` and need nothing else but a shell.
 
 ## Pick a way in
