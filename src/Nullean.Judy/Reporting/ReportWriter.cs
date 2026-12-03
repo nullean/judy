@@ -125,10 +125,7 @@ public static class ReportWriter
 
 		if (stale.Count > 0)
 		{
-			sb
-				.Append("\n<details><summary>")
-				.Append(stale.Count)
-				.Append(" stale judgements: every relevant page is missing from the index</summary>\n\n");
+			sb.Append("\n<details><summary>").Append(stale.Count).Append(" stale judgements: every relevant page is missing from the index</summary>\n\n");
 			foreach (var item in stale.Take(maxMisses))
 				sb.Append("- ").Append(item.Q).Append('\n');
 			sb.Append("\n</details>\n");

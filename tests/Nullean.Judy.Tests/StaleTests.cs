@@ -29,13 +29,7 @@ public class StaleTests
 	private static async Task<(RunResult Run, Scorecard Card, ResultsData Data)> RunAsync(bool presence)
 	{
 		var set = Set();
-		var run = await SetRunner.RunAsync(
-			set,
-			Target(),
-			IdNormalizer.None,
-			new RunOptions { Presence = presence ? OnlyHere : null },
-			CancellationToken.None
-		);
+		var run = await SetRunner.RunAsync(set, Target(), IdNormalizer.None, new RunOptions { Presence = presence ? OnlyHere : null }, CancellationToken.None);
 		var card = Scorecard.Compute(set, run, LabelBook.Create(set, IdNormalizer.None, null, false));
 		return (run, card, ResultsData.From(run, card, "human"));
 	}

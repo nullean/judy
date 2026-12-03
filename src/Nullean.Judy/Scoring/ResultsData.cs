@@ -82,7 +82,17 @@ public sealed class ResultsData
 			Items =
 			[
 				.. card.Queries.Select(
-					s => new ResultItem(s.Run.Query.Id, s.Run.Query.Q, s.Run.RequestHash, s.Run.Error, s.FirstRelevantRank, s.Metrics, s.Marks, s.Run.Mode, s.Run.Stale)
+					s => new ResultItem(
+						s.Run.Query.Id,
+						s.Run.Query.Q,
+						s.Run.RequestHash,
+						s.Run.Error,
+						s.FirstRelevantRank,
+						s.Metrics,
+						s.Marks,
+						s.Run.Mode,
+						s.Run.Stale
+					)
 				),
 			],
 		};
