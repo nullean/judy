@@ -53,6 +53,9 @@ public sealed class Comparison
 	/// <summary>Queries only the baseline had, or only the candidate had, or that had no value in one run.</summary>
 	public required int Unpaired { get; init; }
 
+	/// <summary>Set when a run covered only some queries of its set (a filtered run). Only the queries both runs have are compared.</summary>
+	public string? PartialWarning { get; init; }
+
 	/// <summary>Both runs' label sets, when they differ: ranks computed on different labels are not comparable.</summary>
 	public string? LabelsWarning { get; init; }
 
@@ -111,12 +114,25 @@ public sealed class Comparison
 			RequestsChanged = pairs.Count(p => p.RequestChanged),
 			Unpaired = unpaired,
 			JudgedWarning = JudgedGap(baseline, candidate),
+			PartialWarning = PartialNote(baseline, candidate),
 			LabelsWarning = baseline.Labels == candidate.Labels
 				? null
 				: $"the runs used different labels ({baseline.Labels} vs {candidate.Labels}); the numbers are not comparable",
 			Improved = [.. pairs.Where(p => p.Delta > eps).OrderByDescending(p => p.Delta).ThenBy(p => p.Id, StringComparer.Ordinal).Take(top)],
 			Regressed = [.. pairs.Where(p => p.Delta < -eps).OrderBy(p => p.Delta).ThenBy(p => p.Id, StringComparer.Ordinal).Take(top)],
 		};
+	}
+
+	private static string? PartialNote(ResultsData baseline, ResultsData candidate)
+	{
+		var partial = new List<string>();
+		if (baseline.Partial)
+			partial.Add($"the baseline ({baseline.Items.Count} queries)");
+		if (candidate.Partial)
+			partial.Add($"the candidate ({candidate.Items.Count} queries)");
+		return partial.Count == 0
+			? null
+			: $"{string.Join(" and ", partial)} {(partial.Count == 1 ? "is a partial run" : "are partial runs")}, made with a filter; only the queries both runs have are compared, so the means are not those of the whole set";
 	}
 
 	private static string? JudgedGap(ResultsData baseline, ResultsData candidate)

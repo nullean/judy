@@ -96,6 +96,35 @@ run "$@" run unjudged.yaml --target baseline --no-explain
 [ "$code" -eq 0 ] || fail "an unjudged query should not fail the run"
 case "$out" in *"not checked: nothing is judged relevant"*) ;; *) fail "an unjudged query should be reported as not checked" ;; esac
 
+# A filtered run writes a partial results file, leaves the full one as it was and checks no gates.
+cp fruit.baseline.results.yaml full.before
+run "$@" run fruit.judgements.yaml --target baseline --query q1 --no-explain
+[ "$code" -eq 0 ] || fail "a filtered run that meets its required ranks should exit 0"
+[ -e fruit.baseline.partial.results.yaml ] || fail "a filtered run should write a partial results file"
+cmp -s full.before fruit.baseline.results.yaml || fail "a filtered run must not change the full results file"
+case "$(cat fruit.baseline.partial.results.yaml)" in *"filtered: true"*) ;; *) fail "the partial results file should say it is filtered" ;; esac
+run "$@" run gated.yaml --target baseline --tag words:2
+[ "$code" -eq 0 ] || fail "a filtered run should not check the gates"
+case "$out" in *"gates hold for the whole set"*) ;; *) fail "a filtered run should say that gates are not checked" ;; esac
+run "$@" run ranked.yaml --target baseline --query q1 --no-explain
+[ "$code" -eq 1 ] || fail "a filtered run should still check required ranks"
+
+# --failed runs only what failed; a results file without failures runs nothing.
+run "$@" run ranked.yaml --target baseline --no-explain
+run "$@" run ranked.yaml --target baseline --failed ranked.baseline.results.yaml --no-explain
+[ "$code" -eq 1 ] || fail "--failed should rerun the query that missed its required rank"
+[ -e ranked.baseline.partial.results.yaml ] || fail "--failed should write a partial results file"
+run "$@" run fruit.judgements.yaml --target candidate --failed fruit.candidate.results.yaml
+[ "$code" -eq 0 ] || fail "--failed with no failures should exit 0"
+case "$out" in *"no failed queries in fruit.candidate.results.yaml"*) ;; *) fail "--failed with no failures should say so" ;; esac
+
+# An unknown id, an unknown tag and a mode tag are usage errors.
+run "$@" run fruit.judgements.yaml --target baseline --query nosuchquery
+[ "$code" -eq 2 ] || fail "an unknown query id should exit 2"
+case "$out" in *"nosuchquery"*) ;; *) fail "an unknown query id should be named" ;; esac
+run "$@" run fruit.judgements.yaml --target baseline --tag mode:lexical
+[ "$code" -eq 2 ] || fail "a mode tag should exit 2"
+
 run "$@" run fruit.judgements.yaml --target nosuchtarget
 [ "$code" -eq 2 ] || fail "an unknown target should exit 2"
 

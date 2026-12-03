@@ -220,6 +220,8 @@ public static class ReportWriter
 			sb.Append("  ").Append(c.RequestsChanged).Append(" queries were sent a different search request\n");
 		if (c.Unpaired > 0)
 			sb.Append("  ").Append(c.Unpaired).Append(" queries could not be paired\n");
+		if (c.PartialWarning is not null)
+			sb.Append("  NOTE: ").Append(c.PartialWarning).Append('\n');
 		if (c.LabelsWarning is not null)
 			sb.Append("  WARNING: ").Append(c.LabelsWarning).Append('\n');
 		if (c.JudgedWarning is not null)
@@ -253,6 +255,8 @@ public static class ReportWriter
 		if (c.PValue is { } p)
 			sb.Append("; p = ").Append(p.ToString("0.####", CultureInfo.InvariantCulture));
 		sb.Append('\n');
+		if (c.PartialWarning is not null)
+			sb.Append("\n> **Note:** ").Append(c.PartialWarning).Append('\n');
 		if (c.LabelsWarning is not null)
 			sb.Append("\n> **Warning:** ").Append(c.LabelsWarning).Append('\n');
 		if (c.JudgedWarning is not null)

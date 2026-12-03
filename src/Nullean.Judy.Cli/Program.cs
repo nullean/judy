@@ -44,6 +44,9 @@ namespace Nullean.Judy.Cli
 		/// <param name="k">The depth, overriding the set's.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
 		/// <param name="noExplain">Leave out the plain-words reading that follows the numbers.</param>
+		/// <param name="tag">Only run queries with this tag (repeatable; !tag leaves them out). Also words:1, words:2 and words:3+. A filtered run writes {set}.{target}.partial.results.yaml and checks no gates.</param>
+		/// <param name="query">Only run these query ids (repeatable).</param>
+		/// <param name="failed">Only run the queries that failed in this results file: an error, a missed required rank, or no relevant result.</param>
 		public static async Task<int> Run(
 			[Argument] string set,
 			string target,
@@ -53,8 +56,14 @@ namespace Nullean.Judy.Cli
 			string labels = "all",
 			int? k = null,
 			int concurrency = 4,
-			bool noExplain = false
-		) => await Cli().RunAsync(set, target, config, output, format, labels, k, concurrency, CancellationToken.None, !noExplain).ConfigureAwait(false);
+			bool noExplain = false,
+			string[]? tag = null,
+			string[]? query = null,
+			string? failed = null
+		) =>
+			await Cli()
+				.RunAsync(set, target, config, output, format, labels, k, concurrency, CancellationToken.None, !noExplain, tag, query, failed)
+				.ConfigureAwait(false);
 
 		/// <summary>
 		/// Compare a baseline with a candidate, per query: the mean, wins and losses, the most improved and regressed queries,
@@ -70,6 +79,9 @@ namespace Nullean.Judy.Cli
 		/// <param name="format">text (the default), md or json.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
 		/// <param name="noExplain">Leave out the plain-words reading that follows the numbers.</param>
+		/// <param name="tag">Only run queries with this tag on a side that runs now (repeatable; !tag leaves them out).</param>
+		/// <param name="query">Only run these query ids on a side that runs now (repeatable).</param>
+		/// <param name="failed">Only run the queries that failed in this results file on a side that runs now.</param>
 		public static async Task<int> Compare(
 			[Argument] string baseline,
 			[Argument] string candidate,
@@ -80,10 +92,28 @@ namespace Nullean.Judy.Cli
 			double? maxRegression = null,
 			string format = "text",
 			int concurrency = 4,
-			bool noExplain = false
+			bool noExplain = false,
+			string[]? tag = null,
+			string[]? query = null,
+			string? failed = null
 		) =>
 			await Cli()
-				.CompareAsync(set, baseline, candidate, config, metric, labels, maxRegression, format, concurrency, CancellationToken.None, !noExplain)
+				.CompareAsync(
+					set,
+					baseline,
+					candidate,
+					config,
+					metric,
+					labels,
+					maxRegression,
+					format,
+					concurrency,
+					CancellationToken.None,
+					!noExplain,
+					tag,
+					query,
+					failed
+				)
 				.ConfigureAwait(false);
 
 		/// <summary>
@@ -124,6 +154,9 @@ namespace Nullean.Judy.Cli
 		/// <param name="maxCalls">The most model calls to make.</param>
 		/// <param name="dryRun">Say how many documents and calls it would take, and send nothing.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
+		/// <param name="tag">Only judge queries with this tag (repeatable; !tag leaves them out).</param>
+		/// <param name="query">Only judge these query ids (repeatable).</param>
+		/// <param name="failed">Only judge the queries that failed in this results file.</param>
 		public static async Task<int> Judge(
 			[Argument] string set,
 			string target,
@@ -132,8 +165,14 @@ namespace Nullean.Judy.Cli
 			string? model = null,
 			int maxCalls = 200,
 			bool dryRun = false,
-			int concurrency = 4
-		) => await Cli().JudgeAsync(set, target, config, provider, model, maxCalls, dryRun, concurrency, CancellationToken.None).ConfigureAwait(false);
+			int concurrency = 4,
+			string[]? tag = null,
+			string[]? query = null,
+			string? failed = null
+		) =>
+			await Cli()
+				.JudgeAsync(set, target, config, provider, model, maxCalls, dryRun, concurrency, CancellationToken.None, tag, query, failed)
+				.ConfigureAwait(false);
 
 		/// <summary>
 		/// Have an LLM say why the worst queries rank their relevant documents badly. Unlike judge, it sees the search request,

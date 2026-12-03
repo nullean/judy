@@ -79,6 +79,44 @@ judy compare full full:title_boost=5 --set wands.judgements.yaml
 
 so a boost sweep is a loop of compares.
 
+## Run part of a set
+
+`judy run`, `judy compare` and `judy judge` take three options that choose some queries of the set. Use them to re-run what failed, or to run one surface of a set that mixes several.
+
+| Option | Selects |
+|---|---|
+| `--query <id>` | the query with that id. Repeat it for more |
+| `--tag <tag>` | the queries that have the tag. Repeat it, and a query needs every tag. `!tag` leaves out the queries that have it |
+| `--failed <results.yaml>` | the queries that failed in that results file |
+
+The options combine with AND. `--tag search --tag '!hard'` runs the queries tagged `search` that are not tagged `hard`.
+
+A query failed when its search errored, when its first relevant result ranks beyond its [required rank](ci.md#required-ranks), or when it has no required rank and no relevant result came back. A query with nothing judged relevant did not fail. judy cannot check its required rank, and without one no result could be relevant. An id in the results file that the set lacks is ignored, and judy says so.
+
+A filter sees the `tags` of the query and its `words:1`, `words:2` or `words:3+` group. It does not see `mode:lexical`, `mode:semantic` or `mode:hybrid`, because the run decides those. judy rejects a `--tag mode:...` and explains why. An unknown id or tag is an error that names it, and judy runs nothing. `--failed` with no failures prints `no failed queries in <file>` and exits 0.
+
+### A filtered run is partial
+
+A filtered run never replaces the full results file. It writes `{set}.{target}.partial.results.yaml` and `{set}.{target}.partial.requests.jsonl`, or the same files under `--output`, and it says so. The file carries `filtered: true`.
+
+The means of a partial run cover only its queries. So a filtered run checks no [gates](ci.md#gates), and it prints a note when the set has one for the target. It still checks required ranks, and it keeps the exit codes of a full run.
+
+`judy compare` pairs queries by id. When a side is partial, it compares the queries both sides have, counts the others as unpaired and prints a note.
+
+### Iterate on failures
+
+```sh
+judy run set.yaml --target full                                  # the whole set; writes set.full.results.yaml
+judy run set.yaml --target full --failed set.full.results.yaml   # only what failed; writes set.full.partial.results.yaml
+# fix the query builder, then run the failures again
+judy run set.yaml --target full --failed set.full.partial.results.yaml
+judy run set.yaml --target full                                  # the whole set, to check nothing else got worse
+```
+
+Each `--failed` run reads the last file. It narrows to what still fails. When nothing fails, judy says `no failed queries` and runs nothing. A final full run checks the gates and keeps the baseline current.
+
+To judge only the documents of some queries, add the options to `judy judge`. judy then searches and labels only those queries, so it makes fewer model calls.
+
 ## Comparing against yesterday
 
 Results files are plain files. Run the baseline once and keep it:
