@@ -141,7 +141,7 @@ A query with an `error` counts in no mean. A metric is absent from a query when 
 
 ## Grades
 
-`judy grade` writes this file, and `judy review` changes it. Check it in with the set. The last entry for a query, a check and an item that fits the inputs is the one in force.
+`judy grade` writes `{set}.grades.yaml`, and `judy review` changes it. Check it in with the set. The last entry for a query, a check and an item that fits the inputs is the one in force.
 
 ```yaml
 entries:
