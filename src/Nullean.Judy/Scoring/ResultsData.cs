@@ -12,6 +12,7 @@ namespace Nullean.Judy.Scoring;
 /// <param name="Metrics">The query's metrics by name.</param>
 /// <param name="Mode">How the query was retrieved: lexical, semantic, hybrid or unknown.</param>
 /// <param name="Hits">The returned documents as marks, such as <c>3 /docs/a</c>.</param>
+/// <param name="Stale">True when every relevant document of the query is missing from the index.</param>
 public sealed record ResultItem(
 	string Id,
 	string Q,
@@ -20,7 +21,8 @@ public sealed record ResultItem(
 	int? FirstRelevantRank,
 	IReadOnlyDictionary<string, double> Metrics,
 	IReadOnlyList<string> Hits,
-	string? Mode = null
+	string? Mode = null,
+	bool Stale = false
 );
 
 /// <summary>A run in the form of <c>{set}.{target}.results.yaml</c>: the run artifact, the baseline for a comparison and the file to snapshot.</summary>
@@ -47,6 +49,9 @@ public sealed class ResultsData
 	/// <summary>The number of queries whose search failed.</summary>
 	public required int Errors { get; init; }
 
+	/// <summary>The number of queries whose relevant documents are all missing from the index. They still count in the means.</summary>
+	public int Stale { get; init; }
+
 	/// <summary>The overall means by metric name.</summary>
 	public required IReadOnlyDictionary<string, double> Scorecard { get; init; }
 
@@ -70,13 +75,14 @@ public sealed class ResultsData
 			Queries = card.Queries.Count,
 			Scorable = card.Queries.Count - card.Unscorable,
 			Errors = card.Errors,
+			Stale = card.Queries.Count(q => q.Run.Stale),
 			Scorecard = card.Overall.Means,
 			HumanScorecard = human?.Overall.Means,
 			ByTag = [.. card.ByTag.Select(t => new KeyValuePair<string, IReadOnlyDictionary<string, double>>(t.Key, t.Value.Means))],
 			Items =
 			[
 				.. card.Queries.Select(
-					s => new ResultItem(s.Run.Query.Id, s.Run.Query.Q, s.Run.RequestHash, s.Run.Error, s.FirstRelevantRank, s.Metrics, s.Marks, s.Run.Mode)
+					s => new ResultItem(s.Run.Query.Id, s.Run.Query.Q, s.Run.RequestHash, s.Run.Error, s.FirstRelevantRank, s.Metrics, s.Marks, s.Run.Mode, s.Run.Stale)
 				),
 			],
 		};
@@ -92,6 +98,7 @@ public sealed class ResultsData
 			Queries = Items.Count(i => ids.Contains(i.Id)),
 			Scorable = Scorable,
 			Errors = Errors,
+			Stale = Items.Count(i => ids.Contains(i.Id) && i.Stale),
 			Scorecard = Scorecard,
 			HumanScorecard = HumanScorecard,
 			ByTag = ByTag,
@@ -108,8 +115,10 @@ public sealed class ResultsData
 			.Add("labels", Labels)
 			.Add("queries", Queries)
 			.Add("scorable", Scorable)
-			.Add("errors", Errors)
-			.Add("scorecard", Means(Scorecard));
+			.Add("errors", Errors);
+		if (Stale > 0)
+			root.Add("stale", Stale);
+		root.Add("scorecard", Means(Scorecard));
 		if (HumanScorecard is not null)
 			root.Add("scorecard_human", Means(HumanScorecard));
 		if (ByTag.Count > 0)
@@ -132,6 +141,8 @@ public sealed class ResultsData
 				map.Add("mode", item.Mode);
 			if (item.Error is not null)
 				map.Add("error", item.Error);
+			if (item.Stale)
+				map.Add("stale", true);
 			if (item.FirstRelevantRank is { } first)
 				map.Add("first", first);
 			map.Add("metrics", Means(item.Metrics));
@@ -174,7 +185,8 @@ public sealed class ResultsData
 					map["first"].AsInt("first"),
 					ReadMeans(map["metrics"], "metrics"),
 					map["hits"].AsStringList("hits"),
-					map["mode"].AsString("mode")
+					map["mode"].AsString("mode"),
+					map["stale"].AsBool("stale") ?? false
 				)
 			);
 		}
@@ -188,6 +200,7 @@ public sealed class ResultsData
 			Queries = NeedInt("queries"),
 			Scorable = NeedInt("scorable"),
 			Errors = NeedInt("errors"),
+			Stale = root["stale"].AsInt("stale") ?? 0,
 			Scorecard = ReadMeans(root["scorecard"], "scorecard"),
 			HumanScorecard = root["scorecard_human"] is { } human ? ReadMeans(human, "scorecard_human") : null,
 			ByTag = tags,

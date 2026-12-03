@@ -62,9 +62,15 @@ public static class PlainWords
 			);
 		}
 
-		if (misses.Count > 0 && r.Scorable > 0)
+		var ranked = misses.Count(m => !m.Stale);
+		var stale = misses.Count(m => m.Stale);
+		if (ranked > 0 && r.Scorable > 0)
 			lines.Add(
-				$"{misses.Count} of {r.Scorable} queries ({Pct((double)misses.Count / r.Scorable)}) returned nothing relevant in the top {k}. These are the clearest failures: start with the misses listed above."
+				$"{ranked} of {r.Scorable} queries ({Pct((double)ranked / r.Scorable)}) returned nothing relevant in the top {k}. These are the clearest failures: start with the misses listed above."
+			);
+		if (stale > 0)
+			lines.Add(
+				$"{stale} queries point at pages that are not in the index, so no search could find them. They still count as misses in every score. Fix or remove those judgements before you read the scores as search quality."
 			);
 
 		var spread = WeakGroup(r);

@@ -899,7 +899,14 @@ internal sealed class JudyCli(
 			set,
 			target,
 			config.Normalizer,
-			new RunOptions { Concurrency = concurrency, Params = parameters, K = k, SemanticFields = config.SemanticFields },
+			new RunOptions
+			{
+				Concurrency = concurrency,
+				Params = parameters,
+				K = k,
+				SemanticFields = config.SemanticFields,
+				Presence = target is IDocLookup lookup ? DocPresence.For(lookup) : null,
+			},
 			cancellationToken
 		).ConfigureAwait(false);
 		error.WriteLine($"ran {run.Queries.Count} queries against {target.Name} in {clock.Elapsed.TotalSeconds:0.0}s");
@@ -974,8 +981,9 @@ internal sealed class JudyCli(
 				}
 			);
 		var missArray = new JsonArray();
+		var staleArray = new JsonArray();
 		foreach (var m in misses)
-			missArray.Add((JsonNode?)JsonValue.Create(m.Q));
+			(m.Stale ? staleArray : missArray).Add((JsonNode?)JsonValue.Create(m.Q));
 		return new JsonObject
 		{
 			["set"] = data.Set,
@@ -985,10 +993,12 @@ internal sealed class JudyCli(
 			["queries"] = data.Queries,
 			["scorable"] = data.Scorable,
 			["errors"] = data.Errors,
+			["stale"] = data.Stale,
 			["scorecard"] = Means(data.Scorecard),
 			["by_tag"] = tags,
 			["gates"] = gateArray,
 			["misses"] = missArray,
+			["stale_judgements"] = staleArray,
 		};
 	}
 
