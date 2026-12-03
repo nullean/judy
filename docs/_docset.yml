@@ -15,6 +15,7 @@ toc:
       - file: index.md
       - file: elasticsearch.md
       - file: offline.md
+      - file: node.md
   - folder: concepts
     children:
       - file: index.md

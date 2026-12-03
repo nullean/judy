@@ -1,0 +1,12 @@
+{
+  "name": "@nullean/judy",
+  "version": "0.0.0",
+  "description": "judy measures search quality: judgement sets, ranking metrics, an LLM judge and CI gates, as a native binary.",
+  "license": "MIT",
+  "homepage": "https://github.com/nullean/judy",
+  "repository": { "type": "git", "url": "git+https://github.com/nullean/judy.git" },
+  "bin": { "judy": "bin/judy.js" },
+  "files": ["bin/judy.js"],
+  "engines": { "node": ">=18" },
+  "optionalDependencies": {}
+}
