@@ -10,7 +10,7 @@ k: 5                         # depth the metrics are measured at
 threshold: 1                 # the lowest grade that counts as relevant (default 1)
 required_rank: 5             # optional; every query's first relevant result must rank 5 or better
 gates:                       # per target; a breach exits 1
-  candidate: {ndcg@5: 0.7, success@1: 0.5}
+  candidate: {ndcg@5: 0.7, success@1: 0.5}   # recall and citations gate recorded answers, see below
 queries:
   - q: yellow fruit
     id: q1                   # optional stable key; defaults to the query text
@@ -20,6 +20,10 @@ queries:
     ratings: {/banana: 3, /lemon: 2, /apple: 0}   # grades 0 and up
   - q: citrus
     relevant: [/lemon, /orange]               # shorthand: grade 1 each
+  - q: which fruit is blue
+    answerable: false        # optional; false when the documents hold no answer (default true)
+    must_include: [no such fruit is stocked]   # optional; facts a good answer states
+    must_not: [that blueberries are blue fruit]  # optional; claims a good answer never makes
 ```
 
 ## Grades
@@ -62,7 +66,23 @@ gates
   FAIL success@1 0.333 < 0.500
 ```
 
-See [In CI](../workflow/ci.md).
+A gate may also name an answer metric: `recall` or `citations`, with no cut-off. `judy run` ignores those gates, and `judy grade` checks only those. See [In CI](../workflow/ci.md) and [Grade recorded answers](../workflow/answers.md#gates).
+
+## Answer expectations
+
+A query can say what a good answer looks like, for a system that writes answers from retrieved passages. The same set then serves `judy run` and `judy grade`. Three optional keys hold the expectations.
+
+| Key | Meaning |
+|---|---|
+| `must_include` | A list of facts that a good answer states |
+| `must_not` | A list of claims that a good answer never makes |
+| `answerable` | `false` when the documents hold no answer, so a good system declines. The default is `true` |
+
+Every entry in `must_include` and `must_not` is a non-empty string. judy rejects an empty entry and names the query and line.
+
+A query with `answerable: false` has no relevant document. judy rejects a set that gives such a query a rating at or above the `threshold`. The message names the query and the line. Remove the rating or the key to fix it.
+
+This version stores `must_include` and `must_not` and does not check them. An LLM will grade them in a later version. See [Grade recorded answers](../workflow/answers.md).
 
 ## Required ranks
 

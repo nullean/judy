@@ -125,6 +125,57 @@ case "$out" in *"nosuchquery"*) ;; *) fail "an unknown query id should be named"
 run "$@" run fruit.judgements.yaml --target baseline --tag mode:lexical
 [ "$code" -eq 2 ] || fail "a mode tag should exit 2"
 
+# Grade recorded answers, with no model: q1 recalls half of its relevant pages, and q2 cites a page outside its context.
+cat > answers.set.yaml <<'EOF_SET'
+name: fruit
+k: 5
+gates:
+  candidate: {recall: 0.6, citations: 0.9, ndcg@5: 0.99}
+queries:
+  - {q: yellow fruit, id: q1, must_include: [it is yellow], ratings: {/banana: 3, /lemon: 2, /apple: 0}}
+  - {q: red fruit, id: q2, ratings: {/apple: 3, /cherry: 3}}
+  - {q: moon fruit, id: q3, answerable: false}
+EOF_SET
+cat > answers.candidate.answers.yaml <<'EOF_ANS'
+set: fruit
+target: candidate
+model: example-1
+answers:
+  - {query: q1, answer: Bananas are yellow., citations: [/banana], context: [{id: /banana}]}
+  - {query: q2, answer: Apples and cherries., citations: [/apple, /plum], context: [{id: /apple}, {id: /cherry}]}
+  - {query: q3, answer: There is no moon fruit., context: []}
+EOF_ANS
+run "$@" grade answers.set.yaml --answers answers.candidate.answers.yaml --no-llm
+[ "$code" -eq 1 ] || fail "grade should exit 1 when a gate on an answer metric is breached"
+case "$out" in *"FAIL citations 0.500 < 0.900"*) ;; *) fail "grade should print the breached citations gate" ;; esac
+case "$out" in *"ok   recall 0.750 >= 0.600"*) ;; *) fail "grade should print the recall gate that passed" ;; esac
+case "$out" in *"red fruit: /plum"*) ;; *) fail "grade should name the citation that is not in the context" ;; esac
+case "$out" in *"ndcg"*) fail "grade must not check ranking gates" ;; esac
+[ -e answers.set.candidate.grade.results.yaml ] || fail "grade should write a grade results file"
+# the same set runs as before: run ignores the gates on answer metrics
+run "$@" run answers.set.yaml --target candidate --no-explain
+[ "$code" -eq 0 ] || fail "run should ignore gates on answer metrics"
+case "$out" in *"recall 0."*|*"citations"*) fail "run must not print answer gates" ;; esac
+# the answers file is found beside the set when exactly one fits
+cp answers.candidate.answers.yaml answers.set.candidate.answers.yaml
+run "$@" grade answers.set.yaml --query q1 --format json
+[ "$code" -eq 0 ] || fail "a filtered grade should exit 0"
+case "$out" in *'"model": "example-1"'*) ;; *) fail "grade should infer the answers file and print json" ;; esac
+[ -e answers.set.candidate.partial.grade.results.yaml ] || fail "a filtered grade should write a partial file"
+# a missing answer is an error: exit 3
+cat > answers.missing.answers.yaml <<'EOF_ANS'
+target: candidate
+answers:
+  - {query: q1, answer: Bananas., context: [{id: /banana}]}
+EOF_ANS
+run "$@" grade answers.set.yaml --answers answers.missing.answers.yaml
+[ "$code" -eq 3 ] || fail "a missing answer should exit 3"
+case "$out" in *"no answer recorded"*) ;; *) fail "a missing answer should be listed" ;; esac
+# an invalid answers file is a usage error
+printf 'target: candidate\nanswers:\n  - {query: q1}\n' > answers.bad.answers.yaml
+run "$@" grade answers.set.yaml --answers answers.bad.answers.yaml
+[ "$code" -eq 2 ] || fail "an invalid answers file should exit 2"
+
 run "$@" run fruit.judgements.yaml --target nosuchtarget
 [ "$code" -eq 2 ] || fail "an unknown target should exit 2"
 

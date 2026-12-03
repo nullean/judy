@@ -77,6 +77,24 @@ Console.Write(ReportWriter.Text(comparison));
 
 A `PValue` below 0.05 means the difference is unlikely to be chance. The test is deterministic: the same two runs always give the same p-value.
 
+## Grade recorded answers
+
+`AnswerChecks.Evaluate` checks the answers that a system recorded. It is a pure function of the set, the answers and an `IdNormalizer`, and it makes no model call. See [Grade recorded answers](answers.md).
+
+```csharp
+using Nullean.Judy.Grading;
+
+var answers = AnswerSet.Load("relevance/rag.candidate.answers.yaml");
+var grade = AnswerChecks.Evaluate(set, answers, IdNormalizer.None);
+
+// grade.Scorecard["recall"], grade.Scorecard["citations"], and per query: Missing and BadCitations
+var gates = AnswerChecks.EvaluateGates(set, grade, answers.Target);
+if (gates.Any(g => !g.Passed) || grade.Errors > 0)
+    throw new Exception(GradeReport.Text(grade, gates));
+```
+
+A query with no answer, or with an answer that carries an `error`, is an error item. It counts in no mean. `EvaluateGates` looks only at the gates on `recall` and `citations`. `card.Evaluate` looks only at the ranking gates. The test can build the `AnswerSet` in code and skip the file.
+
 ## Judged pages that no longer exist
 
 A judgement can name a page that is not in the index any more. Give `RunOptions` a presence function, and judy marks such queries as [stale](../reference/formats.md#stale-judgements).

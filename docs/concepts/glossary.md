@@ -20,3 +20,6 @@ Each term has one meaning in judy. Other pages link here the first time they use
 | **Router** | The logic that picks a mode for each query. See [modes](modes.md). |
 | **Oracle** | The score you get if every query uses its best mode. No router can beat it. |
 | **Holdout** | The queries that `judy suggest` never shows to the model. They test whether an idea works beyond the examples it saw. |
+| **Answers file** | The file in which a chat or RAG system records its answers to the queries of a set. judy reads it and never calls the system. See [Grade recorded answers](../workflow/answers.md). |
+| **Context** | The passages that a system sent to its model to write an answer, in the order it sent them. |
+| **Citation** | The id of a document that an answer names as its source. |

@@ -8,6 +8,8 @@ judy reads and writes plain files, so they can be committed, diffed and kept as 
 | `{set}.{target}.results.yaml` | `judy run` | each query's metrics and ranked ids |
 | `{set}.{target}.requests.jsonl` | `judy run` | the request judy sent for each query |
 | `{set}.{target}.partial.results.yaml`, `{set}.{target}.partial.requests.jsonl` | `judy run` with a filter | the same for the selected queries only |
+| `{set}.{target}.answers.yaml` | the chat or RAG system under test | the answers it recorded. See the answers section below |
+| `{set}.{target}.grade.results.yaml`, `{set}.{target}.partial.grade.results.yaml` | `judy grade` | the checks on those answers, for all queries or for the selected ones only |
 | `{set}.llm.yaml` | `judy judge` | LLM labels, kept apart from your set |
 | `{set}.{target}.diagnosis.md` | `judy diagnose` | the advisor's answer |
 | `{set}.{target}.{variant}.json` / `.esql` | `judy suggest` | a proposed template |
@@ -80,6 +82,57 @@ results:
 ```
 
 Fix or remove a stale judgement before you read the scores as search quality. The `json` output lists the same queries under `stale_judgements`.
+
+## Answers: `{set}.{target}.answers.yaml`
+
+A chat or RAG system writes this file. judy reads it with [`judy grade`](commands.md) and never changes it.
+
+```yaml
+set: rag                 # optional: the set's name
+target: candidate        # required: the system that wrote the answers
+model: claude-sonnet-4-5 # optional: the generating model
+answers:
+  - query: rag-001       # required: a query id from the set
+    answer: "text"       # required, unless error is given
+    citations: [/docs/a, /docs/b#heading]    # optional: ids as the judgements write them
+    context:             # required, unless error is given: the passages sent to the model, in order
+      - {id: /docs/a, text: "..."}           # id is required, text is optional
+    meta: {latency_ms: 1200, input_tokens: 900, output_tokens: 140, cost: 0.002}   # optional: numbers
+    error: "why generation failed"           # optional: then answer and context may be absent
+```
+
+judy checks the file strictly. It rejects an unknown key, a repeated query id, a value of the wrong type and a missing required key. The message names the file and line. Write `context: []` when the system sent no passage.
+
+Ids in `citations` and `context` pass through the `docs.normalize` rules of `judy.yaml`, as the ids of the judgements do. An id then matches by exact text after normalisation. A fragment such as `#heading` is part of the id.
+
+## Grade results: `{set}.{target}.grade.results.yaml`
+
+```yaml
+set: rag
+target: candidate
+model: claude-sonnet-4-5
+queries: 50
+errors: 2
+filtered: true           # only in a partial file
+scorecard:               # means over the queries where the metric is defined
+  recall: 0.8125
+  citations: 0.9583
+by_tag:
+  how-to:
+    recall: 0.75
+results:
+  - id: rag-001
+    q: how do I install judy
+    tags: [how-to, "words:3+"]
+    metrics: {recall: 0.5, citations: 0}
+    missing: [/docs/tool]          # relevant documents that the context lacks
+    bad_citations: [/docs/x]       # cited ids that are not in the context
+  - id: rag-002
+    error: no answer recorded      # or the error of the answers file
+    metrics: {}
+```
+
+A query with an `error` counts in no mean. A metric is absent from a query when it has no meaning there.
 
 ## Requests: `{set}.{target}.requests.jsonl`
 

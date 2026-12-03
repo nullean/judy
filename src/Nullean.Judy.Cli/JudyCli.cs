@@ -6,6 +6,7 @@ using Nullean.Judy.Advising;
 using Nullean.Judy.Comparing;
 using Nullean.Judy.Configuration;
 using Nullean.Judy.Elasticsearch;
+using Nullean.Judy.Grading;
 using Nullean.Judy.Import;
 using Nullean.Judy.Judging;
 using Nullean.Judy.Model;
@@ -114,6 +115,164 @@ internal sealed class JudyCli(
 				return ExitCode.Io;
 			return gates.Any(g => !g.Passed) || !ranks.Passed ? ExitCode.Failed : ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	/// <summary>
+	/// Checks the answers a system recorded, with no model: the share of each query's relevant documents that was in the context, and
+	/// whether every citation is in the context. Writes {set}.{target}.grade.results.yaml.
+	/// </summary>
+	public int Grade(
+		string setPath,
+		string? answersPath,
+		string? configPath,
+		string? outputDirectory,
+		string format,
+		string[]? tags = null,
+		string[]? queryIds = null,
+		bool noLlm = false
+	) =>
+		GuardSync(() =>
+		{
+			CheckFormat(format);
+			// no model-graded check exists yet, so every run is already --no-llm
+			_ = noLlm;
+			var fullSet = JudgementSet.Load(Resolve(setPath));
+			var answersFile = ResolveAnswers(setPath, answersPath);
+			var answers = AnswerSet.Load(answersFile);
+			var normalizer = LoadNormalizer(configPath);
+			var (selected, filtered) = Select(fullSet, tags, queryIds, null);
+			var set = selected!;
+			if (answers.Set is { } named && named != fullSet.Name)
+				error.WriteLine($"note: the answers say they are for the set '{named}', and this set is '{fullSet.Name}'.");
+
+			var results = AnswerChecks.Evaluate(set, answers, normalizer, filtered);
+			var knownIds = fullSet.Queries.Select(q => q.Id).ToHashSet(StringComparer.Ordinal);
+			var unknown = results.Ignored.Where(id => !knownIds.Contains(id)).ToList();
+			if (unknown.Count > 0)
+				error.WriteLine(
+					$"note: {unknown.Count} {(unknown.Count == 1 ? "answer names a query" : "answers name queries")} that {(unknown.Count == 1 ? "is" : "are")} not in the set and ignored: {string.Join(", ", unknown)}"
+				);
+
+			var directory = outputDirectory is null
+				? Path.GetDirectoryName(Path.GetFullPath(Path.Combine(currentDirectory, setPath)))!
+				: Path.GetFullPath(Path.Combine(currentDirectory, outputDirectory));
+			Directory.CreateDirectory(directory);
+			var resultsPath = Path.Combine(directory, StemOf(setPath) + "." + Sanitize(answers.Target) + (filtered ? ".partial" : "") + ".grade.results.yaml");
+			Write(resultsPath, results.ToYaml());
+
+			IReadOnlyList<AnswerGateResult> gates = filtered ? [] : AnswerChecks.EvaluateGates(set, results, answers.Target);
+			if (filtered && set.AnswerGates.Any(g => g.Target == "*" || g.Target == answers.Target))
+				error.WriteLine("note: this run is filtered, and the gates hold for the whole set, so they are not checked.");
+			switch (format)
+			{
+				case "json":
+					output.WriteLine(GradeJson(results, gates, unknown).ToJsonString(Indented));
+					break;
+				case "md":
+					output.Write(GradeReport.Markdown(results, gates));
+					break;
+				default:
+					output.Write(GradeReport.Text(results, gates));
+					break;
+			}
+
+			error.WriteLine(filtered ? $"wrote {Relative(resultsPath)} (a partial run; the full results file is untouched)" : $"wrote {Relative(resultsPath)}");
+			if (environment("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary && format != "json")
+				File.AppendAllText(summary, GradeReport.Markdown(results, gates) + "\n");
+
+			if (results.Errors > 0)
+				return ExitCode.Io;
+			return gates.Any(g => !g.Passed) ? ExitCode.Failed : ExitCode.Ok;
+		});
+
+	private string ResolveAnswers(string setPath, string? answersPath)
+	{
+		if (answersPath is not null)
+		{
+			var given = Resolve(answersPath);
+			return File.Exists(given) ? given : throw new FormatException($"--answers names {answersPath}, which is not a file that exists.");
+		}
+
+		var candidates = AnswerSet.Candidates(Resolve(setPath));
+		if (candidates.Count == 1)
+		{
+			error.WriteLine($"note: using {Relative(candidates[0])}");
+			return candidates[0];
+		}
+
+		throw new FormatException(
+			candidates.Count == 0
+				? $"--answers is needed: no {Path.GetFileName(AnswerSet.PathFor(setPath, "<target>"))} sits beside the set."
+				: $"--answers is needed: more than one answers file sits beside the set: {string.Join(", ", candidates.Select(Relative))}."
+		);
+	}
+
+	private IdNormalizer LoadNormalizer(string? configPath)
+	{
+		var path = Resolve(configPath ?? "judy.yaml");
+		if (File.Exists(path))
+			return JudyConfig.Load(path).Normalizer;
+		return configPath is null ? IdNormalizer.None : throw new FormatException($"No configuration at {Relative(path)}.");
+	}
+
+	private static JsonObject GradeJson(GradeResults results, IReadOnlyList<AnswerGateResult> gates, IReadOnlyList<string> ignored)
+	{
+		static JsonObject Means(IReadOnlyDictionary<string, double> values)
+		{
+			var o = new JsonObject();
+			foreach (var (k, v) in values)
+				o[k] = v;
+			return o;
+		}
+
+		static JsonArray Strings(IEnumerable<string> values)
+		{
+			var a = new JsonArray();
+			foreach (var v in values)
+				a.Add((JsonNode?)JsonValue.Create(v));
+			return a;
+		}
+
+		var tags = new JsonObject();
+		foreach (var (tag, means) in results.ByTag)
+			tags[tag] = Means(means);
+		var gateArray = new JsonArray();
+		foreach (var g in gates)
+			gateArray.Add(
+				(JsonNode)new JsonObject
+				{
+					["metric"] = g.Gate.Metric,
+					["target"] = g.Gate.Target,
+					["minimum"] = g.Gate.Min,
+					["actual"] = g.Actual,
+					["passed"] = g.Passed
+				}
+			);
+		var missing = new JsonArray();
+		foreach (var i in results.Items.Where(i => i.Missing.Count > 0))
+			missing.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q, ["missing"] = Strings(i.Missing) });
+		var bad = new JsonArray();
+		foreach (var i in results.Items.Where(i => i.BadCitations.Count > 0))
+			bad.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q, ["bad_citations"] = Strings(i.BadCitations) });
+		var errors = new JsonArray();
+		foreach (var i in results.Items.Where(i => i.Error is not null))
+			errors.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q, ["error"] = i.Error });
+		return new JsonObject
+		{
+			["set"] = results.Set,
+			["target"] = results.Target,
+			["model"] = results.Model,
+			["filtered"] = results.Partial,
+			["queries"] = results.Queries,
+			["errors"] = results.Errors,
+			["scorecard"] = Means(results.Scorecard),
+			["by_tag"] = tags,
+			["gates"] = gateArray,
+			["missing"] = missing,
+			["bad_citations"] = bad,
+			["error_items"] = errors,
+			["ignored"] = Strings(ignored),
+		};
+	}
 
 	/// <summary>Compares two runs of a set: each side is a results file, or a target to run now.</summary>
 	public async Task<int> CompareAsync(
