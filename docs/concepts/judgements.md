@@ -8,6 +8,7 @@ name: fruit
 description: A tiny example set.
 k: 5                         # depth the metrics are measured at
 threshold: 1                 # the lowest grade that counts as relevant (default 1)
+required_rank: 5             # optional; every query's first relevant result must rank 5 or better
 gates:                       # per target; a breach exits 1
   candidate: {ndcg@5: 0.7, success@1: 0.5}
 queries:
@@ -15,6 +16,7 @@ queries:
     id: q1                   # optional stable key; defaults to the query text
     intent: wants fruits that are yellow   # optional; the LLM judge reads it
     tags: [colour]           # metrics are also reported per tag
+    required_rank: 3         # optional; overrides the set's value for this query
     ratings: {/banana: 3, /lemon: 2, /apple: 0}   # grades 0 and up
   - q: citrus
     relevant: [/lemon, /orange]               # shorthand: grade 1 each
@@ -59,6 +61,16 @@ gates
 ```
 
 See [In CI](../workflow/ci.md).
+
+## Required ranks
+
+`required_rank` says where the first relevant result of a query must rank. A set can give one value to every query, and a query can override it. Both are whole numbers of 1 or more. A query with neither is not checked.
+
+A query misses when its first relevant result ranks beyond its required rank, or when no relevant result comes back. `judy run` lists the misses and exits with code 1. A query whose search failed is an error, not a miss. A query with nothing judged relevant is not checked, because no rank can be right for it.
+
+A required rank must not exceed `k`, because a target returns at most `k` results. judy rejects a set that breaks this rule, and names the line. `judy run --k` follows the same rule: it exits with code 2 before any search when a required rank exceeds the depth in use.
+
+A gate holds an average for a target. A required rank holds one query. See [Required ranks in CI](../workflow/ci.md#required-ranks).
 
 ## Where sets come from
 

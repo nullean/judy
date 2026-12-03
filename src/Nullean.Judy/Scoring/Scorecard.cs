@@ -11,7 +11,15 @@ namespace Nullean.Judy.Scoring;
 /// <param name="Metrics">The metrics that are defined for the query, by name.</param>
 /// <param name="FirstRelevantRank">The 1-based rank of the first relevant document within k, or null.</param>
 /// <param name="Scorable">False when nothing relevant is known for the query, so it counts in no average.</param>
-public sealed record QueryScore(QueryRun Run, IReadOnlyList<string> Marks, IReadOnlyDictionary<string, double> Metrics, int? FirstRelevantRank, bool Scorable);
+/// <param name="RequiredRank">The rank the first relevant document must reach: the query's own, else the set's. Null when the query is not checked.</param>
+public sealed record QueryScore(
+	QueryRun Run,
+	IReadOnlyList<string> Marks,
+	IReadOnlyDictionary<string, double> Metrics,
+	int? FirstRelevantRank,
+	bool Scorable,
+	int? RequiredRank = null
+);
 
 /// <summary>Means over a group of queries.</summary>
 /// <param name="Queries">How many queries went into the means.</param>
@@ -71,7 +79,7 @@ public sealed class Scorecard
 			}
 
 			var marks = queryRun.Hits.Select(h => Mark(labels.Get(id, h.Id), h.Id)).ToList();
-			scores.Add(new QueryScore(queryRun, marks, values, first, scorable));
+			scores.Add(new QueryScore(queryRun, marks, values, first, scorable, queryRun.Query.RequiredRank ?? set.RequiredRank));
 		}
 
 		var byTag = new List<KeyValuePair<string, GroupScore>>();
@@ -107,6 +115,24 @@ public sealed class Scorecard
 
 		return results;
 	}
+
+	/// <summary>Checks each query against its required rank, using the same first relevant rank the results file records.</summary>
+	public RequiredRankResult EvaluateRequiredRanks() =>
+		RequiredRankResult.Evaluate(
+			Queries.Select(
+				q => new ResultItem(
+					q.Run.Query.Id,
+					q.Run.Query.Q,
+					null,
+					q.Run.Error,
+					q.FirstRelevantRank,
+					q.Metrics,
+					q.Marks,
+					RequiredRank: q.RequiredRank,
+					Unjudged: q.RequiredRank is not null && !q.Scorable
+				)
+			)
+		);
 
 	private static GroupScore Mean(IReadOnlyList<MetricSpec> metrics, IEnumerable<QueryScore> scores)
 	{

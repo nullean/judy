@@ -25,6 +25,9 @@ public sealed class JudgedQuery
 	/// <summary>Labels the metrics are also reported by, such as <c>tuned</c> and <c>held-out</c>.</summary>
 	public IReadOnlyList<string> Tags { get; init; } = [];
 
+	/// <summary>The rank the first relevant result must reach, or null to fall back to the set's <see cref="JudgementSet.RequiredRank"/>.</summary>
+	public int? RequiredRank { get; init; }
+
 	/// <summary>Document id to grade, in the order written.</summary>
 	public IReadOnlyList<KeyValuePair<string, int>> Ratings { get; init; } = [];
 }
@@ -49,6 +52,9 @@ public sealed class JudgementSet
 
 	/// <summary>The metrics to report; the defaults for <see cref="K"/> when empty.</summary>
 	public IReadOnlyList<MetricSpec> Metrics { get; init; } = [];
+
+	/// <summary>The rank the first relevant result of every query must reach, unless the query sets its own. Null means queries are not checked.</summary>
+	public int? RequiredRank { get; init; }
 
 	/// <summary>Minimums per target.</summary>
 	public IReadOnlyList<Gate> Gates { get; init; } = [];
@@ -96,6 +102,8 @@ public sealed class JudgementSet
 				maxGrade = Math.Max(maxGrade, grade);
 			}
 		}
+
+		var requiredRank = ReadRequiredRank(root["required_rank"], "required_rank", k);
 
 		var metrics = new List<MetricSpec>();
 		foreach (var text in root["metrics"].AsStringList("metrics"))
@@ -157,6 +165,7 @@ public sealed class JudgementSet
 				Q = q,
 				Intent = map["intent"].AsString("intent"),
 				Tags = map["tags"].AsStringList("tags"),
+				RequiredRank = ReadRequiredRank(map["required_rank"], $"required_rank of query '{id}'", k),
 				Ratings = ratings,
 			});
 		}
@@ -168,11 +177,38 @@ public sealed class JudgementSet
 			K = k,
 			Threshold = root["threshold"].AsInt("threshold") ?? RankingMetrics.DefaultThreshold,
 			MaxGrade = maxGrade,
+			RequiredRank = requiredRank,
 			Metrics = metrics,
 			Gates = gates,
 			Queries = queries,
 			SourcePath = sourcePath,
 		};
+	}
+
+	/// <summary>The first query whose required rank is beyond <paramref name="k"/>, as a message, or null when every query can meet its required rank at that depth.</summary>
+	/// <param name="k">The depth a run asks the target for.</param>
+	public string? RequiredRankBeyond(int k)
+	{
+		foreach (var query in Queries)
+		{
+			if ((query.RequiredRank ?? RequiredRank) is { } rank && rank > k)
+				return $"The required_rank of query '{query.Id}' is {rank}, but the run uses k = {k}. A query cannot be found beyond k; raise k or lower required_rank.";
+		}
+
+		return null;
+	}
+
+	private static int? ReadRequiredRank(YamlNode? node, string what, int k)
+	{
+		if (node is null)
+			return null;
+		var where = node.Line > 0 ? $"{what} (line {node.Line})" : what;
+		var rank = node.AsInt(what) ?? throw new FormatException($"{where} needs a whole number of 1 or more.");
+		if (rank < 1)
+			throw new FormatException($"{where} must be 1 or more; it is {rank}.");
+		if (rank > k)
+			throw new FormatException($"{where} is {rank} but k is {k}: a query cannot be found beyond k; raise k or lower required_rank.");
+		return rank;
 	}
 
 	/// <summary>Writes the set as YAML, in the shape <see cref="Parse"/> reads.</summary>
@@ -182,6 +218,8 @@ public sealed class JudgementSet
 		if (Description is not null)
 			root.Add("description", Description);
 		root.Add("k", K);
+		if (RequiredRank is { } required)
+			root.Add("required_rank", required);
 		if (Metrics.Count > 0)
 		{
 			var seq = new YamlSeq();
@@ -221,6 +259,8 @@ public sealed class JudgementSet
 				map.Add("tags", tags);
 			}
 
+			if (query.RequiredRank is { } queryRank)
+				map.Add("required_rank", queryRank);
 			var ratings = new YamlMap();
 			foreach (var (doc, grade) in query.Ratings)
 				ratings.Add(doc, grade);

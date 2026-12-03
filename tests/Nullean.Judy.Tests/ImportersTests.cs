@@ -35,7 +35,9 @@ public class ImportersTests
 
 		var set = Importers.FromWebsiteSearch(csv, "ws");
 
-		set.Queries[0].Tags.Should().Contain(["source:gsc-top-url", "surface:typeahead", "rank:5"]);
+		set.Queries[0].Tags.Should().Contain(["source:gsc-top-url", "surface:typeahead"]);
+		set.Queries[0].RequiredRank.Should().Be(5);
+		set.Queries.SelectMany(q => q.Tags).Should().NotContain(t => t.StartsWith("rank:", StringComparison.Ordinal));
 		set.Queries[1].Tags.Should().Contain("surface:both");
 		set.Queries.SelectMany(q => q.Tags).Should().NotContain(t => t.StartsWith("mode:", StringComparison.Ordinal));
 	}

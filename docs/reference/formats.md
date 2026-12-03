@@ -41,6 +41,7 @@ results:
     q: salon chair
     request: "0d6519b2be78"     # a hash of the request, to tell whether two runs sent the same one
     mode: lexical
+    required_rank: 3            # only when the query has one: the rank the first relevant document must reach
     first: 1                    # the rank of the first relevant document
     metrics:
       ndcg@10: 0.5455
@@ -52,6 +53,10 @@ results:
 ```
 
 `judy compare` reads two of these, so it needs no cluster.
+
+### Required ranks
+
+A query with a [required rank](../concepts/judgements.md#required-ranks) carries it as `required_rank` in its entry. `first` is the rank of the first relevant document. The query misses when `first` is absent or larger than `required_rank`, unless it has an `error` or `unjudged: true`. A query with nothing judged relevant carries `unjudged: true`, and judy does not check it. Files from earlier versions have no `required_rank`, and judy reads them as before.
 
 ### Stale judgements
 

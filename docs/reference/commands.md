@@ -8,7 +8,7 @@ judy --version
 ```
 
 Paths are relative to the current folder, and each command that reads a configuration takes `--config` (default `judy.yaml` in
-the current folder). Exit codes: 0 ok, 1 a gate breached or a comparison regressed, 2 usage or an invalid file, 3 an IO error or
+the current folder). Exit codes: 0 ok, 1 a gate breached, a query missed its required rank or a comparison regressed, 2 usage or an invalid file, 3 an IO error or
 failed searches.
 
 ## `judy run <set>`
@@ -23,9 +23,11 @@ judy built the request, `{set}.{target}.requests.jsonl`. Appends markdown to `$G
 | `--output <folder>` | where to write the results file (default: the set's folder) |
 | `--format text\|md\|json` | the output (default `text`) |
 | `--labels all\|human` | `all` counts cached LLM labels where no human rating exists; `human` ignores them |
-| `--k <n>` | the depth, overriding the set's |
+| `--k <n>` | the depth, overriding the set's. It must be at least the largest `required_rank`, or `judy run` exits 2 before it searches |
 | `--concurrency <n>` | how many queries run at once (default 4) |
 | `--no-explain` | leave out the [plain-words reading](../concepts/reading-output.md) that follows the numbers |
+
+The output lists each query that missed its [required rank](../workflow/ci.md#required-ranks), with a summary line such as `required ranks: 3 of 227 queries missed`. The `json` format adds a `required_ranks` object. `judy run` exits 1 when a gate fails or a query misses its required rank. It exits 3 when a search failed.
 
 ## `judy compare <baseline> <candidate>`
 
@@ -129,7 +131,7 @@ set in which each document is the perfect answer to its own queries. Each query 
 | `judy import wands` | the WANDS example dataset: downloads it, writes `wands.judgements.yaml`, and with `--cluster` or `--url` creates an index and loads the products. See [below](#judy-import-wands) |
 | `judy import trec` | TREC topics and qrels into a judgement set |
 | `judy import docs-builder` | a folder of docs-builder relevance sets (`*.json`) into judgement sets; a floor becomes gates |
-| `judy import website-search` | website-search's `judgements.csv` into a judgement set |
+| `judy import website-search` | website-search's `judgements.csv` into a judgement set. The `source` and `mode` columns become tags. The `required_rank` column becomes each query's [`required_rank`](../concepts/judgements.md#required-ranks). The set's `k` is 10, or the largest required rank when that is higher |
 
 ## `judy export`
 
