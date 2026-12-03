@@ -243,7 +243,7 @@
         <a class="btn primary" href="getting-started/">Get started →</a>
         <a class="btn" href="getting-started/elasticsearch/">Try it on your index</a>
       </div>
-      <p class="status">Pre-release: not on NuGet yet. Build it from source for now.</p>
+      <p class="status"><code>dotnet tool install --global Nullean.Judy.Cli</code></p>
     </div>
     <div class="panel" aria-label="What judy prints, one command at a time" id="demo">
       <div class="panel-bar">● ● ●<span>real output, WANDS example dataset</span></div>
@@ -426,6 +426,16 @@ semantic-hybrid-product-semantic  <span class="t-add">+0.033</span>  <span class
         <div class="card-title">A gate for every pull request</div>
         <p>Set a minimum score. A run below it exits with code 1, and judy writes a summary for the pull request.</p>
       </a>
+      <a class="card" href="workflow/answers/">
+        <div class="card-kicker">RAG</div>
+        <div class="card-title">Grade the answers too</div>
+        <p>Record the answers your system gives. judy checks the expected pages, facts, forbidden claims and citations.</p>
+      </a>
+      <a class="card" href="concepts/judgements/">
+        <div class="card-kicker">must-have pages</div>
+        <div class="card-title">Required ranks</div>
+        <p>Say that a page must rank in the top 3. A miss fails the run, and <code>--failed</code> reruns only the failing queries.</p>
+      </a>
     </div>
     <p class="sub" style="margin-top:22px">judy also scores any search API over HTTP, and the run files that other tools write (TREC format).</p>
   </div>
@@ -458,7 +468,7 @@ judy-wands: 42994 products</span></pre>
 
 <footer>
   <div class="wrap">
-    <div>judy · MIT licence · pre-release</div>
+    <div>judy · MIT licence · 0.x</div>
     <div class="footer-links">
       <a href="getting-started/">Docs</a>
       <a href="reference/commands/">Reference</a>
