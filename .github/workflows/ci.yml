@@ -459,7 +459,15 @@ jobs:
       # npm trusted publishing: the workflow's OIDC token is exchanged for a short-lived one, so there is no npm token. The
       # platform packages go first and the launcher last, so nobody can install a launcher whose binary is not there yet.
       # A re-run skips a version that npm already has.
+      # Off until the owner has created the @nullean npm scope and set up trusted publishing for the six packages, then set
+      # the repository variable NPM_PUBLISH to true. Without that, a release would push to nuget.org and then fail here.
+      - name: npm publishing is off
+        if: ${{ vars.NPM_PUBLISH != 'true' }}
+        shell: bash
+        run: echo "::notice::npm packages were packed but not published. Set the repository variable NPM_PUBLISH to true to publish them."
+
       - name: Publish to npm
+        if: ${{ vars.NPM_PUBLISH == 'true' }}
         shell: bash
         run: |
           publish() {

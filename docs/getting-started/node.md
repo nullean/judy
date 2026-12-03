@@ -55,3 +55,8 @@ Two limits apply. Linux builds need glibc, so Alpine (musl) is not supported. ma
 The launcher prints `the @nullean/judy-<platform> package is not installed` when npm skipped the binary package. This
 happens when you install with `--omit=optional` or `--no-optional`, or when a lock file came from another platform. Install
 again without those flags.
+
+## Publishing the packages
+
+A release packs the six packages every time. It publishes them to npm only when the repository variable `NPM_PUBLISH` is
+`true`. The owner sets that after creating the `@nullean` scope and setting up trusted publishing for each package.
