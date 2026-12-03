@@ -36,6 +36,27 @@ public static class ReportWriter
 			sb.Append('\n');
 		}
 
+		var required = RequiredRankResult.Evaluate(results.Items);
+		if (required.Checked > 0 || required.Errors > 0)
+		{
+			sb.Append("required ranks: ").Append(required.Misses.Count).Append(" of ").Append(required.Checked).Append(" queries missed");
+			if (required.Errors > 0)
+				sb.Append(" (").Append(required.Errors).Append(" not checked: the search failed)");
+			sb.Append('\n');
+			foreach (var miss in required.Misses.Take(maxMisses))
+				sb
+					.Append("  MISS ")
+					.Append(miss.Q)
+					.Append(": needs rank ")
+					.Append(miss.RequiredRank)
+					.Append(", ")
+					.Append(miss.FoundRank is { } found ? "found at rank " + found : "not found")
+					.Append('\n');
+			if (required.Misses.Count > maxMisses)
+				sb.Append("  ... and ").Append(required.Misses.Count - maxMisses).Append(" more\n");
+			sb.Append('\n');
+		}
+
 		if (results.Errors > 0)
 		{
 			sb.Append("failed searches\n");
@@ -106,6 +127,30 @@ public static class ReportWriter
 					.Append(" | ")
 					.Append(g.Passed ? "pass" : "**FAIL**")
 					.Append(" |\n");
+		}
+
+		var required = RequiredRankResult.Evaluate(results.Items);
+		if (required.Checked > 0 || required.Errors > 0)
+		{
+			sb.Append("\nrequired ranks: **").Append(required.Misses.Count).Append(" of ").Append(required.Checked).Append(" queries missed**");
+			if (required.Errors > 0)
+				sb.Append(" (").Append(required.Errors).Append(" not checked: the search failed)");
+			sb.Append('\n');
+			if (required.Misses.Count > 0)
+			{
+				sb.Append("\n| query | required rank | found |\n|---|---|---|\n");
+				foreach (var miss in required.Misses.Take(maxMisses))
+					sb
+						.Append("| ")
+						.Append(miss.Q.Replace("|", "\\|", StringComparison.Ordinal))
+						.Append(" | ")
+						.Append(miss.RequiredRank)
+						.Append(" | ")
+						.Append(miss.FoundRank is { } found ? found.ToString(CultureInfo.InvariantCulture) : "not found")
+						.Append(" |\n");
+				if (required.Misses.Count > maxMisses)
+					sb.Append("\n... and ").Append(required.Misses.Count - maxMisses).Append(" more\n");
+			}
 		}
 
 		var ranked = misses.Where(m => !m.Stale).ToList();

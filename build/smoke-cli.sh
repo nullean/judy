@@ -59,6 +59,18 @@ run "$@" run gated.yaml --target baseline
 [ "$code" -eq 1 ] || fail "a breached gate should exit 1"
 case "$out" in *"FAIL"*) ;; *) fail "a breached gate should print FAIL" ;; esac
 
+# A query whose first relevant result ranks beyond its required rank fails the run with exit code 1.
+# In baseline.run the first relevant result of q1 sits at rank 2.
+cat > ranked.yaml <<'EOF_SET'
+name: fruit
+k: 5
+queries:
+  - {q: yellow fruit, id: q1, required_rank: 1, ratings: {/banana: 3, /lemon: 2}}
+EOF_SET
+run "$@" run ranked.yaml --target baseline --no-explain
+[ "$code" -eq 1 ] || fail "a query that misses its required rank should exit 1"
+case "$out" in *"required ranks: 1 of 1 queries missed"*) ;; *) fail "a missed required rank should be listed" ;; esac
+
 run "$@" run fruit.judgements.yaml --target nosuchtarget
 [ "$code" -eq 2 ] || fail "an unknown target should exit 2"
 

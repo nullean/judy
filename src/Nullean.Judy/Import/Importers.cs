@@ -65,7 +65,7 @@ public static class Importers
 	/// <summary>
 	/// Reads website-search's <c>judgements.csv</c> (<c>query, expected_path, alternate_paths, source, mode, required_rank</c>;
 	/// columns are found by header name). The expected path and the pipe-separated alternates are all top-grade. The source and mode
-	/// become tags, as <c>source:gsc-top-url</c> and <c>mode:typeahead</c>, and a required rank becomes <c>rank:5</c>.
+	/// become tags, as <c>source:gsc-top-url</c> and <c>mode:typeahead</c>, and a required rank becomes the query's <c>required_rank</c>.
 	/// </summary>
 	/// <exception cref="FormatException">The CSV has no header with query and expected_path columns.</exception>
 	public static JudgementSet FromWebsiteSearch(string csv, string name)
@@ -110,9 +110,12 @@ public static class Importers
 				tags.Add("source:" + s);
 			if (Cell(row, mode) is { Length: > 0 } m)
 				tags.Add("mode:" + m);
+			int? requiredRank = null;
 			if (Cell(row, rank) is { Length: > 0 } r)
-				tags.Add("rank:" + r);
-			queries.Add(new JudgedQuery { Id = id, Q = text, Tags = tags, Ratings = ratings });
+				requiredRank = int.TryParse(r, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 1
+					? n
+					: throw new FormatException($"The required_rank '{r}' of query '{text}' must be a whole number of 1 or more.");
+			queries.Add(new JudgedQuery { Id = id, Q = text, Tags = tags, RequiredRank = requiredRank, Ratings = ratings });
 		}
 
 		return new JudgementSet { Name = name, Description = "Imported from website-search judgements.csv.", Queries = queries };

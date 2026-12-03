@@ -13,6 +13,7 @@ namespace Nullean.Judy.Scoring;
 /// <param name="Mode">How the query was retrieved: lexical, semantic, hybrid or unknown.</param>
 /// <param name="Hits">The returned documents as marks, such as <c>3 /docs/a</c>.</param>
 /// <param name="Stale">True when every relevant document of the query is missing from the index.</param>
+/// <param name="RequiredRank">The rank the first relevant document must reach, or null when the query is not checked.</param>
 public sealed record ResultItem(
 	string Id,
 	string Q,
@@ -22,7 +23,8 @@ public sealed record ResultItem(
 	IReadOnlyDictionary<string, double> Metrics,
 	IReadOnlyList<string> Hits,
 	string? Mode = null,
-	bool Stale = false
+	bool Stale = false,
+	int? RequiredRank = null
 );
 
 /// <summary>A run in the form of <c>{set}.{target}.results.yaml</c>: the run artifact, the baseline for a comparison and the file to snapshot.</summary>
@@ -91,7 +93,8 @@ public sealed class ResultsData
 						s.Metrics,
 						s.Marks,
 						s.Run.Mode,
-						s.Run.Stale
+						s.Run.Stale,
+						s.RequiredRank
 					)
 				),
 			],
@@ -153,6 +156,8 @@ public sealed class ResultsData
 				map.Add("error", item.Error);
 			if (item.Stale)
 				map.Add("stale", true);
+			if (item.RequiredRank is { } required)
+				map.Add("required_rank", required);
 			if (item.FirstRelevantRank is { } first)
 				map.Add("first", first);
 			map.Add("metrics", Means(item.Metrics));
@@ -196,7 +201,8 @@ public sealed class ResultsData
 					ReadMeans(map["metrics"], "metrics"),
 					map["hits"].AsStringList("hits"),
 					map["mode"].AsString("mode"),
-					map["stale"].AsBool("stale") ?? false
+					map["stale"].AsBool("stale") ?? false,
+					map["required_rank"].AsInt("required_rank")
 				)
 			);
 		}

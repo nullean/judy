@@ -24,7 +24,7 @@ internal static class ExitCode
 {
 	public const int Ok = 0;
 
-	/// <summary>A gate was breached, or a comparison regressed past the allowed amount.</summary>
+	/// <summary>A gate was breached, a query missed its required rank, or a comparison regressed past the allowed amount.</summary>
 	public const int Failed = 1;
 
 	/// <summary>Bad usage, or a configuration or judgement file that is not valid.</summary>
@@ -103,7 +103,7 @@ internal sealed class JudyCli(
 
 			if (executed.Data.Errors > 0)
 				return ExitCode.Io;
-			return gates.Any(g => !g.Passed) ? ExitCode.Failed : ExitCode.Ok;
+			return gates.Any(g => !g.Passed) || !RequiredRankResult.Evaluate(executed.Data.Items).Passed ? ExitCode.Failed : ExitCode.Ok;
 		}).ConfigureAwait(false);
 
 	/// <summary>Compares two runs of a set: each side is a results file, or a target to run now.</summary>
@@ -980,6 +980,10 @@ internal sealed class JudyCli(
 					["passed"] = g.Passed
 				}
 			);
+		var required = RequiredRankResult.Evaluate(data.Items);
+		var requiredMisses = new JsonArray();
+		foreach (var m in required.Misses)
+			requiredMisses.Add((JsonNode)new JsonObject { ["id"] = m.Id, ["q"] = m.Q, ["required_rank"] = m.RequiredRank, ["found_rank"] = m.FoundRank });
 		var missArray = new JsonArray();
 		var staleArray = new JsonArray();
 		foreach (var m in misses)
@@ -997,6 +1001,13 @@ internal sealed class JudyCli(
 			["scorecard"] = Means(data.Scorecard),
 			["by_tag"] = tags,
 			["gates"] = gateArray,
+			["required_ranks"] = new JsonObject
+			{
+				["checked"] = required.Checked,
+				["missed"] = required.Misses.Count,
+				["errors"] = required.Errors,
+				["misses"] = requiredMisses
+			},
 			["misses"] = missArray,
 			["stale_judgements"] = staleArray,
 		};
