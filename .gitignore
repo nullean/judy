@@ -7,6 +7,9 @@ artifacts/
 *.snupkg
 
 # IDEs and OS
+*.swp
+*.swo
+*~
 .vs/
 .idea/
 *.user
