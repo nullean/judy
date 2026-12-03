@@ -311,7 +311,11 @@ public class AnswerGradingTests
 	[Test]
 	public void The_answers_file_sits_beside_the_set()
 	{
-		AnswerSet.PathFor("/data/rag.judgements.yaml", "candidate").Should().Be("/data/rag.candidate.answers.yaml");
+		// Path.GetDirectoryName writes the platform's separator, so the expectation is built the same way.
+		AnswerSet
+			.PathFor("/data/rag.judgements.yaml", "candidate")
+			.Should()
+			.Be(Path.Combine(Path.GetDirectoryName("/data/rag.judgements.yaml")!, "rag.candidate.answers.yaml"));
 		AnswerSet.PathFor("rag.yaml", "baseline").Should().Be("rag.baseline.answers.yaml");
 	}
 
