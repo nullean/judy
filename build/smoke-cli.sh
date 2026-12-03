@@ -165,7 +165,7 @@ case "$out" in *'"model": "example-1"'*) ;; *) fail "grade should infer the answ
 # the LLM grader counts its calls and sends nothing with --dry-run: q1 has one fact and q3 one question
 run "$@" grade answers.set.yaml --dry-run --provider openai --model smoke-model
 [ "$code" -eq 0 ] || fail "a grade dry run should exit 0"
-case "$out" in *"2 facts, claims and questions need a grade, which takes up to 2 calls to smoke-model. Nothing was sent."*) ;; *) fail "a grade dry run should count the calls" ;; esac
+case "$out" in *"2 facts, claims, questions, answers and citations need a grade, which takes up to 2 calls to smoke-model. Nothing was sent."*) ;; *) fail "a grade dry run should count the calls" ;; esac
 [ ! -e answers.set.grades.yaml ] || fail "a grade dry run must write no grades file"
 # a missing answer is an error: exit 3
 cat > answers.missing.answers.yaml <<'EOF_ANS'

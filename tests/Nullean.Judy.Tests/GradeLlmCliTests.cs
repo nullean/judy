@@ -27,7 +27,7 @@ public class GradeLlmCliTests
 		target: candidate
 		model: gen-model
 		answers:
-		  - {query: r1, answer: "Run the installer, then restart the shell.", citations: [/docs/a], context: [{id: /docs/a, text: SECRET}]}
+		  - {query: r1, answer: "Run the installer, then restart the shell.", citations: [/docs/a], context: [{id: /docs/a}]}
 		  - {query: r3, answer: I cannot answer that, context: []}
 		""";
 
@@ -144,7 +144,11 @@ public class GradeLlmCliTests
 		var code = s.Grade(dryRun: true);
 
 		code.Should().Be(ExitCode.Ok);
-		s.Out.ToString().Should().Contain("4 facts, claims and questions need a grade, which takes up to 3 calls to grader-1. Nothing was sent.");
+		s
+			.Out
+			.ToString()
+			.Should()
+			.Contain("4 facts, claims, questions, answers and citations need a grade, which takes up to 3 calls to grader-1. Nothing was sent.");
 		s.Chat.Calls.Should().BeEmpty();
 		s.Has("rag.grades.yaml").Should().BeFalse();
 		s.Has("rag.candidate.grade.results.yaml").Should().BeFalse();

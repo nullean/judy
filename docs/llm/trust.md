@@ -8,7 +8,7 @@ cap what a run spends.
 | Command | Sent |
 |---|---|
 | `judy judge` | per query: the query text, the `intent` when the set has one, and for each unjudged document its title and text, clipped to 1,500 characters |
-| `judy grade` | per fact, claim or question: the answer and one fact or claim (`facts`, `clean`), or the question and the answer (`abstain`). Nothing else |
+| `judy grade` | per fact, claim or question: the answer and one fact or claim (`facts`, `clean`), or the question and the answer (`abstain`). Per answer: the answer and the text of its context passages (`grounded`). Per citation: one sentence and the one passage it cites (`cited`). Nothing else |
 | `judy synthesize` | per document: its title and text, clipped to 3,000 characters |
 | `judy diagnose`, `judy suggest` | per worst query: the query, its `intent`, its score, the request judy sent, the top results with their grades and text (clipped to 400 characters), and the judged-relevant documents that were not returned (at most ten per query). Once: a condensed summary of the index mapping and settings, and the request template. `--no-index-info` leaves the mapping and settings out |
 
@@ -17,7 +17,7 @@ cap what a run spends.
 - **Credentials.** Secrets are `env:` references, resolved only to authenticate the call itself.
 - **The request, the scores or the ranks, to the judge.** The judge is asked only whether a document is relevant to a query. See
   [LLM as a judge](index.md).
-- **The context, the citations, the ranks or the scores, to the answer grader.** The grader sees only the inputs that its check names.
+- **The ranks, the scores or the ratings, to the answer grader.** The grader sees only the inputs that its check names. The context passages go to the grader for `grounded` and `cited` only, and the document ids and the citation list never do.
 - **Documents that were not asked about.** Only the results a run needs to judge, diagnose or write queries for are sent. judy never
   uploads the index.
 - **Cluster details beyond the mapping summary.** The summary leaves out uuids, dates and versions, describes at most three

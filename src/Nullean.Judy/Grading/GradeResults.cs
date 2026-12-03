@@ -14,6 +14,8 @@ namespace Nullean.Judy.Grading;
 /// <param name="ForbiddenClaims">The <c>must_not</c> claims that the answer makes.</param>
 /// <param name="Declined">For a query with <c>answerable: false</c>, whether the answer declined. Null when the query was not graded for it.</param>
 /// <param name="Ungraded">The checks of the query that have no grade yet, such as after <c>--max-calls</c> or a failed call.</param>
+/// <param name="Grounded">False when the grader found a claim that the context does not support, true when it found none. Null when the query was not graded for it.</param>
+/// <param name="UnsupportedCitations">The citations whose passage does not support the sentence, each written as the sentence and the document id in square brackets.</param>
 public sealed record GradeItem(
 	string Id,
 	string Q,
@@ -25,7 +27,9 @@ public sealed record GradeItem(
 	IReadOnlyList<string>? MissingFacts = null,
 	IReadOnlyList<string>? ForbiddenClaims = null,
 	bool? Declined = null,
-	IReadOnlyList<string>? Ungraded = null
+	IReadOnlyList<string>? Ungraded = null,
+	bool? Grounded = null,
+	IReadOnlyList<string>? UnsupportedCitations = null
 )
 {
 	/// <summary>The <c>must_include</c> facts that the answer does not state.</summary>
@@ -36,6 +40,9 @@ public sealed record GradeItem(
 
 	/// <summary>The checks of the query that have no grade yet.</summary>
 	public IReadOnlyList<string> Ungraded { get; } = Ungraded ?? [];
+
+	/// <summary>The citations whose passage does not support the sentence.</summary>
+	public IReadOnlyList<string> UnsupportedCitations { get; } = UnsupportedCitations ?? [];
 }
 
 /// <summary>
@@ -116,6 +123,10 @@ public sealed class GradeResults
 				map.Add("claims_made", Texts(item.ForbiddenClaims));
 			if (item.Declined is { } declined)
 				map.Add("declined", declined);
+			if (item.Grounded is { } grounded)
+				map.Add("grounded", grounded);
+			if (item.UnsupportedCitations.Count > 0)
+				map.Add("unsupported_citations", Texts(item.UnsupportedCitations));
 			if (item.Ungraded.Count > 0)
 				map.Add("ungraded", Texts(item.Ungraded));
 			items.Add(map);
@@ -154,7 +165,9 @@ public sealed class GradeResults
 					map["missing_facts"].AsStringList("missing_facts"),
 					map["claims_made"].AsStringList("claims_made"),
 					map["declined"].AsBool("declined"),
-					map["ungraded"].AsStringList("ungraded")
+					map["ungraded"].AsStringList("ungraded"),
+					map["grounded"].AsBool("grounded"),
+					map["unsupported_citations"].AsStringList("unsupported_citations")
 				)
 			);
 		}

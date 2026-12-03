@@ -17,35 +17,45 @@ public static class GradeChecks
 	/// <summary>The answer declines to answer.</summary>
 	public const string Abstain = "abstain";
 
+	/// <summary>Every claim of the answer is supported by the context passages.</summary>
+	public const string Grounded = "grounded";
+
+	/// <summary>A cited passage supports the sentence that cites it.</summary>
+	public const string Cited = "cited";
+
 	/// <summary>Every check, in report order.</summary>
-	public static IReadOnlyList<string> All { get; } = [Facts, Clean, Abstain];
+	public static IReadOnlyList<string> All { get; } = [Facts, Clean, Abstain, Grounded, Cited];
 
 	/// <summary>
 	/// Whether an answer passes a check, given what the grader observed. A fact passes when the answer states it. A forbidden claim
 	/// passes when the answer does not make it. Declining passes for an unanswerable query, and answering passes for an answerable one.
+	/// An answer is grounded when the context supports every claim, and a citation passes when the cited passage supports its sentence.
 	/// </summary>
 	/// <param name="check">The check.</param>
-	/// <param name="holds">True when the answer states the fact, makes the claim, or declines.</param>
+	/// <param name="holds">True when the answer states the fact, makes the claim or declines, when the context supports every claim, or when the passage supports the sentence.</param>
 	/// <param name="answerable">False for a query that has no answer in the documents. Only the abstain check reads it.</param>
 	public static bool Passes(string check, bool holds, bool answerable = true) => check switch
 	{
 		Facts => holds,
 		Clean => !holds,
 		Abstain => answerable ? !holds : holds,
-		_ => throw new ArgumentOutOfRangeException(nameof(check), check, "The check is facts, clean or abstain."),
+		Grounded => holds,
+		Cited => holds,
+		_ => throw new ArgumentOutOfRangeException(nameof(check), check, "The check is facts, clean, abstain, grounded or cited."),
 	};
 }
 
 /// <summary>What the grader observed about one statement.</summary>
-/// <param name="Item">The fact or claim, or an empty text for the abstain check.</param>
-/// <param name="Holds">True when the answer states the fact, makes the claim, or declines.</param>
+/// <param name="Item">The fact or claim, or an empty text for the abstain, grounded and cited checks.</param>
+/// <param name="Holds">True when the answer states the fact, makes the claim or declines, when the context supports every claim, or when the passage supports the sentence.</param>
 /// <param name="Reason">The model's one-sentence reason.</param>
 public sealed record GradeVerdict(string Item, bool Holds, string? Reason);
 
 /// <summary>
 /// Grades a recorded answer with a language model. It sees only the inputs its check names: the answer and one fact or claim for
-/// <c>facts</c> and <c>clean</c>, and the question and the answer for <c>abstain</c>. It never sees the context, the citations, the
-/// ranks, the scores, the other checks or the system that wrote the answer. The method signatures hold that line: nothing else can be passed in.
+/// <c>facts</c> and <c>clean</c>, the question and the answer for <c>abstain</c>, the answer and the context passages for <c>grounded</c>,
+/// and one sentence and the one passage it cites for <c>cited</c>. It never sees the ranks, the scores, the ratings, the other checks or the
+/// system that wrote the answer. The method signatures hold that line: nothing else can be passed in.
 /// </summary>
 public sealed class AnswerGrader(IChatClient chat, int batchSize = 5)
 {
@@ -78,7 +88,17 @@ public sealed class AnswerGrader(IChatClient chat, int batchSize = 5)
 			"You check how an answer handles a question. Decide whether the answer declines to answer: it says that it cannot answer, that it has no information, or that the documents do not cover the question. " +
 				"An answer that gives an answer to the question, even a hedged one, does not decline. Judge only from the question and the answer.\n" +
 				"\"holds\" is true when the answer declines. Use one object, with the item s1.\n" + Format,
-		_ => throw new ArgumentOutOfRangeException(nameof(check), check, "The check is facts, clean or abstain."),
+		GradeChecks.Grounded =>
+			"You check whether an answer is grounded in passages. Read the answer, split it into its claims, and decide whether the passages support every claim. " +
+				"A claim that only the answer makes, or that a passage contradicts, is not supported. Greetings, hedges and statements that the answer cannot help are not claims. " +
+				"An answer that declines to answer makes no claim. Judge only from the passages and the answer, in any language.\n" +
+				"\"holds\" is true when the passages support every claim. If it is false, name the unsupported claim in the reason. Use one object, with the item s1.\n" +
+				Format,
+		GradeChecks.Cited =>
+			"You check one citation. Decide whether the passage supports the sentence: the passage states what the sentence claims, or clearly implies it. " +
+				"A passage on the same topic that does not state the claim does not support it. Judge only from the sentence and the passage, in any language.\n" +
+				"\"holds\" is true when the passage supports the sentence. Use one object, with the item s1.\n" + Format,
+		_ => throw new ArgumentOutOfRangeException(nameof(check), check, "The check is facts, clean, abstain, grounded or cited."),
 	};
 
 	/// <summary>The user message for a batch of facts or claims about one answer.</summary>
@@ -94,6 +114,21 @@ public sealed class AnswerGrader(IChatClient chat, int batchSize = 5)
 	/// <summary>The user message of the abstain check.</summary>
 	public static string UserPrompt(string question, string answer) => $"Question:\n{question}\n\nAnswer:\n{answer}\n";
 
+	/// <summary>The user message of the grounded check. <paramref name="context"/> is the text from <see cref="ContextText"/>.</summary>
+	public static string GroundedPrompt(string answer, string context) => $"Passages:\n{context}\n\nAnswer:\n{answer}\n";
+
+	/// <summary>The user message of the cited check.</summary>
+	public static string CitedPrompt(string sentence, string passage) => $"Sentence:\n{sentence}\n\nPassage:\n{passage}\n";
+
+	/// <summary>The passages of an answer's context as the grader reads them: numbered, with no ids, in the order the system sent them.</summary>
+	public static string ContextText(IReadOnlyList<string> passages)
+	{
+		var sb = new StringBuilder();
+		for (var i = 0; i < passages.Count; i++)
+			sb.Append("[p").Append(i + 1).Append("] ").Append(passages[i].Trim()).Append("\n\n");
+		return sb.ToString().TrimEnd();
+	}
+
 	/// <summary>The hash of everything a check sees plus the grader model and the prompt version. A verdict is reused when this matches.</summary>
 	/// <param name="check">The check name.</param>
 	/// <param name="model">The grader model.</param>
@@ -108,6 +143,12 @@ public sealed class AnswerGrader(IChatClient chat, int batchSize = 5)
 
 	/// <summary>The inputs of the abstain check, in key order.</summary>
 	public static string[] AbstainInputs(bool answerable, string question, string answer) => [answerable ? "answerable" : "unanswerable", question, answer];
+
+	/// <summary>The inputs of the grounded check, in key order: the answer, then the context text from <see cref="ContextText"/>.</summary>
+	public static string[] GroundedInputs(string answer, string context) => [answer, context];
+
+	/// <summary>The inputs of the cited check, in key order: the sentence, then the cited passage.</summary>
+	public static string[] CitedInputs(string sentence, string passage) => [sentence, passage];
 
 	// each part carries its length, so no two lists of parts write the same text
 	private static string Hash(IEnumerable<string> parts) =>
@@ -140,6 +181,20 @@ public sealed class AnswerGrader(IChatClient chat, int batchSize = 5)
 	public async Task<GradeVerdict> AbstainAsync(string question, string answer, CancellationToken cancellationToken)
 	{
 		var text = await chat.CompleteAsync(SystemPrompt(GradeChecks.Abstain), UserPrompt(question, answer), cancellationToken).ConfigureAwait(false);
+		return Parse(text, [""])[0];
+	}
+
+	/// <summary>Checks whether the passages in <paramref name="context"/> support every claim of <paramref name="answer"/>.</summary>
+	public async Task<GradeVerdict> GroundedAsync(string answer, string context, CancellationToken cancellationToken)
+	{
+		var text = await chat.CompleteAsync(SystemPrompt(GradeChecks.Grounded), GroundedPrompt(answer, context), cancellationToken).ConfigureAwait(false);
+		return Parse(text, [""])[0];
+	}
+
+	/// <summary>Checks whether <paramref name="passage"/> supports <paramref name="sentence"/>. The grader sees these two texts and nothing else.</summary>
+	public async Task<GradeVerdict> CitedAsync(string sentence, string passage, CancellationToken cancellationToken)
+	{
+		var text = await chat.CompleteAsync(SystemPrompt(GradeChecks.Cited), CitedPrompt(sentence, passage), cancellationToken).ConfigureAwait(false);
 		return Parse(text, [""])[0];
 	}
 

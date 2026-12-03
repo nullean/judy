@@ -36,11 +36,17 @@ public static class AnswerMetrics
 	/// <summary>1 when the answer to a query with <c>answerable: false</c> declines, else 0. Needs the LLM grader.</summary>
 	public const string Abstain = "abstain";
 
+	/// <summary>1 when the context supports every claim of the answer, else 0. Needs the LLM grader and context passages with text.</summary>
+	public const string Grounded = "grounded";
+
+	/// <summary>The mean share of an answer's citations whose passage supports the sentence that cites it. Needs the LLM grader, markers in the answer and context passages with text.</summary>
+	public const string Cited = "cited";
+
 	/// <summary>Every answer metric, in report order.</summary>
-	public static IReadOnlyList<string> All { get; } = [Recall, Citations, Facts, Clean, Abstain];
+	public static IReadOnlyList<string> All { get; } = [Recall, Citations, Facts, Clean, Abstain, Grounded, Cited];
 
 	/// <summary>The metrics that only the LLM grader can compute.</summary>
-	public static IReadOnlyList<string> Graded { get; } = [Facts, Clean, Abstain];
+	public static IReadOnlyList<string> Graded { get; } = [Facts, Clean, Abstain, Grounded, Cited];
 
 	/// <summary>True when <paramref name="metric"/> needs the LLM grader.</summary>
 	public static bool NeedsGrader(string metric) => Graded.Contains(metric, StringComparer.Ordinal);

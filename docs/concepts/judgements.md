@@ -66,7 +66,7 @@ gates
   FAIL success@1 0.333 < 0.500
 ```
 
-A gate may also name an answer metric: `recall` or `citations`, with no cut-off. `judy run` ignores those gates, and `judy grade` checks only those. See [In CI](../workflow/ci.md) and [Grade recorded answers](../workflow/answers.md#gates).
+A gate may also name an answer metric, such as `recall`, `citations` or `grounded`, with no cut-off. `judy run` ignores those gates, and `judy grade` checks only those. See [In CI](../workflow/ci.md) and [Grade recorded answers](../workflow/answers.md#gates).
 
 ## Answer expectations
 
