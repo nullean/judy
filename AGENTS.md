@@ -28,3 +28,18 @@ The docs and the landing page follow the sentence mechanics of ASD-STE100, adapt
 - Use one subordinate clause per sentence, and no chains of em dashes.
 - Explain a metric or a concept with a picture when one helps. Use Mermaid for flows. Link the definition of a standard term.
 - A rewrite changes prose only. Commands, options, output blocks and numbers stay as they are.
+
+## Releasing
+
+release-drafter keeps a draft release current from the labels of merged pull requests, and every pull request carries
+exactly one release label (`pr-labels.yml` enforces it). **Publishing the draft** releases: it creates the tag and runs
+`ci.yml` on it. Its `main-green` job waits for main's push run of `ci.yml` on the released commit and fails unless it
+passed. Only then are the packages packed, and the `release` job pushes them to nuget.org with trusted publishing and
+attaches them to the release. A release runs no tests of its own. macOS runs only on pushes to main, plus the osx-arm64
+AOT pack on a release. Pushing a tag on its own does nothing. In 0.x a `breaking` label bumps the minor version, and 1.0 is
+the maintainer's call. See the [releasing](.claude/skills/releasing/SKILL.md) and
+[breaking-changes](.claude/skills/breaking-changes/SKILL.md) skills, and `mise run release` for the current draft.
+
+Packages: `Nullean.Judy`, `Nullean.Judy.Elasticsearch`, and the `judy` tool (`Nullean.Judy.Cli`): one native AOT package per
+RID, a root package and a portable `any` fallback. The nuget.org trusted publishing policy names `ci.yml` and the `release`
+environment. Never publish a release (or the draft) without the owner's approval.

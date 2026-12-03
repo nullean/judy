@@ -87,3 +87,23 @@ run = "validation/wands/load.sh delete"
 [tasks.docs]
 description = "Build the documentation site and serve it on http://localhost:4000 (needs docs-builder: set DOCS_BUILDER or put it on the PATH)"
 run = "scripts/docs.sh"
+
+[tasks.release]
+description = "Open the release-drafter draft; `mise run release publish` publishes it, which releases"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+tag=$(gh release list --json tagName,isDraft --jq '[.[] | select(.isDraft)][0].tagName')
+if [ -z "$tag" ]; then
+  echo "no draft release; merge a labelled pull request to main first" >&2
+  exit 1
+fi
+if [ "${1:-}" = "publish" ]; then
+  gh release edit "$tag" --draft=false
+  echo "published $tag; the release workflow is now packing and pushing it"
+else
+  gh release view "$tag"
+  echo
+  echo "publish with: mise run release publish   (or promote the draft on github.com)"
+fi
+'''
