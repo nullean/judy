@@ -35,5 +35,5 @@ description: Grade the answers of a RAG or chat system with judy. Use when the u
 
 ## Exit codes
 
-A gate failure exits 1, a usage error exits 2 (for example no grader configured and no `--no-llm`), and an error in a
-query or the run exits 3. A non-zero exit on a CI job is the signal: do not mask it.
+A gate failure exits 1, a usage error or an invalid file exits 2 (for example no grader configured and no `--no-llm`),
+and a missing answer, a failed generation or a failed grading call exits 3. A non-zero exit on a CI job is the signal: do not mask it.
