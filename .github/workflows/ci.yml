@@ -374,7 +374,8 @@ jobs:
             "$temp/npm/nullean-judy-$platform-"*.tgz \
             "$temp"/npm/nullean-judy-[0-9]*.tgz
           ls node_modules/@nullean
-          "$GITHUB_WORKSPACE/build/smoke-cli.sh" node node_modules/@nullean/judy/bin/judy.js
+          # The smoke script changes directory, so the launcher path must be absolute.
+          "$GITHUB_WORKSPACE/build/smoke-cli.sh" node "$PWD/node_modules/@nullean/judy/bin/judy.js"
 
   # Publishing to nuget.org: publishing the release-drafter draft releases, and the packages go out only once main-green has
   # seen main's run on the released commit pass. Pushing a tag on its own publishes nothing. A failed run can be re-run:
