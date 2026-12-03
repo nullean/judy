@@ -54,8 +54,8 @@ code once per query, so a shell script can try it. If your application builds qu
   `compare --max-regression`.
 - **One binary, no runtime.** About 9 MB, native AOT. No Python environment, no notebook, no service to run.
 
-judy is pre-release: it is not on NuGet yet. Until the first release, build it with `dotnet build -c Release src/Nullean.Judy.Cli`
-(.NET 11 SDK). The rest of this page assumes `judy` is on your `PATH`.
+Install it with `dotnet tool install --global Nullean.Judy.Cli`, or build it from a checkout with
+`dotnet build -c Release src/Nullean.Judy.Cli` (.NET 11 SDK). The rest of this page assumes `judy` is on your `PATH`.
 
 ## Against your own index
 

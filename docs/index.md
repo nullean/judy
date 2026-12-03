@@ -43,5 +43,5 @@ HTTP and the run files that other tools write (TREC format). New terms? See the 
 | look up a command or an option | [Reference](reference/index.md) |
 
 :::{note}
-judy is pre-release and is not on NuGet yet. Build it from source for now: see [Getting started](getting-started/index.md).
+judy is a 0.x release. Install it with `dotnet tool install --global Nullean.Judy.Cli`: see [Getting started](getting-started/index.md).
 :::

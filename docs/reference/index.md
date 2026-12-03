@@ -10,7 +10,7 @@ For a task-shaped introduction, start with [Getting started](../getting-started/
 
 ## Known limits
 
-judy is pre-release. What is not there yet, so you do not discover it the hard way:
+judy is a 0.x release. What is not there yet, so you do not discover it the hard way:
 
 - Documents that are judged but absent from the index are not detected; they count as misses. `diagnose` flags them on `dsl` targets.
 - Imported alternates (website-search) all get grade 3.
