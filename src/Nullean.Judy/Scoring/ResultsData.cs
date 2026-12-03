@@ -65,11 +65,17 @@ public sealed class ResultsData
 	/// <summary>The means per tag, with the query count under <c>queries</c>.</summary>
 	public IReadOnlyList<KeyValuePair<string, IReadOnlyDictionary<string, double>>> ByTag { get; init; } = [];
 
+	/// <summary>True when the run covered only some queries of the set, because a filter chose them. Its means and counts are not those of the whole set.</summary>
+	public bool Partial { get; init; }
+
 	/// <summary>Each query.</summary>
 	public required IReadOnlyList<ResultItem> Items { get; init; }
 
 	/// <summary>Builds the data from a scored run. <paramref name="human"/> is the scorecard over human labels alone, when <paramref name="card"/> used more.</summary>
-	public static ResultsData From(RunResult run, Scorecard card, string labels, Scorecard? human = null) =>
+	public static ResultsData From(RunResult run, Scorecard card, string labels, Scorecard? human = null) => From(run, card, labels, human, false);
+
+	/// <summary>Builds the data from a scored run, marking it <paramref name="partial"/> when a filter chose its queries.</summary>
+	public static ResultsData From(RunResult run, Scorecard card, string labels, Scorecard? human, bool partial) =>
 		new()
 		{
 			Set = run.SetName,
@@ -82,6 +88,7 @@ public sealed class ResultsData
 			Stale = card.Queries.Count(q => q.Run.Stale),
 			Scorecard = card.Overall.Means,
 			HumanScorecard = human?.Overall.Means,
+			Partial = partial,
 			ByTag = [.. card.ByTag.Select(t => new KeyValuePair<string, IReadOnlyDictionary<string, double>>(t.Key, t.Value.Means))],
 			Items =
 			[
@@ -115,6 +122,7 @@ public sealed class ResultsData
 			Scorable = Scorable,
 			Errors = Errors,
 			Stale = Items.Count(i => ids.Contains(i.Id) && i.Stale),
+			Partial = Partial,
 			Scorecard = Scorecard,
 			HumanScorecard = HumanScorecard,
 			ByTag = ByTag,
@@ -132,6 +140,8 @@ public sealed class ResultsData
 			.Add("queries", Queries)
 			.Add("scorable", Scorable)
 			.Add("errors", Errors);
+		if (Partial)
+			root.Add("filtered", true);
 		if (Stale > 0)
 			root.Add("stale", Stale);
 		root.Add("scorecard", Means(Scorecard));
@@ -223,6 +233,7 @@ public sealed class ResultsData
 			Scorable = NeedInt("scorable"),
 			Errors = NeedInt("errors"),
 			Stale = root["stale"].AsInt("stale") ?? 0,
+			Partial = root["filtered"].AsBool("filtered") ?? false,
 			Scorecard = ReadMeans(root["scorecard"], "scorecard"),
 			HumanScorecard = root["scorecard_human"] is { } human ? ReadMeans(human, "scorecard_human") : null,
 			ByTag = tags,

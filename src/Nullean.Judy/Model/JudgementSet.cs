@@ -68,6 +68,22 @@ public sealed class JudgementSet
 	/// <summary>The metrics to report: the set's own, or the defaults for its depth.</summary>
 	public IReadOnlyList<MetricSpec> EffectiveMetrics => Metrics.Count > 0 ? Metrics : MetricSpec.Defaults(K);
 
+	/// <summary>The same set with only the queries that pass <paramref name="keep"/>, in their order. The name, depth, metrics, gates, required rank and source path stay.</summary>
+	public JudgementSet Subset(Func<JudgedQuery, bool> keep) =>
+		new()
+		{
+			Name = Name,
+			Description = Description,
+			K = K,
+			Threshold = Threshold,
+			MaxGrade = MaxGrade,
+			Metrics = Metrics,
+			RequiredRank = RequiredRank,
+			Gates = Gates,
+			Queries = [.. Queries.Where(keep)],
+			SourcePath = SourcePath,
+		};
+
 	/// <summary>Reads a set from a file.</summary>
 	/// <exception cref="FormatException">The file is not a valid set; the message names the file and line.</exception>
 	public static JudgementSet Load(string path)

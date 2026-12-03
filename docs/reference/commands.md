@@ -14,7 +14,7 @@ failed searches.
 ## `judy run <set>`
 
 Runs a judgement set against a target and prints the scorecard. Writes `{set}.{target}.results.yaml` next to the set and, when
-judy built the request, `{set}.{target}.requests.jsonl`. Appends markdown to `$GITHUB_STEP_SUMMARY` when it is set.
+judy built the request, `{set}.{target}.requests.jsonl`. With a filter it writes `.partial` files instead. Appends markdown to `$GITHUB_STEP_SUMMARY` when it is set.
 
 | Option | Meaning |
 |---|---|
@@ -26,6 +26,11 @@ judy built the request, `{set}.{target}.requests.jsonl`. Appends markdown to `$G
 | `--k <n>` | the depth, overriding the set's. It must be at least the largest `required_rank`, or `judy run` exits 2 before it searches |
 | `--concurrency <n>` | how many queries run at once (default 4) |
 | `--no-explain` | leave out the [plain-words reading](../concepts/reading-output.md) that follows the numbers |
+| `--tag <tag>` | **repeatable.** Run only queries that have the tag. `!tag` leaves the queries with that tag out. Every positive tag must be present |
+| `--query <id>` | **repeatable.** Run only these query ids |
+| `--failed <results.yaml>` | run only the queries that failed in that results file: an error, a missed required rank, or no relevant result. A query with nothing judged relevant did not fail |
+
+The three filters combine: a query must pass all of them. A filtered run writes `{set}.{target}.partial.results.yaml` and leaves the full results file as it was. It checks no gates, because a gate holds for the whole set. It still checks required ranks. See [Run part of a set](../workflow/compare.md#run-part-of-a-set).
 
 The output lists each query that missed its [required rank](../workflow/ci.md#required-ranks), with a summary line such as `required ranks: 3 of 227 queries missed`. The `json` format adds a `required_ranks` object. `judy run` exits 1 when a gate fails or a query misses its required rank. It exits 3 when a search failed.
 
@@ -44,6 +49,9 @@ losses, the most improved and regressed queries and a paired randomization test.
 | `--format text\|md\|json` | the output |
 | `--concurrency <n>` | how many queries run at once |
 | `--no-explain` | leave out the [plain-words reading](../concepts/reading-output.md) |
+| `--tag <tag>`, `--query <id>`, `--failed <results.yaml>` | as for `run`. They choose the queries of each side that runs now |
+
+A results file is not filtered. With `--tag`, `--query` or `--failed`, at least one side must be a target. A comparison with a partial side pairs the queries both sides have, and says that a side is partial.
 
 ## `judy modes <set>`
 
@@ -68,6 +76,7 @@ document text, never the request, scores or ranks. See [the judge](../llm/judgin
 | `--max-calls <n>` | the most model calls to make (default 200) |
 | `--dry-run` | say how many documents and calls it would take, and send nothing |
 | `--provider`, `--model` | the LLM, overriding `judy.yaml` |
+| `--tag <tag>`, `--query <id>`, `--failed <results.yaml>` | as for `run`. judy searches and judges only the selected queries, and `--dry-run` counts only those |
 | `--config`, `--concurrency` | as above |
 
 ## `judy review <set>`
@@ -83,7 +92,7 @@ that did not and the index mapping and settings. Writes `{set}.{target}.diagnosi
 | Option | Meaning |
 |---|---|
 | `--target <name>` | **required.** The target to run |
-| `--query <id>` | **repeatable.** Only diagnose these query ids |
+| `--query <id>` | **repeatable.** Only diagnose these query ids. `judy run`, `compare` and `judge` take the same option |
 | `--max-queries <n>` | how many of the worst queries to send (default 5) |
 | `--metric <kind@k>` | the metric that ranks the queries (default nDCG) |
 | `--dry-run` | say what would be sent, and send nothing |

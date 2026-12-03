@@ -49,6 +49,8 @@ Every query can carry `tags`. Scorecards and results files report each metric pe
 `words:1`, `words:2` and `words:3+`, by query length. The other is `mode:lexical`, `mode:semantic` or `mode:hybrid`, by how
 the query was answered (see [modes](modes.md)).
 
+`--tag` on `judy run`, `judy compare` and `judy judge` selects queries by tag. See [Run part of a set](../workflow/compare.md#run-part-of-a-set). A filter sees the tags you wrote and the `words` group. It does not see the `mode` group, because the mode depends on the run and not on the set.
+
 ## Gates
 
 `gates` maps a target name to minimum metric values. `judy run` prints each gate as `ok` or `FAIL`. It exits with code 1 when

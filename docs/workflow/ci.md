@@ -62,6 +62,8 @@ A query misses when its first relevant result ranks beyond its required rank, or
 
 Use a gate when you care about the overall level of a metric. Use a required rank when a named query must keep working. The two combine: a run fails when either one fails.
 
+A [filtered run](compare.md#run-part-of-a-set) checks required ranks and skips gates. Use `--failed` to re-run only the queries that missed.
+
 The `--format json` output has the same data under `required_ranks`: `checked`, `missed`, `errors`, `unjudged` and a `misses` list. Each entry has `id`, `q`, `required_rank` and `found_rank`, which is `null` when the query found nothing. The results file records `required_rank` on each query that has one.
 
 ## Regressions

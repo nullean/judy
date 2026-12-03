@@ -7,6 +7,7 @@ judy reads and writes plain files, so they can be committed, diffed and kept as 
 | `*.judgements.yaml` | you, `judy import`, `judy synthesize` | queries and graded judgements. See [Judgement sets](../concepts/judgements.md) |
 | `{set}.{target}.results.yaml` | `judy run` | each query's metrics and ranked ids |
 | `{set}.{target}.requests.jsonl` | `judy run` | the request judy sent for each query |
+| `{set}.{target}.partial.results.yaml`, `{set}.{target}.partial.requests.jsonl` | `judy run` with a filter | the same for the selected queries only |
 | `{set}.llm.yaml` | `judy judge` | LLM labels, kept apart from your set |
 | `{set}.{target}.diagnosis.md` | `judy diagnose` | the advisor's answer |
 | `{set}.{target}.{variant}.json` / `.esql` | `judy suggest` | a proposed template |
@@ -57,6 +58,10 @@ results:
 ### Required ranks
 
 A query with a [required rank](../concepts/judgements.md#required-ranks) carries it as `required_rank` in its entry. `first` is the rank of the first relevant document. The query misses when `first` is absent or larger than `required_rank`, unless it has an `error` or `unjudged: true`. A query with nothing judged relevant carries `unjudged: true`, and judy does not check it. Files from earlier versions have no `required_rank`, and judy reads them as before.
+
+### Partial runs
+
+A run with `--tag`, `--query` or `--failed` writes a `.partial.results.yaml` file with `filtered: true` on the first level. Its counts and means cover only the selected queries. Files without `filtered` are full runs. See [Run part of a set](../workflow/compare.md#run-part-of-a-set).
 
 ### Stale judgements
 
