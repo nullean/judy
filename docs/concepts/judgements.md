@@ -114,6 +114,9 @@ A gate holds an average for a target. A required rank holds one query. See [Requ
 ## Document ids
 
 A hit and a judgement meet by id, so the id your target returns must be the id your judgements use. For URLs and paths, the
-`docs.normalize` setting in `judy.yaml` makes both sides comparable: `lowercase`, `trailing-slash`, `strip-host` and
-`strip-host:host1,host2`. The last form strips only the listed hosts and keeps other URLs distinct (see
+`docs.normalize` setting in `judy.yaml` makes both sides comparable: `lowercase`, `trailing-slash`, `strip-fragment`,
+`strip-host` and `strip-host:host1,host2`. The last form strips only the listed hosts and keeps other URLs distinct (see
 [the `docs` mapping](targets.md#reading-hits-the-docs-mapping)). The rules apply to the set and to the results alike.
+
+The `strip-fragment` rule cuts an id at the first `#`. A RAG answer often cites a passage, such as `/docs/a#install`, while
+the judgements name the page `/docs/a`. With the rule on, both sides meet at page level.

@@ -15,10 +15,12 @@ public sealed class IdNormalizer
 	private readonly HashSet<string> _rules;
 	private readonly HashSet<string> _siteHosts = [with(StringComparer.OrdinalIgnoreCase)];
 	private readonly bool _stripAllHosts;
+	private readonly bool _stripFragment;
 
 	/// <summary>
-	/// Creates a normaliser from rule names: <c>lowercase</c>, <c>trailing-slash</c>, <c>strip-host</c> and
-	/// <c>strip-host:host1,host2</c>. The bare <c>strip-host</c> strips every http(s) host. With a host list, it strips only
+	/// Creates a normaliser from rule names: <c>lowercase</c>, <c>trailing-slash</c>, <c>strip-fragment</c>,
+	/// <c>strip-host</c> and <c>strip-host:host1,host2</c>. The rule <c>strip-fragment</c> cuts the id at the first
+	/// <c>#</c>, so a passage id such as <c>/docs/a#install</c> meets the page id <c>/docs/a</c>. The bare <c>strip-host</c> strips every http(s) host. With a host list, it strips only
 	/// those hosts and keeps other absolute URLs as <c>scheme://host/path?query</c>.
 	/// </summary>
 	/// <exception cref="FormatException">A rule name is not known, or <c>strip-host:</c> has no host.</exception>
@@ -29,6 +31,8 @@ public sealed class IdNormalizer
 		{
 			if (rule is "lowercase" or "trailing-slash")
 				_rules.Add(rule);
+			else if (rule == "strip-fragment")
+				_stripFragment = true;
 			else if (rule == StripHost)
 				_stripAllHosts = true;
 			else if (rule.StartsWith(StripHostPrefix, StringComparison.Ordinal))
@@ -40,7 +44,9 @@ public sealed class IdNormalizer
 					_siteHosts.Add(host);
 			}
 			else
-				throw new FormatException($"'{rule}' is not an id normalisation rule; use lowercase, trailing-slash, strip-host or strip-host:host1,host2.");
+				throw new FormatException(
+					$"'{rule}' is not an id normalisation rule; use lowercase, trailing-slash, strip-fragment, strip-host or strip-host:host1,host2."
+				);
 		}
 	}
 
@@ -48,6 +54,8 @@ public sealed class IdNormalizer
 	public string Normalize(string id)
 	{
 		var value = id.Trim();
+		if (_stripFragment && value.IndexOf('#') is var hash and >= 0)
+			value = value[..hash];
 		if ((_stripAllHosts || _siteHosts.Count > 0) && Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
 		{
 			if (_stripAllHosts || _siteHosts.Contains(uri.Host))

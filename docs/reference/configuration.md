@@ -57,7 +57,7 @@ How documents are read from hits.
 | `id` | the field holding the id your judgements use (read from `_source`, not `_id`) |
 | `title` | the title, for reports and the LLM |
 | `text` | a list of fields holding the text, for the LLM and the advisors |
-| `normalize` | ids are made comparable on both sides: `lowercase`, `trailing-slash`, `strip-host`, or `strip-host:host1,host2` to strip only those hosts |
+| `normalize` | ids are made comparable on both sides: `lowercase`, `trailing-slash`, `strip-fragment` (cuts the id at the first `#`, so passage ids meet page ids), `strip-host`, or `strip-host:host1,host2` to strip only those hosts |
 
 ## `judge`
 

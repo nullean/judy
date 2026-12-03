@@ -114,3 +114,8 @@ docs:
 `https://www.elastic.co/watch?v=a` into one id. To strip only your own site, list its hosts after a colon, with commas and no
 spaces: `strip-host:www.elastic.co,elastic.co`. Hosts match without regard to case. A URL on another host keeps its scheme and
 host, so `https://youtube.com/watch?v=a` stays distinct. The other rules still apply to it.
+
+`strip-fragment` removes the `#fragment` from an id: `/docs/a#install` becomes `/docs/a`, and
+`https://www.elastic.co/docs/a#x` becomes `https://www.elastic.co/docs/a`. It cuts at the first `#`. Use it when a RAG answer
+records passage ids but the judgements are per page, so that both sides meet at page level. It runs before `trailing-slash`
+and `lowercase`, so `/A/#x` becomes `/a`. An id that is only a fragment becomes an empty string.
