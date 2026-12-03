@@ -49,13 +49,13 @@ public class ImportersTests
 	}
 
 	[Test]
-	public void Every_listed_page_is_rated_top_grade_and_the_query_text_is_its_id_and_the_set_its_tag()
+	public void Every_listed_page_is_rated_top_grade_and_the_query_text_is_its_id_and_nothing_is_tagged()
 	{
 		var set = Importers.FromDocsBuilder(DocsBuilderSet, "x");
 
 		var first = set.Queries[0];
 		first.Id.Should().Be("how do I create an Elasticsearch API key");
-		first.Tags.Should().Equal("author-written-questions");
+		first.Tags.Should().BeEmpty();
 		first
 			.Ratings
 			.Select(r => (r.Key, r.Value))

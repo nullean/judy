@@ -18,7 +18,8 @@ public static class Importers
 
 	/// <summary>
 	/// Reads one docs-builder relevance set (<c>{name, description, floors, queries[{q, urls}]}</c>). A floor per search path
-	/// becomes gates named after the path: <c>first</c> is Success@1 and <c>top3</c> is Success@3.
+	/// becomes gates named after the path: <c>first</c> is Success@1 and <c>top3</c> is Success@3. The queries carry no tags: the
+	/// set's name is already on the set and on every result, so tagging each query with it would only repeat it.
 	/// </summary>
 	/// <exception cref="FormatException">The JSON is not a relevance set.</exception>
 	public static JudgementSet FromDocsBuilder(string json, string fallbackName)
@@ -56,7 +57,7 @@ public static class Importers
 			List<KeyValuePair<string, int>> ratings = [];
 			foreach (var url in item["urls"]?.AsArray() ?? [])
 				ratings.Add(new(url!.GetValue<string>(), ImportedGrade));
-			queries.Add(new JudgedQuery { Id = q, Q = q, Tags = [name], Ratings = ratings });
+			queries.Add(new JudgedQuery { Id = q, Q = q, Ratings = ratings });
 		}
 
 		return new JudgementSet { Name = name, Description = root["description"]?.GetValue<string>(), Gates = gates, Queries = queries, };
