@@ -67,6 +67,8 @@ See [In CI](../workflow/ci.md).
   keeps the higher grade, and judy says how many that was.
 - **`judy import trec`** reads TREC qrels, **`judy import docs-builder`** and **`judy import website-search`** read older judgement
   lists.
+  `import website-search` turns the `mode` column (`search`, `typeahead` or `both`) into a `surface:` tag, such as
+  `surface:typeahead`. The column names the search surface, so the tag does not start with `mode:`.
 - **`judy synthesize`** has an LLM write queries for the documents of a corpus: each document is the grade-3 answer to its own
   queries. It is quick, and it flatters retrieval, because the queries come from the documents' own words. Use it for a first
   look, then replace it with real judgements.

@@ -28,6 +28,19 @@ public class ImportersTests
 		""";
 
 	[Test]
+	public void A_website_search_mode_column_becomes_a_surface_tag_never_a_mode_tag()
+	{
+		const string csv = "query,expected_path,alternate_paths,source,mode,required_rank\n" +
+			"apm agent,/docs/apm,/docs/apm/agent|/docs/apm/other,gsc-top-url,typeahead,5\n" + "esql,/docs/esql,,gsc-top-url,both,\n";
+
+		var set = Importers.FromWebsiteSearch(csv, "ws");
+
+		set.Queries[0].Tags.Should().Contain(["source:gsc-top-url", "surface:typeahead", "rank:5"]);
+		set.Queries[1].Tags.Should().Contain("surface:both");
+		set.Queries.SelectMany(q => q.Tags).Should().NotContain(t => t.StartsWith("mode:", StringComparison.Ordinal));
+	}
+
+	[Test]
 	public void A_docs_builder_set_keeps_its_name_and_description()
 	{
 		var set = Importers.FromDocsBuilder(DocsBuilderSet, "fallback");
