@@ -28,6 +28,7 @@ toc:
     children:
       - file: index.md
       - file: compare.md
+      - file: answers.md
       - file: ci.md
       - file: dotnet-tests.md
       - file: dynamic-queries.md

@@ -38,6 +38,22 @@ gates
 
 `judy run` exits 1 when any gate fails. Set gates a little under what you measure today. A gate at the current score fails on noise. A gate far below it never fires.
 
+### Gates on answers
+
+A gate can also name an answer metric, `recall` or `citations`, with no cut-off. These gates guard the answers of a chat or RAG system, which `judy grade` checks. Each command checks only its own gates.
+
+```yaml
+gates:
+  candidate: {ndcg@10: 0.8, recall: 0.7, citations: 0.98}
+```
+
+| Command | Checks | Ignores |
+|---|---|---|
+| `judy run` | `ndcg@10` | `recall` and `citations` |
+| `judy grade` | `recall` and `citations` | `ndcg@10` |
+
+Run both commands in the job to check the whole gate list. `judy grade` exits 1 when a gate fails, and 3 when an answer is missing or generation failed. See [Grade recorded answers](answers.md#gates).
+
 ## Required ranks
 
 A gate averages over all queries, so one query can get worse while the average holds. A required rank guards a single query. It says where that query's first relevant result must rank.

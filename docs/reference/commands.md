@@ -8,8 +8,8 @@ judy --version
 ```
 
 Paths are relative to the current folder, and each command that reads a configuration takes `--config` (default `judy.yaml` in
-the current folder). Exit codes: 0 ok, 1 a gate breached, a query missed its required rank or a comparison regressed, 2 usage or an invalid file, 3 an IO error or
-failed searches.
+the current folder). Exit codes: 0 ok, 1 a gate breached, a query missed its required rank or a comparison regressed, 2 usage or an invalid file, 3 an IO error,
+failed searches, or an answer that is missing or failed.
 
 ## `judy run <set>`
 
@@ -33,6 +33,24 @@ judy built the request, `{set}.{target}.requests.jsonl`. With a filter it writes
 The three filters combine: a query must pass all of them. A filtered run writes `{set}.{target}.partial.results.yaml` and leaves the full results file as it was. It checks no gates, because a gate holds for the whole set. It still checks required ranks. See [Run part of a set](../workflow/compare.md#run-part-of-a-set).
 
 The output lists each query that missed its [required rank](../workflow/ci.md#required-ranks), with a summary line such as `required ranks: 3 of 227 queries missed`. The `json` format adds a `required_ranks` object. `judy run` exits 1 when a gate fails or a query misses its required rank. It exits 3 when a search failed.
+
+## `judy grade <set>`
+
+Checks the answers that a chat or RAG system recorded, with no model call. It reads a `{set}.{target}.answers.yaml` file and computes `recall` and `citations` for each query. It writes `{set}.{target}.grade.results.yaml` next to the set. Appends markdown to `$GITHUB_STEP_SUMMARY` when it is set. See [Grade recorded answers](../workflow/answers.md).
+
+| Option | Meaning |
+|---|---|
+| `--answers <file>` | the answers file. judy finds it when exactly one `{set}.*.answers.yaml` file sits beside the set, and says which. Otherwise the option is required, and the usage error names the candidates |
+| `--config <file>` | the configuration file, for `docs.normalize`. It is optional. The default is `judy.yaml` in the current folder, when it exists |
+| `--output <folder>` | where to write the results file (default: the set's folder) |
+| `--format text\|md\|json` | the output (default `text`) |
+| `--tag <tag>` | **repeatable.** Grade only queries that have the tag. `!tag` leaves the queries with that tag out |
+| `--query <id>` | **repeatable.** Grade only these query ids |
+| `--no-llm` | No model-graded checks exist yet, so every run is `--no-llm`. The flag is accepted so that scripts written today keep working when they do |
+
+A filtered run writes `{set}.{target}.partial.grade.results.yaml`, leaves the full file as it was and checks no gates.
+
+`judy grade` checks only the gates on answer metrics (`recall` and `citations`) for the target that wrote the answers. It ignores the gates on ranking metrics, and `judy run` ignores the gates on answer metrics. It exits 1 when a checked gate fails. It exits 3 when an answer is missing or generation failed, and that code wins over code 1. It exits 2 for a usage error or an invalid file.
 
 ## `judy compare <baseline> <candidate>`
 

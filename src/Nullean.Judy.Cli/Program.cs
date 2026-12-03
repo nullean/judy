@@ -66,6 +66,31 @@ namespace Nullean.Judy.Cli
 				.ConfigureAwait(false);
 
 		/// <summary>
+		/// Check the answers a system recorded for a judgement set, with no model call: the share of each query's relevant documents that
+		/// was in the context sent to the model (recall), and whether every cited document was in the context (citations). Writes
+		/// {set}.{target}.grade.results.yaml. Exit 1 when a gate on an answer metric is breached, 3 when an answer is missing or
+		/// generation failed. Gates on ranking metrics are not checked here; run checks those.
+		/// </summary>
+		/// <param name="set">The judgement set, *.judgements.yaml.</param>
+		/// <param name="answers">The answers file, {set}.{target}.answers.yaml. Optional when exactly one sits beside the set.</param>
+		/// <param name="config">The configuration file, for docs.normalize. Defaults to judy.yaml in the current folder when it exists.</param>
+		/// <param name="output">The folder for the results file. Defaults to the set's folder.</param>
+		/// <param name="format">text (the default), md or json.</param>
+		/// <param name="tag">Only grade queries with this tag (repeatable; !tag leaves them out). Also words:1, words:2 and words:3+. A filtered run writes {set}.{target}.partial.grade.results.yaml and checks no gates.</param>
+		/// <param name="query">Only grade these query ids (repeatable).</param>
+		/// <param name="noLlm">No model-graded checks exist yet, so every run is --no-llm; the flag is accepted so scripts written today keep working when they do.</param>
+		public static int Grade(
+			[Argument] string set,
+			string? answers = null,
+			string? config = null,
+			string? output = null,
+			string format = "text",
+			string[]? tag = null,
+			string[]? query = null,
+			bool noLlm = false
+		) => Cli().Grade(set, answers, config, output, format, tag, query, noLlm);
+
+		/// <summary>
 		/// Compare a baseline with a candidate, per query: the mean, wins and losses, the most improved and regressed queries,
 		/// and a paired randomization test. Each side is a results file, or a target to run now (which needs --set).
 		/// </summary>

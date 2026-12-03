@@ -10,6 +10,30 @@ namespace Nullean.Judy.Model;
 /// <param name="Min">The lowest acceptable value.</param>
 public sealed record Gate(string Target, MetricSpec Metric, double Min);
 
+/// <summary>
+/// A minimum an answer metric must reach for the answers of a target, checked by <c>judy grade</c>. <c>judy run</c> ignores it.
+/// </summary>
+/// <param name="Target">The target name the gate applies to, or <c>*</c> for every target.</param>
+/// <param name="Metric">The answer metric, one of <see cref="AnswerMetrics.All"/>.</param>
+/// <param name="Min">The lowest acceptable value.</param>
+public sealed record AnswerGate(string Target, string Metric, double Min);
+
+/// <summary>The metrics computed from recorded answers without a model, and the names a gate uses for them.</summary>
+public static class AnswerMetrics
+{
+	/// <summary>The share of a query's relevant documents that were in the context sent to the model.</summary>
+	public const string Recall = "recall";
+
+	/// <summary>1 when every cited document was in the context, else 0.</summary>
+	public const string Citations = "citations";
+
+	/// <summary>Every answer metric, in report order.</summary>
+	public static IReadOnlyList<string> All { get; } = [Recall, Citations];
+
+	/// <summary>The canonical name when <paramref name="text"/> names an answer metric (case-insensitive, no cut-off), else null.</summary>
+	public static string? TryName(string text) => All.FirstOrDefault(m => string.Equals(m, text, StringComparison.OrdinalIgnoreCase));
+}
+
 /// <summary>A query with the documents people judged relevant to it.</summary>
 public sealed class JudgedQuery
 {
@@ -30,6 +54,15 @@ public sealed class JudgedQuery
 
 	/// <summary>Document id to grade, in the order written.</summary>
 	public IReadOnlyList<KeyValuePair<string, int>> Ratings { get; init; } = [];
+
+	/// <summary>Facts a good answer states. Stored for a later grading phase; nothing checks them yet.</summary>
+	public IReadOnlyList<string> MustInclude { get; init; } = [];
+
+	/// <summary>Claims a good answer never makes. Stored for a later grading phase; nothing checks them yet.</summary>
+	public IReadOnlyList<string> MustNot { get; init; } = [];
+
+	/// <summary>False when the documents hold no answer, so a good system declines. Such a query has no relevant document.</summary>
+	public bool Answerable { get; init; } = true;
 }
 
 /// <summary>A set of judged queries: <c>*.judgements.yaml</c>.</summary>
@@ -56,8 +89,11 @@ public sealed class JudgementSet
 	/// <summary>The rank the first relevant result of every query must reach, unless the query sets its own. Null means queries are not checked.</summary>
 	public int? RequiredRank { get; init; }
 
-	/// <summary>Minimums per target.</summary>
+	/// <summary>Minimums per target for ranking metrics, checked by <c>judy run</c>.</summary>
 	public IReadOnlyList<Gate> Gates { get; init; } = [];
+
+	/// <summary>Minimums per target for answer metrics, checked by <c>judy grade</c>.</summary>
+	public IReadOnlyList<AnswerGate> AnswerGates { get; init; } = [];
 
 	/// <summary>The queries.</summary>
 	public required IReadOnlyList<JudgedQuery> Queries { get; init; }
@@ -80,6 +116,7 @@ public sealed class JudgementSet
 			Metrics = Metrics,
 			RequiredRank = RequiredRank,
 			Gates = Gates,
+			AnswerGates = AnswerGates,
 			Queries = [.. Queries.Where(keep)],
 			SourcePath = SourcePath,
 		};
@@ -126,23 +163,23 @@ public sealed class JudgementSet
 			metrics.Add(MetricSpec.Parse(text));
 
 		var gates = new List<Gate>();
+		var answerGates = new List<AnswerGate>();
 		if (root["gates"].AsMap("gates") is { } gateMap)
 		{
 			foreach (var (target, node) in gateMap.Entries)
 			{
 				foreach (var (metric, min) in node.AsMap($"gates.{target}")?.Entries ?? [])
 				{
-					gates.Add(
-						new Gate(
-							target,
-							MetricSpec.Parse(metric),
-							min.AsDouble($"gates.{target}.{metric}") ?? throw new FormatException($"gates.{target}.{metric} needs a number.")
-						)
-					);
+					var minimum = min.AsDouble($"gates.{target}.{metric}") ?? throw new FormatException($"gates.{target}.{metric} needs a number.");
+					if (AnswerMetrics.TryName(metric) is { } answerMetric)
+						answerGates.Add(new AnswerGate(target, answerMetric, minimum));
+					else
+						gates.Add(new Gate(target, ParseGateMetric(metric), minimum));
 				}
 			}
 		}
 
+		var threshold = root["threshold"].AsInt("threshold") ?? RankingMetrics.DefaultThreshold;
 		var queries = new List<JudgedQuery>();
 		HashSet<string> ids = [with(StringComparer.Ordinal)];
 		var list = root["queries"].AsSeq("queries") ?? throw new FormatException("The set has no queries.");
@@ -175,6 +212,12 @@ public sealed class JudgementSet
 					ratings.Add(new(doc, RankingMetrics.DefaultThreshold));
 			}
 
+			var answerable = map["answerable"].AsBool("answerable") ?? true;
+			if (!answerable && ratings.FirstOrDefault(r => r.Value >= threshold) is { Key: not null } relevant)
+				throw new FormatException(
+					$"The query '{id}' (line {map.Line}) says answerable: false but rates '{relevant.Key}' {relevant.Value}, at or above the threshold {threshold}. An unanswerable query has no relevant document; remove the rating or the answerable key."
+				);
+
 			queries.Add(new JudgedQuery
 			{
 				Id = id,
@@ -183,6 +226,9 @@ public sealed class JudgementSet
 				Tags = map["tags"].AsStringList("tags"),
 				RequiredRank = ReadRequiredRank(map["required_rank"], $"required_rank of query '{id}'", k),
 				Ratings = ratings,
+				MustInclude = ReadTexts(map["must_include"], "must_include", id),
+				MustNot = ReadTexts(map["must_not"], "must_not", id),
+				Answerable = answerable,
 			});
 		}
 
@@ -191,14 +237,47 @@ public sealed class JudgementSet
 			Name = root["name"].AsString("name") ?? Path.GetFileNameWithoutExtension(sourcePath ?? "judgements"),
 			Description = root["description"].AsString("description"),
 			K = k,
-			Threshold = root["threshold"].AsInt("threshold") ?? RankingMetrics.DefaultThreshold,
+			Threshold = threshold,
 			MaxGrade = maxGrade,
 			RequiredRank = requiredRank,
 			Metrics = metrics,
 			Gates = gates,
+			AnswerGates = answerGates,
 			Queries = queries,
 			SourcePath = sourcePath,
 		};
+	}
+
+	private static MetricSpec ParseGateMetric(string metric)
+	{
+		try
+		{
+			return MetricSpec.Parse(metric);
+		}
+		catch (FormatException e) when (!metric.Contains('@', StringComparison.Ordinal))
+		{
+			throw new FormatException($"{e.Message} A gate may also name an answer metric: {string.Join(" or ", AnswerMetrics.All)}.", e);
+		}
+	}
+
+	/// <summary>Reads a list of non-empty strings, such as <c>must_include</c>, naming the query and line of an empty one.</summary>
+	private static List<string> ReadTexts(YamlNode? node, string key, string id)
+	{
+		List<string> texts = [];
+		if (node is null or YamlScalar { IsNull: true })
+			return texts;
+		var items = node is YamlSeq seq ? seq.Items : [node];
+		foreach (var item in items)
+		{
+			var text = item.AsString($"{key} of query '{id}'");
+			if (string.IsNullOrWhiteSpace(text))
+				throw new FormatException(
+					$"{key} of query '{id}' (line {(item.Line > 0 ? item.Line : node.Line)}) has an empty entry; write the text, or leave the entry out."
+				);
+			texts.Add(text);
+		}
+
+		return texts;
 	}
 
 	/// <summary>The first query whose required rank is beyond <paramref name="k"/>, as a message, or null when every query can meet its required rank at that depth.</summary>
@@ -244,15 +323,17 @@ public sealed class JudgementSet
 			root.Add("metrics", seq);
 		}
 
-		if (Gates.Count > 0)
+		if (Gates.Count > 0 || AnswerGates.Count > 0)
 		{
 			var gates = new YamlMap();
-			foreach (var group in Gates.GroupBy(g => g.Target))
+			foreach (var target in Gates.Select(g => g.Target).Concat(AnswerGates.Select(g => g.Target)).Distinct(StringComparer.Ordinal))
 			{
 				var inner = new YamlMap();
-				foreach (var gate in group)
+				foreach (var gate in Gates.Where(g => g.Target == target))
 					inner.Add(gate.Metric.Name, gate.Min);
-				gates.Add(group.Key, inner);
+				foreach (var gate in AnswerGates.Where(g => g.Target == target))
+					inner.Add(gate.Metric, gate.Min);
+				gates.Add(target, inner);
 			}
 
 			root.Add("gates", gates);
@@ -277,6 +358,10 @@ public sealed class JudgementSet
 
 			if (query.RequiredRank is { } queryRank)
 				map.Add("required_rank", queryRank);
+			if (!query.Answerable)
+				map.Add("answerable", false);
+			AddTexts(map, "must_include", query.MustInclude);
+			AddTexts(map, "must_not", query.MustNot);
 			var ratings = new YamlMap();
 			foreach (var (doc, grade) in query.Ratings)
 				ratings.Add(doc, grade);
@@ -286,5 +371,15 @@ public sealed class JudgementSet
 
 		root.Add("queries", queries);
 		return YamlText.Write(root);
+	}
+
+	private static void AddTexts(YamlMap map, string key, IReadOnlyList<string> texts)
+	{
+		if (texts.Count == 0)
+			return;
+		var seq = new YamlSeq();
+		foreach (var text in texts)
+			seq.Add(text);
+		map.Add(key, seq);
 	}
 }

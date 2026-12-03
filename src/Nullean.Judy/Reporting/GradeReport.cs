@@ -1,0 +1,157 @@
+using System.Globalization;
+using System.Text;
+using Nullean.Judy.Grading;
+
+namespace Nullean.Judy.Reporting;
+
+/// <summary>Renders the answers checked by <c>judy grade</c> as plain text or Markdown. Text carries no colour and no absolute paths.</summary>
+public static class GradeReport
+{
+	/// <summary>The checks as plain text.</summary>
+	public static string Text(GradeResults results, IReadOnlyList<AnswerGateResult> gates, int maxMisses = 10)
+	{
+		var sb = new StringBuilder();
+		sb.Append("set ").Append(results.Set).Append("  target ").Append(results.Target);
+		if (results.Model is not null)
+			sb.Append("  model ").Append(results.Model);
+		sb.Append('\n').Append("queries ").Append(results.Queries);
+		if (results.Errors > 0)
+			sb.Append(" (").Append(results.Errors).Append(" FAILED)");
+		sb.Append("\n\n");
+		Table(sb, "all", results.Scorecard);
+		foreach (var (tag, means) in results.ByTag)
+			Table(sb, "tag " + tag, means);
+
+		if (gates.Count > 0)
+		{
+			sb.Append("gates\n");
+			foreach (var g in gates)
+				sb
+					.Append(g.Passed ? "  ok   " : "  FAIL ")
+					.Append(g.Gate.Metric)
+					.Append(' ')
+					.Append(Fmt(g.Actual))
+					.Append(g.Passed ? " >= " : " < ")
+					.Append(Fmt(g.Gate.Min))
+					.Append('\n');
+			sb.Append('\n');
+		}
+
+		var missing = results.Items.Where(i => i.Missing.Count > 0).ToList();
+		if (missing.Count > 0)
+		{
+			sb.Append("relevant documents missing from the context (").Append(missing.Count).Append(" queries)\n");
+			foreach (var item in missing.Take(maxMisses))
+				sb.Append("  ").Append(item.Q).Append(": ").Append(string.Join(", ", item.Missing)).Append('\n');
+			More(sb, missing.Count, maxMisses);
+			sb.Append('\n');
+		}
+
+		var bad = results.Items.Where(i => i.BadCitations.Count > 0).ToList();
+		if (bad.Count > 0)
+		{
+			sb.Append("citations that are not in the context (").Append(bad.Count).Append(" queries)\n");
+			foreach (var item in bad.Take(maxMisses))
+				sb.Append("  ").Append(item.Q).Append(": ").Append(string.Join(", ", item.BadCitations)).Append('\n');
+			More(sb, bad.Count, maxMisses);
+			sb.Append('\n');
+		}
+
+		var errors = results.Items.Where(i => i.Error is not null).ToList();
+		if (errors.Count > 0)
+		{
+			sb.Append("errors, left out of every mean (").Append(errors.Count).Append(")\n");
+			foreach (var item in errors.Take(maxMisses))
+				sb.Append("  ").Append(item.Q).Append(": ").Append(item.Error).Append('\n');
+			More(sb, errors.Count, maxMisses);
+		}
+
+		return sb.ToString();
+	}
+
+	/// <summary>The checks as Markdown, for a GitHub step summary.</summary>
+	public static string Markdown(GradeResults results, IReadOnlyList<AnswerGateResult> gates, int maxMisses = 10)
+	{
+		var sb = new StringBuilder();
+		sb.Append("### ").Append(results.Set).Append(" answers from ").Append(results.Target).Append("\n\n");
+		sb.Append(results.Queries).Append(" queries");
+		if (results.Model is not null)
+			sb.Append(", model: ").Append(results.Model);
+		if (results.Errors > 0)
+			sb.Append(", **").Append(results.Errors).Append(" failed**");
+		sb.Append("\n\n| metric | all |");
+		foreach (var (tag, _) in results.ByTag)
+			sb.Append(" `").Append(tag).Append("` |");
+		sb.Append("\n|---|---|");
+		foreach (var _ in results.ByTag)
+			sb.Append("---|");
+		sb.Append('\n');
+		foreach (var (metric, value) in results.Scorecard)
+		{
+			sb.Append("| ").Append(metric).Append(" | ").Append(Fmt(value)).Append(" |");
+			foreach (var (_, means) in results.ByTag)
+				sb.Append(' ').Append(means.TryGetValue(metric, out var v) ? Fmt(v) : "-").Append(" |");
+			sb.Append('\n');
+		}
+
+		if (gates.Count > 0)
+		{
+			sb.Append("\n| gate | value | minimum | |\n|---|---|---|---|\n");
+			foreach (var g in gates)
+				sb
+					.Append("| ")
+					.Append(g.Gate.Metric)
+					.Append(" | ")
+					.Append(Fmt(g.Actual))
+					.Append(" | ")
+					.Append(Fmt(g.Gate.Min))
+					.Append(" | ")
+					.Append(g.Passed ? "pass" : "**FAIL**")
+					.Append(" |\n");
+		}
+
+		Details(
+			sb,
+			"queries with a relevant document missing from the context",
+			[.. results.Items.Where(i => i.Missing.Count > 0).Select(i => (i.Q, string.Join(", ", i.Missing)))],
+			maxMisses
+		);
+		Details(
+			sb,
+			"queries with a citation that is not in the context",
+			[.. results.Items.Where(i => i.BadCitations.Count > 0).Select(i => (i.Q, string.Join(", ", i.BadCitations)))],
+			maxMisses
+		);
+		Details(sb, "errors, left out of every mean", [.. results.Items.Where(i => i.Error is not null).Select(i => (i.Q, i.Error!))], maxMisses);
+		return sb.ToString();
+	}
+
+	private static void Details(StringBuilder sb, string title, List<(string Q, string Text)> rows, int max)
+	{
+		if (rows.Count == 0)
+			return;
+		sb.Append("\n<details><summary>").Append(rows.Count).Append(' ').Append(title).Append("</summary>\n\n");
+		foreach (var (q, text) in rows.Take(max))
+			sb.Append("- ").Append(q).Append(": ").Append(text).Append('\n');
+		if (rows.Count > max)
+			sb.Append("- ... and ").Append(rows.Count - max).Append(" more\n");
+		sb.Append("\n</details>\n");
+	}
+
+	private static void More(StringBuilder sb, int count, int max)
+	{
+		if (count > max)
+			sb.Append("  ... and ").Append(count - max).Append(" more\n");
+	}
+
+	private static void Table(StringBuilder sb, string title, IReadOnlyDictionary<string, double> means)
+	{
+		sb.Append(title).Append('\n');
+		var width = means.Keys.Select(k => k.Length).DefaultIfEmpty(0).Max();
+		foreach (var (metric, value) in means)
+			sb.Append("  ").Append(metric.PadRight(width)).Append("  ").Append(Fmt(value)).Append('\n');
+		sb.Append('\n');
+	}
+
+	private static string Fmt(double? value) => value is { } v ? v.ToString("0.000", CultureInfo.InvariantCulture) : "n/a";
+}
