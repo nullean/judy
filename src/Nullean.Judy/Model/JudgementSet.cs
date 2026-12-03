@@ -313,6 +313,8 @@ public sealed class JudgementSet
 		if (Description is not null)
 			root.Add("description", Description);
 		root.Add("k", K);
+		if (Threshold != RankingMetrics.DefaultThreshold)
+			root.Add("threshold", Threshold);
 		if (RequiredRank is { } required)
 			root.Add("required_rank", required);
 		if (Metrics.Count > 0)
