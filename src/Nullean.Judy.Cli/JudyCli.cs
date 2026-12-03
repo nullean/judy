@@ -24,7 +24,7 @@ internal static class ExitCode
 {
 	public const int Ok = 0;
 
-	/// <summary>A gate was breached, or a comparison regressed past the allowed amount.</summary>
+	/// <summary>A gate was breached, a query missed its required rank, or a comparison regressed past the allowed amount.</summary>
 	public const int Failed = 1;
 
 	/// <summary>Bad usage, or a configuration or judgement file that is not valid.</summary>
@@ -62,19 +62,25 @@ internal sealed class JudyCli(
 		int? k,
 		int concurrency,
 		CancellationToken cancellationToken,
-		bool explain = true
+		bool explain = true,
+		string[]? tags = null,
+		string[]? queryIds = null,
+		string? failedPath = null
 	) =>
 		await Guard(async () =>
 		{
 			CheckFormat(format);
-			var (config, set, cache) = Load(setPath, configPath);
-			var executed = await ExecuteAsync(config, set, cache, targetSpec, labels, k, concurrency, cancellationToken).ConfigureAwait(false);
+			var (config, fullSet, cache) = Load(setPath, configPath);
+			var (set, filtered) = Select(fullSet, tags, queryIds, failedPath);
+			if (set is null)
+				return ExitCode.Ok;
+			var executed = await ExecuteAsync(config, set, cache, targetSpec, labels, k, concurrency, cancellationToken, filtered).ConfigureAwait(false);
 
 			var directory = outputDirectory is null
 				? Path.GetDirectoryName(Path.GetFullPath(Path.Combine(currentDirectory, setPath)))!
 				: Path.GetFullPath(Path.Combine(currentDirectory, outputDirectory));
 			Directory.CreateDirectory(directory);
-			var stem = StemOf(setPath) + "." + Sanitize(targetSpec);
+			var stem = StemOf(setPath) + "." + Sanitize(targetSpec) + (filtered ? ".partial" : "");
 			var resultsPath = Path.Combine(directory, stem + ".results.yaml");
 			Write(resultsPath, executed.Data.ToYaml());
 			var requests = executed.Run.Queries.Where(q => q.RequestJson is not null).ToList();
@@ -89,21 +95,24 @@ internal sealed class JudyCli(
 					)
 				);
 
-			var gates = executed.Card.Evaluate(set, executed.Run.TargetName);
+			IReadOnlyList<GateResult> gates = filtered ? [] : executed.Card.Evaluate(set, executed.Run.TargetName);
+			if (filtered && set.Gates.Any(g => g.Target == "*" || g.Target == executed.Run.TargetName))
+				error.WriteLine("note: this run is filtered, and the gates hold for the whole set, so they are not checked. Required ranks are checked.");
+			var ranks = RequiredRankResult.Evaluate(executed.Data.Items);
 			var misses = executed.Data.Items.Where(i => i.Error is null && i.FirstRelevantRank is null && i.Metrics.Count > 0).ToList();
-			PrintScorecard(format, executed.Data, gates, misses, explain);
-			error.WriteLine($"wrote {Relative(resultsPath)}");
+			PrintScorecard(format, executed.Data, gates, misses, explain, ranks);
+			error.WriteLine(filtered ? $"wrote {Relative(resultsPath)} (a partial run; the full results file is untouched)" : $"wrote {Relative(resultsPath)}");
 
 			if (environment("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary && format != "json")
 				File.AppendAllText(
 					summary,
-					ReportWriter.Markdown(executed.Data, gates, misses) +
+					ReportWriter.Markdown(executed.Data, gates, misses, ranks: ranks) +
 						(explain ? PlainWords.Markdown(PlainWords.Scorecard(executed.Data, gates, misses)) : "") + "\n"
 				);
 
 			if (executed.Data.Errors > 0)
 				return ExitCode.Io;
-			return gates.Any(g => !g.Passed) ? ExitCode.Failed : ExitCode.Ok;
+			return gates.Any(g => !g.Passed) || !ranks.Passed ? ExitCode.Failed : ExitCode.Ok;
 		}).ConfigureAwait(false);
 
 	/// <summary>Compares two runs of a set: each side is a results file, or a target to run now.</summary>
@@ -118,7 +127,10 @@ internal sealed class JudyCli(
 		string format,
 		int concurrency,
 		CancellationToken cancellationToken,
-		bool explain = true
+		bool explain = true,
+		string[]? tags = null,
+		string[]? queryIds = null,
+		string? failedPath = null
 	) =>
 		await Guard(async () =>
 		{
@@ -126,6 +138,21 @@ internal sealed class JudyCli(
 			JudyConfig? config = null;
 			JudgementSet? set = null;
 			JudgeCache? cache = null;
+			var filtered = false;
+			var runsNow = !File.Exists(Resolve(baseline)) || !File.Exists(Resolve(candidate));
+			var hasFilter = tags is { Length: > 0 } || queryIds is { Length: > 0 } || failedPath is not null;
+			if (hasFilter && !runsNow)
+				throw new FormatException(
+					"--tag, --query and --failed choose the queries a side runs now, and both sides are results files. Compare a target with a results file, or leave the options out."
+				);
+			if (hasFilter && setPath is not null)
+			{
+				var (c0, full, cache0) = Load(setPath, configPath);
+				var (picked, isFiltered) = Select(full, tags, queryIds, failedPath);
+				if (picked is null)
+					return ExitCode.Ok;
+				(config, set, cache, filtered) = (c0, picked, cache0, isFiltered);
+			}
 
 			async Task<ResultsData> Side(string spec)
 			{
@@ -135,7 +162,7 @@ internal sealed class JudyCli(
 					throw new FormatException($"'{spec}' is not a results file, so it is run as a target, which needs the judgement set: pass --set.");
 				if (config is null)
 					(config, set, cache) = Load(setPath, configPath);
-				return (await ExecuteAsync(config, set!, cache!, spec, labels, null, concurrency, cancellationToken).ConfigureAwait(false)).Data;
+				return (await ExecuteAsync(config, set!, cache!, spec, labels, null, concurrency, cancellationToken, filtered).ConfigureAwait(false)).Data;
 			}
 
 			var b = await Side(baseline).ConfigureAwait(false);
@@ -272,12 +299,18 @@ internal sealed class JudyCli(
 		int maxCalls,
 		bool dryRun,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		string[]? tags = null,
+		string[]? queryIds = null,
+		string? failedPath = null
 	) =>
 		await Guard(async () =>
 		{
-			var (config, set, cache) = Load(setPath, configPath);
-			var executed = await ExecuteAsync(config, set, cache, targetSpec, "human", null, concurrency, cancellationToken).ConfigureAwait(false);
+			var (config, fullSet, cache) = Load(setPath, configPath);
+			var (set, filtered) = Select(fullSet, tags, queryIds, failedPath);
+			if (set is null)
+				return ExitCode.Ok;
+			var executed = await ExecuteAsync(config, set, cache, targetSpec, "human", null, concurrency, cancellationToken, filtered).ConfigureAwait(false);
 			var judge = _createJudge(config, provider, model);
 			var report = await JudgeRunner.RunAsync(
 				set,
@@ -872,12 +905,13 @@ internal sealed class JudyCli(
 		string labels,
 		int? k,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool partial = false
 	)
 	{
 		var targetConfig = config.Target(targetSpec);
 		await using var target = _createTarget(config, targetConfig);
-		return await ExecuteOnAsync(config, set, cache, target, targetConfig.Params, labels, k, concurrency, cancellationToken).ConfigureAwait(false);
+		return await ExecuteOnAsync(config, set, cache, target, targetConfig.Params, labels, k, concurrency, cancellationToken, partial).ConfigureAwait(false);
 	}
 
 	private async Task<Executed> ExecuteOnAsync(
@@ -889,11 +923,14 @@ internal sealed class JudyCli(
 		string labels,
 		int? k,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool partial = false
 	)
 	{
 		if (labels is not ("human" or "all"))
 			throw new FormatException("--labels must be human or all.");
+		if (set.RequiredRankBeyond(k ?? set.K) is { } beyond)
+			throw new FormatException(beyond);
 		var clock = Stopwatch.StartNew();
 		var run = await SetRunner.RunAsync(
 			set,
@@ -916,8 +953,43 @@ internal sealed class JudyCli(
 		Scorecard? human = null;
 		if (book.HasLlmLabels)
 			human = Scorecard.Compute(set, run, LabelBook.Create(set, config.Normalizer, null, includeLlm: false));
-		var data = ResultsData.From(run, card, book.HasLlmLabels ? "human+llm" : "human", human);
+		var data = ResultsData.From(run, card, book.HasLlmLabels ? "human+llm" : "human", human, partial);
 		return new Executed(data, run, card);
+	}
+
+	/// <summary>
+	/// Applies --tag, --query and --failed. Returns the set to run and whether it is a subset, or a null set when nothing needs to run
+	/// (a --failed results file with no failures), after saying so.
+	/// </summary>
+	private (JudgementSet? Set, bool Filtered) Select(JudgementSet set, string[]? tags, string[]? queryIds, string? failedPath)
+	{
+		HashSet<string>? failed = null;
+		if (failedPath is not null)
+		{
+			var path = Resolve(failedPath);
+			if (!File.Exists(path))
+				throw new FormatException($"--failed names {failedPath}, which is not a results file that exists.");
+			var all = QueryFilter.FailedIn(ResultsData.Load(path).Items).ToList();
+			var known = set.Queries.Select(q => q.Id).ToHashSet(StringComparer.Ordinal);
+			var outside = all.Where(id => !known.Contains(id)).ToList();
+			if (outside.Count > 0)
+				error.WriteLine(
+					$"note: {outside.Count} failed {(outside.Count == 1 ? "query" : "queries")} in {failedPath} {(outside.Count == 1 ? "is" : "are")} not in the set and ignored: {string.Join(", ", outside)}"
+				);
+			failed = all.Where(known.Contains).ToHashSet(StringComparer.Ordinal);
+			if (failed.Count == 0)
+			{
+				output.WriteLine($"no failed queries in {failedPath}");
+				return (null, true);
+			}
+		}
+
+		var filter = new QueryFilter { Ids = queryIds ?? [], Tags = tags ?? [], FailedIds = failed };
+		if (filter.IsEmpty)
+			return (set, false);
+		var subset = filter.Apply(set);
+		error.WriteLine($"filtered: {subset.Queries.Count} of {set.Queries.Count} queries");
+		return (subset, true);
 	}
 
 	private (JudyConfig Config, JudgementSet Set, JudgeCache Cache) Load(string setPath, string? configPath, bool needConfig = true)
@@ -935,27 +1007,34 @@ internal sealed class JudyCli(
 		return (JudyConfig.Load(path), set, cache);
 	}
 
-	private void PrintScorecard(string format, ResultsData data, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses, bool explain)
+	private void PrintScorecard(
+		string format,
+		ResultsData data,
+		IReadOnlyList<GateResult> gates,
+		IReadOnlyList<ResultItem> misses,
+		bool explain,
+		RequiredRankResult ranks
+	)
 	{
 		switch (format)
 		{
 			case "json":
-				output.WriteLine(ScorecardJson(data, gates, misses).ToJsonString(Indented));
+				output.WriteLine(ScorecardJson(data, gates, misses, ranks).ToJsonString(Indented));
 				break;
 			case "md":
-				output.Write(ReportWriter.Markdown(data, gates, misses));
+				output.Write(ReportWriter.Markdown(data, gates, misses, ranks: ranks));
 				if (explain)
 					output.Write(PlainWords.Markdown(PlainWords.Scorecard(data, gates, misses)));
 				break;
 			default:
-				output.Write(ReportWriter.Text(data, gates, misses));
+				output.Write(ReportWriter.Text(data, gates, misses, ranks: ranks));
 				if (explain)
 					output.Write(PlainWords.Text(PlainWords.Scorecard(data, gates, misses)));
 				break;
 		}
 	}
 
-	private static JsonObject ScorecardJson(ResultsData data, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses)
+	private static JsonObject ScorecardJson(ResultsData data, IReadOnlyList<GateResult> gates, IReadOnlyList<ResultItem> misses, RequiredRankResult required)
 	{
 		static JsonObject Means(IReadOnlyDictionary<string, double> values)
 		{
@@ -980,6 +1059,9 @@ internal sealed class JudyCli(
 					["passed"] = g.Passed
 				}
 			);
+		var requiredMisses = new JsonArray();
+		foreach (var m in required.Misses)
+			requiredMisses.Add((JsonNode)new JsonObject { ["id"] = m.Id, ["q"] = m.Q, ["required_rank"] = m.RequiredRank, ["found_rank"] = m.FoundRank });
 		var missArray = new JsonArray();
 		var staleArray = new JsonArray();
 		foreach (var m in misses)
@@ -997,6 +1079,14 @@ internal sealed class JudyCli(
 			["scorecard"] = Means(data.Scorecard),
 			["by_tag"] = tags,
 			["gates"] = gateArray,
+			["required_ranks"] = new JsonObject
+			{
+				["checked"] = required.Checked,
+				["missed"] = required.Misses.Count,
+				["errors"] = required.Errors,
+				["unjudged"] = required.Unjudged,
+				["misses"] = requiredMisses
+			},
 			["misses"] = missArray,
 			["stale_judgements"] = staleArray,
 		};
@@ -1025,6 +1115,7 @@ internal sealed class JudyCli(
 			["p_value"] = c.PValue,
 			["requests_changed"] = c.RequestsChanged,
 			["unpaired"] = c.Unpaired,
+			["partial_warning"] = c.PartialWarning,
 			["labels_warning"] = c.LabelsWarning,
 			["judged_warning"] = c.JudgedWarning,
 			["improved"] = improved,

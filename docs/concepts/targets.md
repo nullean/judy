@@ -109,3 +109,8 @@ docs:
 ```
 
 `id` is read from the document's `_source` (or a returned field), not from `_id`, so judgements can use any stable key.
+
+`strip-host` removes the scheme and host from every absolute http(s) URL. That merges `https://youtube.com/watch?v=a` and
+`https://www.elastic.co/watch?v=a` into one id. To strip only your own site, list its hosts after a colon, with commas and no
+spaces: `strip-host:www.elastic.co,elastic.co`. Hosts match without regard to case. A URL on another host keeps its scheme and
+host, so `https://youtube.com/watch?v=a` stays distinct. The other rules still apply to it.

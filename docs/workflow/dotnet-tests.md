@@ -48,6 +48,17 @@ if (gates.Any(g => !g.Passed))
     throw new Exception(ReportWriter.Text(results, gates, misses));
 ```
 
+## Fail on a required rank
+
+`RequiredRankResult.Evaluate` checks each query against its [required rank](ci.md#required-ranks). A query whose search failed counts as an error, not a miss.
+
+```csharp
+var ranks = RequiredRankResult.Evaluate(results.Items);
+
+if (!ranks.Passed)
+    throw new Exception(string.Join("\n", ranks.Misses.Select(m => $"{m.Q}: needs rank {m.RequiredRank}, found {m.FoundRank?.ToString() ?? "nothing"}")));
+```
+
 The report text has no colour and no absolute paths, so it reads well in a test failure.
 
 ## Compare with an accepted run

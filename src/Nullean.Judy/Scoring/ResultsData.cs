@@ -13,6 +13,8 @@ namespace Nullean.Judy.Scoring;
 /// <param name="Mode">How the query was retrieved: lexical, semantic, hybrid or unknown.</param>
 /// <param name="Hits">The returned documents as marks, such as <c>3 /docs/a</c>.</param>
 /// <param name="Stale">True when every relevant document of the query is missing from the index.</param>
+/// <param name="RequiredRank">The rank the first relevant document must reach, or null when the query is not checked.</param>
+/// <param name="Unjudged">True when the query has a required rank but nothing is judged relevant for it, so the rank cannot be checked.</param>
 public sealed record ResultItem(
 	string Id,
 	string Q,
@@ -22,7 +24,9 @@ public sealed record ResultItem(
 	IReadOnlyDictionary<string, double> Metrics,
 	IReadOnlyList<string> Hits,
 	string? Mode = null,
-	bool Stale = false
+	bool Stale = false,
+	int? RequiredRank = null,
+	bool Unjudged = false
 );
 
 /// <summary>A run in the form of <c>{set}.{target}.results.yaml</c>: the run artifact, the baseline for a comparison and the file to snapshot.</summary>
@@ -61,11 +65,17 @@ public sealed class ResultsData
 	/// <summary>The means per tag, with the query count under <c>queries</c>.</summary>
 	public IReadOnlyList<KeyValuePair<string, IReadOnlyDictionary<string, double>>> ByTag { get; init; } = [];
 
+	/// <summary>True when the run covered only some queries of the set, because a filter chose them. Its means and counts are not those of the whole set.</summary>
+	public bool Partial { get; init; }
+
 	/// <summary>Each query.</summary>
 	public required IReadOnlyList<ResultItem> Items { get; init; }
 
 	/// <summary>Builds the data from a scored run. <paramref name="human"/> is the scorecard over human labels alone, when <paramref name="card"/> used more.</summary>
-	public static ResultsData From(RunResult run, Scorecard card, string labels, Scorecard? human = null) =>
+	public static ResultsData From(RunResult run, Scorecard card, string labels, Scorecard? human = null) => From(run, card, labels, human, false);
+
+	/// <summary>Builds the data from a scored run, marking it <paramref name="partial"/> when a filter chose its queries.</summary>
+	public static ResultsData From(RunResult run, Scorecard card, string labels, Scorecard? human, bool partial) =>
 		new()
 		{
 			Set = run.SetName,
@@ -78,6 +88,7 @@ public sealed class ResultsData
 			Stale = card.Queries.Count(q => q.Run.Stale),
 			Scorecard = card.Overall.Means,
 			HumanScorecard = human?.Overall.Means,
+			Partial = partial,
 			ByTag = [.. card.ByTag.Select(t => new KeyValuePair<string, IReadOnlyDictionary<string, double>>(t.Key, t.Value.Means))],
 			Items =
 			[
@@ -91,7 +102,9 @@ public sealed class ResultsData
 						s.Metrics,
 						s.Marks,
 						s.Run.Mode,
-						s.Run.Stale
+						s.Run.Stale,
+						s.RequiredRank,
+						s.RequiredRank is not null && !s.Scorable
 					)
 				),
 			],
@@ -109,6 +122,7 @@ public sealed class ResultsData
 			Scorable = Scorable,
 			Errors = Errors,
 			Stale = Items.Count(i => ids.Contains(i.Id) && i.Stale),
+			Partial = Partial,
 			Scorecard = Scorecard,
 			HumanScorecard = HumanScorecard,
 			ByTag = ByTag,
@@ -126,6 +140,8 @@ public sealed class ResultsData
 			.Add("queries", Queries)
 			.Add("scorable", Scorable)
 			.Add("errors", Errors);
+		if (Partial)
+			root.Add("filtered", true);
 		if (Stale > 0)
 			root.Add("stale", Stale);
 		root.Add("scorecard", Means(Scorecard));
@@ -153,6 +169,10 @@ public sealed class ResultsData
 				map.Add("error", item.Error);
 			if (item.Stale)
 				map.Add("stale", true);
+			if (item.RequiredRank is { } required)
+				map.Add("required_rank", required);
+			if (item.Unjudged)
+				map.Add("unjudged", true);
 			if (item.FirstRelevantRank is { } first)
 				map.Add("first", first);
 			map.Add("metrics", Means(item.Metrics));
@@ -196,7 +216,9 @@ public sealed class ResultsData
 					ReadMeans(map["metrics"], "metrics"),
 					map["hits"].AsStringList("hits"),
 					map["mode"].AsString("mode"),
-					map["stale"].AsBool("stale") ?? false
+					map["stale"].AsBool("stale") ?? false,
+					ReadRequiredRank(map["required_rank"], id, map.Line),
+					map["unjudged"].AsBool("unjudged") ?? false
 				)
 			);
 		}
@@ -211,6 +233,7 @@ public sealed class ResultsData
 			Scorable = NeedInt("scorable"),
 			Errors = NeedInt("errors"),
 			Stale = root["stale"].AsInt("stale") ?? 0,
+			Partial = root["filtered"].AsBool("filtered") ?? false,
 			Scorecard = ReadMeans(root["scorecard"], "scorecard"),
 			HumanScorecard = root["scorecard_human"] is { } human ? ReadMeans(human, "scorecard_human") : null,
 			ByTag = tags,
@@ -229,6 +252,12 @@ public sealed class ResultsData
 		{
 			throw new FormatException($"{path}: {e.Message}", e);
 		}
+	}
+
+	private static int? ReadRequiredRank(YamlNode? node, string id, int line)
+	{
+		var rank = node.AsInt("required_rank");
+		return rank is < 1 ? throw new FormatException($"The result '{id}' (line {line}) has a required_rank of {rank}; it must be 1 or more.") : rank;
 	}
 
 	private static YamlMap Means(IReadOnlyDictionary<string, double> values)

@@ -28,6 +28,21 @@ public class ImportersTests
 		""";
 
 	[Test]
+	public void A_website_search_mode_column_becomes_a_surface_tag_never_a_mode_tag()
+	{
+		const string csv = "query,expected_path,alternate_paths,source,mode,required_rank\n" +
+			"apm agent,/docs/apm,/docs/apm/agent|/docs/apm/other,gsc-top-url,typeahead,5\n" + "esql,/docs/esql,,gsc-top-url,both,\n";
+
+		var set = Importers.FromWebsiteSearch(csv, "ws");
+
+		set.Queries[0].Tags.Should().Contain(["source:gsc-top-url", "surface:typeahead"]);
+		set.Queries[0].RequiredRank.Should().Be(5);
+		set.Queries.SelectMany(q => q.Tags).Should().NotContain(t => t.StartsWith("rank:", StringComparison.Ordinal));
+		set.Queries[1].Tags.Should().Contain("surface:both");
+		set.Queries.SelectMany(q => q.Tags).Should().NotContain(t => t.StartsWith("mode:", StringComparison.Ordinal));
+	}
+
+	[Test]
 	public void A_docs_builder_set_keeps_its_name_and_description()
 	{
 		var set = Importers.FromDocsBuilder(DocsBuilderSet, "fallback");
@@ -49,13 +64,13 @@ public class ImportersTests
 	}
 
 	[Test]
-	public void Every_listed_page_is_rated_top_grade_and_the_query_text_is_its_id_and_the_set_its_tag()
+	public void Every_listed_page_is_rated_top_grade_and_the_query_text_is_its_id_and_nothing_is_tagged()
 	{
 		var set = Importers.FromDocsBuilder(DocsBuilderSet, "x");
 
 		var first = set.Queries[0];
 		first.Id.Should().Be("how do I create an Elasticsearch API key");
-		first.Tags.Should().Equal("author-written-questions");
+		first.Tags.Should().BeEmpty();
 		first
 			.Ratings
 			.Select(r => (r.Key, r.Value))

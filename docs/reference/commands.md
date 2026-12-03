@@ -8,13 +8,13 @@ judy --version
 ```
 
 Paths are relative to the current folder, and each command that reads a configuration takes `--config` (default `judy.yaml` in
-the current folder). Exit codes: 0 ok, 1 a gate breached or a comparison regressed, 2 usage or an invalid file, 3 an IO error or
+the current folder). Exit codes: 0 ok, 1 a gate breached, a query missed its required rank or a comparison regressed, 2 usage or an invalid file, 3 an IO error or
 failed searches.
 
 ## `judy run <set>`
 
 Runs a judgement set against a target and prints the scorecard. Writes `{set}.{target}.results.yaml` next to the set and, when
-judy built the request, `{set}.{target}.requests.jsonl`. Appends markdown to `$GITHUB_STEP_SUMMARY` when it is set.
+judy built the request, `{set}.{target}.requests.jsonl`. With a filter it writes `.partial` files instead. Appends markdown to `$GITHUB_STEP_SUMMARY` when it is set.
 
 | Option | Meaning |
 |---|---|
@@ -23,9 +23,16 @@ judy built the request, `{set}.{target}.requests.jsonl`. Appends markdown to `$G
 | `--output <folder>` | where to write the results file (default: the set's folder) |
 | `--format text\|md\|json` | the output (default `text`) |
 | `--labels all\|human` | `all` counts cached LLM labels where no human rating exists; `human` ignores them |
-| `--k <n>` | the depth, overriding the set's |
+| `--k <n>` | the depth, overriding the set's. It must be at least the largest `required_rank`, or `judy run` exits 2 before it searches |
 | `--concurrency <n>` | how many queries run at once (default 4) |
 | `--no-explain` | leave out the [plain-words reading](../concepts/reading-output.md) that follows the numbers |
+| `--tag <tag>` | **repeatable.** Run only queries that have the tag. `!tag` leaves the queries with that tag out. Every positive tag must be present |
+| `--query <id>` | **repeatable.** Run only these query ids |
+| `--failed <results.yaml>` | run only the queries that failed in that results file: an error, a missed required rank, or no relevant result. A query with nothing judged relevant did not fail |
+
+The three filters combine: a query must pass all of them. A filtered run writes `{set}.{target}.partial.results.yaml` and leaves the full results file as it was. It checks no gates, because a gate holds for the whole set. It still checks required ranks. See [Run part of a set](../workflow/compare.md#run-part-of-a-set).
+
+The output lists each query that missed its [required rank](../workflow/ci.md#required-ranks), with a summary line such as `required ranks: 3 of 227 queries missed`. The `json` format adds a `required_ranks` object. `judy run` exits 1 when a gate fails or a query misses its required rank. It exits 3 when a search failed.
 
 ## `judy compare <baseline> <candidate>`
 
@@ -42,6 +49,9 @@ losses, the most improved and regressed queries and a paired randomization test.
 | `--format text\|md\|json` | the output |
 | `--concurrency <n>` | how many queries run at once |
 | `--no-explain` | leave out the [plain-words reading](../concepts/reading-output.md) |
+| `--tag <tag>`, `--query <id>`, `--failed <results.yaml>` | as for `run`. They choose the queries of each side that runs now |
+
+A results file is not filtered. With `--tag`, `--query` or `--failed`, at least one side must be a target. A comparison with a partial side pairs the queries both sides have, and says that a side is partial.
 
 ## `judy modes <set>`
 
@@ -66,6 +76,7 @@ document text, never the request, scores or ranks. See [the judge](../llm/judgin
 | `--max-calls <n>` | the most model calls to make (default 200) |
 | `--dry-run` | say how many documents and calls it would take, and send nothing |
 | `--provider`, `--model` | the LLM, overriding `judy.yaml` |
+| `--tag <tag>`, `--query <id>`, `--failed <results.yaml>` | as for `run`. judy searches and judges only the selected queries, and `--dry-run` counts only those |
 | `--config`, `--concurrency` | as above |
 
 ## `judy review <set>`
@@ -81,7 +92,7 @@ that did not and the index mapping and settings. Writes `{set}.{target}.diagnosi
 | Option | Meaning |
 |---|---|
 | `--target <name>` | **required.** The target to run |
-| `--query <id>` | **repeatable.** Only diagnose these query ids |
+| `--query <id>` | **repeatable.** Only diagnose these query ids. `judy run`, `compare` and `judge` take the same option |
 | `--max-queries <n>` | how many of the worst queries to send (default 5) |
 | `--metric <kind@k>` | the metric that ranks the queries (default nDCG) |
 | `--dry-run` | say what would be sent, and send nothing |
@@ -129,7 +140,7 @@ set in which each document is the perfect answer to its own queries. Each query 
 | `judy import wands` | the WANDS example dataset: downloads it, writes `wands.judgements.yaml`, and with `--cluster` or `--url` creates an index and loads the products. See [below](#judy-import-wands) |
 | `judy import trec` | TREC topics and qrels into a judgement set |
 | `judy import docs-builder` | a folder of docs-builder relevance sets (`*.json`) into judgement sets; a floor becomes gates |
-| `judy import website-search` | website-search's `judgements.csv` into a judgement set |
+| `judy import website-search` | website-search's `judgements.csv` into a judgement set. The `source` and `mode` columns become tags. The `required_rank` column becomes each query's [`required_rank`](../concepts/judgements.md#required-ranks). The set's `k` is 10, or the largest required rank when that is higher |
 
 ## `judy export`
 

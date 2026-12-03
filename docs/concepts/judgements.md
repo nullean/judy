@@ -8,6 +8,7 @@ name: fruit
 description: A tiny example set.
 k: 5                         # depth the metrics are measured at
 threshold: 1                 # the lowest grade that counts as relevant (default 1)
+required_rank: 5             # optional; every query's first relevant result must rank 5 or better
 gates:                       # per target; a breach exits 1
   candidate: {ndcg@5: 0.7, success@1: 0.5}
 queries:
@@ -15,6 +16,7 @@ queries:
     id: q1                   # optional stable key; defaults to the query text
     intent: wants fruits that are yellow   # optional; the LLM judge reads it
     tags: [colour]           # metrics are also reported per tag
+    required_rank: 3         # optional; overrides the set's value for this query
     ratings: {/banana: 3, /lemon: 2, /apple: 0}   # grades 0 and up
   - q: citrus
     relevant: [/lemon, /orange]               # shorthand: grade 1 each
@@ -47,6 +49,8 @@ Every query can carry `tags`. Scorecards and results files report each metric pe
 `words:1`, `words:2` and `words:3+`, by query length. The other is `mode:lexical`, `mode:semantic` or `mode:hybrid`, by how
 the query was answered (see [modes](modes.md)).
 
+`--tag` on `judy run`, `judy compare` and `judy judge` selects queries by tag. See [Run part of a set](../workflow/compare.md#run-part-of-a-set). A filter sees the tags you wrote and the `words` group. It does not see the `mode` group, because the mode depends on the run and not on the set.
+
 ## Gates
 
 `gates` maps a target name to minimum metric values. `judy run` prints each gate as `ok` or `FAIL`. It exits with code 1 when
@@ -60,6 +64,16 @@ gates
 
 See [In CI](../workflow/ci.md).
 
+## Required ranks
+
+`required_rank` says where the first relevant result of a query must rank. A set can give one value to every query, and a query can override it. Both are whole numbers of 1 or more. A query with neither is not checked.
+
+A query misses when its first relevant result ranks beyond its required rank, or when no relevant result comes back. `judy run` lists the misses and exits with code 1. A query whose search failed is an error, not a miss. A query with nothing judged relevant is not checked, because no rank can be right for it.
+
+A required rank must not exceed `k`, because a target returns at most `k` results. judy rejects a set that breaks this rule, and names the line. `judy run --k` follows the same rule: it exits with code 2 before any search when a required rank exceeds the depth in use.
+
+A gate holds an average for a target. A required rank holds one query. See [Required ranks in CI](../workflow/ci.md#required-ranks).
+
 ## Where sets come from
 
 - **By hand**, in YAML.
@@ -67,6 +81,8 @@ See [In CI](../workflow/ci.md).
   keeps the higher grade, and judy says how many that was.
 - **`judy import trec`** reads TREC qrels, **`judy import docs-builder`** and **`judy import website-search`** read older judgement
   lists.
+  `import website-search` turns the `mode` column (`search`, `typeahead` or `both`) into a `surface:` tag, such as
+  `surface:typeahead`. The column names the search surface, so the tag does not start with `mode:`.
 - **`judy synthesize`** has an LLM write queries for the documents of a corpus: each document is the grade-3 answer to its own
   queries. It is quick, and it flatters retrieval, because the queries come from the documents' own words. Use it for a first
   look, then replace it with real judgements.
@@ -78,5 +94,6 @@ See [In CI](../workflow/ci.md).
 ## Document ids
 
 A hit and a judgement meet by id, so the id your target returns must be the id your judgements use. For URLs and paths, the
-`docs.normalize` setting in `judy.yaml` makes both sides comparable: `lowercase`, `trailing-slash` and `strip-host`. They are
-applied to the set and to the results alike.
+`docs.normalize` setting in `judy.yaml` makes both sides comparable: `lowercase`, `trailing-slash`, `strip-host` and
+`strip-host:host1,host2`. The last form strips only the listed hosts and keeps other URLs distinct (see
+[the `docs` mapping](targets.md#reading-hits-the-docs-mapping)). The rules apply to the set and to the results alike.

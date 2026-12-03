@@ -8,7 +8,7 @@ failure happened.
 | Code | Meaning |
 |---|---|
 | 0 | ok |
-| 1 | a gate was breached, or the candidate regressed by more than `--max-regression` |
+| 1 | a gate was breached, a query missed its required rank, or the candidate regressed by more than `--max-regression` |
 | 2 | usage error or an invalid file (for example an unknown target) |
 | 3 | an IO error or failed searches |
 
@@ -37,6 +37,34 @@ gates
 ```
 
 `judy run` exits 1 when any gate fails. Set gates a little under what you measure today. A gate at the current score fails on noise. A gate far below it never fires.
+
+## Required ranks
+
+A gate averages over all queries, so one query can get worse while the average holds. A required rank guards a single query. It says where that query's first relevant result must rank.
+
+```yaml
+required_rank: 10            # the default for every query
+queries:
+  - q: login
+    required_rank: 3         # this query must do better
+    relevant: [/login]
+```
+
+`judy run` prints one line for the check and one line for each query that missed:
+
+```text
+required ranks: 2 of 227 queries missed
+  MISS login: needs rank 3, found at rank 5
+  MISS sso setup: needs rank 10, not found
+```
+
+A query misses when its first relevant result ranks beyond its required rank, or when no relevant result comes back. A required rank must not exceed `k`. A set with a larger value is invalid, and `judy run --k` exits with code 2 before any search when `--k` is smaller than a required rank. A query with nothing judged relevant is not checked. judy lists it as `not checked: nothing is judged relevant`. `--labels human` and `--labels all` decide which documents count as relevant, as they do for the metrics. A miss exits with code 1, like a failed gate. A query whose search failed is an error and exits with code 3. It does not count as a miss. A query without a required rank is not checked.
+
+Use a gate when you care about the overall level of a metric. Use a required rank when a named query must keep working. The two combine: a run fails when either one fails.
+
+A [filtered run](compare.md#run-part-of-a-set) checks required ranks and skips gates. Use `--failed` to re-run only the queries that missed.
+
+The `--format json` output has the same data under `required_ranks`: `checked`, `missed`, `errors`, `unjudged` and a `misses` list. Each entry has `id`, `q`, `required_rank` and `found_rank`, which is `null` when the query found nothing. The results file records `required_rank` on each query that has one.
 
 ## Regressions
 

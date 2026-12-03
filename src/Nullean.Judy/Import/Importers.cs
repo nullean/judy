@@ -18,7 +18,8 @@ public static class Importers
 
 	/// <summary>
 	/// Reads one docs-builder relevance set (<c>{name, description, floors, queries[{q, urls}]}</c>). A floor per search path
-	/// becomes gates named after the path: <c>first</c> is Success@1 and <c>top3</c> is Success@3.
+	/// becomes gates named after the path: <c>first</c> is Success@1 and <c>top3</c> is Success@3. The queries carry no tags: the
+	/// set's name is already on the set and on every result, so tagging each query with it would only repeat it.
 	/// </summary>
 	/// <exception cref="FormatException">The JSON is not a relevance set.</exception>
 	public static JudgementSet FromDocsBuilder(string json, string fallbackName)
@@ -56,7 +57,7 @@ public static class Importers
 			List<KeyValuePair<string, int>> ratings = [];
 			foreach (var url in item["urls"]?.AsArray() ?? [])
 				ratings.Add(new(url!.GetValue<string>(), ImportedGrade));
-			queries.Add(new JudgedQuery { Id = q, Q = q, Tags = [name], Ratings = ratings });
+			queries.Add(new JudgedQuery { Id = q, Q = q, Ratings = ratings });
 		}
 
 		return new JudgementSet { Name = name, Description = root["description"]?.GetValue<string>(), Gates = gates, Queries = queries, };
@@ -65,7 +66,8 @@ public static class Importers
 	/// <summary>
 	/// Reads website-search's <c>judgements.csv</c> (<c>query, expected_path, alternate_paths, source, mode, required_rank</c>;
 	/// columns are found by header name). The expected path and the pipe-separated alternates are all top-grade. The source and mode
-	/// become tags, as <c>source:gsc-top-url</c> and <c>mode:typeahead</c>, and a required rank becomes <c>rank:5</c>.
+	/// become tags, as <c>source:gsc-top-url</c> and <c>surface:typeahead</c>, and a required rank becomes the query's <c>required_rank</c>.
+	/// The mode column names the search surface, so its tag is <c>surface:</c>: the <c>mode:</c> tags are judy's own and name the retrieval mode.
 	/// </summary>
 	/// <exception cref="FormatException">The CSV has no header with query and expected_path columns.</exception>
 	public static JudgementSet FromWebsiteSearch(string csv, string name)
@@ -109,13 +111,22 @@ public static class Importers
 			if (Cell(row, source) is { Length: > 0 } s)
 				tags.Add("source:" + s);
 			if (Cell(row, mode) is { Length: > 0 } m)
-				tags.Add("mode:" + m);
+				tags.Add("surface:" + m);
+			int? requiredRank = null;
 			if (Cell(row, rank) is { Length: > 0 } r)
-				tags.Add("rank:" + r);
-			queries.Add(new JudgedQuery { Id = id, Q = text, Tags = tags, Ratings = ratings });
+				requiredRank = int.TryParse(r, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 1
+					? n
+					: throw new FormatException($"The required_rank '{r}' of query '{text}' must be a whole number of 1 or more.");
+			queries.Add(new JudgedQuery { Id = id, Q = text, Tags = tags, RequiredRank = requiredRank, Ratings = ratings });
 		}
 
-		return new JudgementSet { Name = name, Description = "Imported from website-search judgements.csv.", Queries = queries };
+		return new JudgementSet
+		{
+			Name = name,
+			Description = "Imported from website-search judgements.csv.",
+			K = Math.Max(10, queries.Select(x => x.RequiredRank ?? 0).DefaultIfEmpty(0).Max()),
+			Queries = queries
+		};
 	}
 
 	/// <summary>Reads CSV with quoted fields, doubled quotes and newlines inside quotes.</summary>
