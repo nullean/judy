@@ -44,13 +44,26 @@ public static class ReportWriter
 			sb.Append('\n');
 		}
 
-		if (misses.Count > 0)
+		var ranked = misses.Where(m => !m.Stale).ToList();
+		var stale = misses.Where(m => m.Stale).ToList();
+		if (ranked.Count > 0)
 		{
-			sb.Append("misses: no relevant result in the top ").Append(results.K).Append(" (").Append(misses.Count).Append(")\n");
-			foreach (var item in misses.Take(maxMisses))
+			sb.Append("misses: no relevant result in the top ").Append(results.K).Append(" (").Append(ranked.Count).Append(")\n");
+			foreach (var item in ranked.Take(maxMisses))
 				sb.Append("  ").Append(item.Q).Append('\n');
-			if (misses.Count > maxMisses)
-				sb.Append("  ... and ").Append(misses.Count - maxMisses).Append(" more\n");
+			if (ranked.Count > maxMisses)
+				sb.Append("  ... and ").Append(ranked.Count - maxMisses).Append(" more\n");
+		}
+
+		if (stale.Count > 0)
+		{
+			if (ranked.Count > 0)
+				sb.Append('\n');
+			sb.Append("stale judgements: every relevant page is missing from the index (").Append(stale.Count).Append(")\n");
+			foreach (var item in stale.Take(maxMisses))
+				sb.Append("  ").Append(item.Q).Append('\n');
+			if (stale.Count > maxMisses)
+				sb.Append("  ... and ").Append(stale.Count - maxMisses).Append(" more\n");
 		}
 
 		return sb.ToString();
@@ -95,15 +108,25 @@ public static class ReportWriter
 					.Append(" |\n");
 		}
 
-		if (misses.Count > 0)
+		var ranked = misses.Where(m => !m.Stale).ToList();
+		var stale = misses.Where(m => m.Stale).ToList();
+		if (ranked.Count > 0)
 		{
 			sb
 				.Append("\n<details><summary>")
-				.Append(misses.Count)
+				.Append(ranked.Count)
 				.Append(" queries with no relevant result in the top ")
 				.Append(results.K)
 				.Append("</summary>\n\n");
-			foreach (var item in misses.Take(maxMisses))
+			foreach (var item in ranked.Take(maxMisses))
+				sb.Append("- ").Append(item.Q).Append('\n');
+			sb.Append("\n</details>\n");
+		}
+
+		if (stale.Count > 0)
+		{
+			sb.Append("\n<details><summary>").Append(stale.Count).Append(" stale judgements: every relevant page is missing from the index</summary>\n\n");
+			foreach (var item in stale.Take(maxMisses))
 				sb.Append("- ").Append(item.Q).Append('\n');
 			sb.Append("\n</details>\n");
 		}

@@ -53,6 +53,24 @@ results:
 
 `judy compare` reads two of these, so it needs no cluster.
 
+### Stale judgements
+
+A judgement can point at a page that is not in the index any more. No search can find such a page. When the target can look documents up by id, judy checks this after the run. A query whose relevant pages are all missing is **stale**. A stale query still scores as a miss and still counts in every mean. judy reports it apart from the queries that ranked badly.
+
+The file then has a `stale` count and a `stale: true` line on each stale query. A run with no stale query writes neither.
+
+```yaml
+errors: 0
+stale: 2
+…
+results:
+  - id: "17"
+    q: old page title
+    stale: true
+```
+
+Fix or remove a stale judgement before you read the scores as search quality. The `json` output lists the same queries under `stale_judgements`.
+
 ## Requests: `{set}.{target}.requests.jsonl`
 
 One line per query, with the exact request judy sent:
