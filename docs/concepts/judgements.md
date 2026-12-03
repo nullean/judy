@@ -81,6 +81,8 @@ A gate holds an average for a target. A required rank holds one query. See [Requ
   keeps the higher grade, and judy says how many that was.
 - **`judy import trec`** reads TREC qrels, **`judy import docs-builder`** and **`judy import website-search`** read older judgement
   lists.
+  `import website-search` turns the `mode` column (`search`, `typeahead` or `both`) into a `surface:` tag, such as
+  `surface:typeahead`. The column names the search surface, so the tag does not start with `mode:`.
 - **`judy synthesize`** has an LLM write queries for the documents of a corpus: each document is the grade-3 answer to its own
   queries. It is quick, and it flatters retrieval, because the queries come from the documents' own words. Use it for a first
   look, then replace it with real judgements.
@@ -92,5 +94,6 @@ A gate holds an average for a target. A required rank holds one query. See [Requ
 ## Document ids
 
 A hit and a judgement meet by id, so the id your target returns must be the id your judgements use. For URLs and paths, the
-`docs.normalize` setting in `judy.yaml` makes both sides comparable: `lowercase`, `trailing-slash` and `strip-host`. They are
-applied to the set and to the results alike.
+`docs.normalize` setting in `judy.yaml` makes both sides comparable: `lowercase`, `trailing-slash`, `strip-host` and
+`strip-host:host1,host2`. The last form strips only the listed hosts and keeps other URLs distinct (see
+[the `docs` mapping](targets.md#reading-hits-the-docs-mapping)). The rules apply to the set and to the results alike.
