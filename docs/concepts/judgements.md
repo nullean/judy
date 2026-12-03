@@ -78,5 +78,6 @@ See [In CI](../workflow/ci.md).
 ## Document ids
 
 A hit and a judgement meet by id, so the id your target returns must be the id your judgements use. For URLs and paths, the
-`docs.normalize` setting in `judy.yaml` makes both sides comparable: `lowercase`, `trailing-slash` and `strip-host`. They are
-applied to the set and to the results alike.
+`docs.normalize` setting in `judy.yaml` makes both sides comparable: `lowercase`, `trailing-slash`, `strip-host` and
+`strip-host:host1,host2`. The last form strips only the listed hosts and keeps other URLs distinct (see
+[the `docs` mapping](targets.md#reading-hits-the-docs-mapping)). The rules apply to the set and to the results alike.
