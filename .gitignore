@@ -2,6 +2,8 @@
 .artifacts/
 artifacts/
 [Bb]in/
+# The npm launcher is source, not build output.
+!npm/judy/bin/
 [Oo]bj/
 *.nupkg
 *.snupkg
