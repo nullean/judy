@@ -65,7 +65,8 @@ public static class Importers
 	/// <summary>
 	/// Reads website-search's <c>judgements.csv</c> (<c>query, expected_path, alternate_paths, source, mode, required_rank</c>;
 	/// columns are found by header name). The expected path and the pipe-separated alternates are all top-grade. The source and mode
-	/// become tags, as <c>source:gsc-top-url</c> and <c>mode:typeahead</c>, and a required rank becomes <c>rank:5</c>.
+	/// become tags, as <c>source:gsc-top-url</c> and <c>surface:typeahead</c>, and a required rank becomes <c>rank:5</c>. The mode column
+	/// names the search surface, so its tag is <c>surface:</c>: the <c>mode:</c> tags are judy's own and name the retrieval mode.
 	/// </summary>
 	/// <exception cref="FormatException">The CSV has no header with query and expected_path columns.</exception>
 	public static JudgementSet FromWebsiteSearch(string csv, string name)
@@ -109,7 +110,7 @@ public static class Importers
 			if (Cell(row, source) is { Length: > 0 } s)
 				tags.Add("source:" + s);
 			if (Cell(row, mode) is { Length: > 0 } m)
-				tags.Add("mode:" + m);
+				tags.Add("surface:" + m);
 			if (Cell(row, rank) is { Length: > 0 } r)
 				tags.Add("rank:" + r);
 			queries.Add(new JudgedQuery { Id = id, Q = text, Tags = tags, Ratings = ratings });
