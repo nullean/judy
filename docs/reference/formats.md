@@ -11,7 +11,7 @@ judy reads and writes plain files, so they can be committed, diffed and kept as 
 | `{set}.{target}.answers.yaml` | the chat or RAG system under test | the answers it recorded. See the answers section below |
 | `{set}.{target}.grade.results.yaml`, `{set}.{target}.partial.grade.results.yaml` | `judy grade` | the checks on those answers, for all queries or for the selected ones only |
 | `{set}.llm.yaml` | `judy judge` | LLM labels, kept apart from your set |
-| `{set}.grades.yaml` | `judy grade` | LLM grades of the facts, claims and questions of the answers. See [Grades](#grades) |
+| `{set}.grades.yaml` | `judy grade` | LLM grades of the facts, claims, questions, answers and citations of the answers. See [Grades](#grades) |
 | `{set}.{target}.diagnosis.md` | `judy diagnose` | the advisor's answer |
 | `{set}.{target}.{variant}.json` / `.esql` | `judy suggest` | a proposed template |
 | `*.run` | other systems, `judy export run` | a TREC run |
@@ -95,7 +95,7 @@ model: claude-sonnet-4-5 # optional: the generating model
 answers:
   - query: rag-001       # required: a query id from the set
     answer: "text"       # required, unless error is given
-    citations: [/docs/a, /docs/b#heading]    # optional: ids as the judgements write them
+    citations: [/docs/a, /docs/b#heading]    # optional: ids as the judgements write them; [n] in the answer names the n-th
     context:             # required, unless error is given: the passages sent to the model, in order
       - {id: /docs/a, text: "..."}           # id is required, text is optional
     meta: {latency_ms: 1200, input_tokens: 900, output_tokens: 140, cost: 0.002}   # optional: numbers
@@ -105,6 +105,8 @@ answers:
 judy checks the file strictly. It rejects an unknown key, a repeated query id, a value of the wrong type and a missing required key. The message names the file and line. Write `context: []` when the system sent no passage.
 
 Ids in `citations` and `context` pass through the `docs.normalize` rules of `judy.yaml`, as the ids of the judgements do. An id then matches by exact text after normalisation. A fragment such as `#heading` is part of the id.
+
+The checks `grounded` and `cited` read the `text` of the context passages. A marker `[n]` in the answer names the n-th id of `citations`, counted from 1. See [Cite sentences with markers](../workflow/answers.md#cite-sentences-with-markers).
 
 ## Grade results: `{set}.{target}.grade.results.yaml`
 
@@ -118,6 +120,8 @@ filtered: true           # only in a partial file
 scorecard:               # means over the queries where the metric is defined
   recall: 0.8125
   citations: 0.9583
+  grounded: 0.94
+  cited: 0.91
 by_tag:
   how-to:
     recall: 0.75
@@ -131,13 +135,15 @@ results:
     missing_facts: [the dotnet tool command]   # must_include facts that the answer does not state
     claims_made: [that root is required]       # must_not claims that the answer makes
     declined: false                # for answerable: false, whether the answer declined
+    grounded: false                # whether the context supports every claim of the answer
+    unsupported_citations: ["Install it with the tool. [/docs/install]"]   # sentence and cited id
     ungraded: [facts]              # checks that have no grade yet
   - id: rag-002
     error: no answer recorded      # or the error of the answers file
     metrics: {}
 ```
 
-A query with an `error` counts in no mean. A metric is absent from a query when it has no meaning there. The metrics `facts`, `clean` and `abstain` appear only when the LLM grader ran.
+A query with an `error` counts in no mean. A metric is absent from a query when it has no meaning there. The metrics `facts`, `clean`, `abstain`, `grounded` and `cited` appear only when the LLM grader ran.
 
 ## Grades
 
@@ -146,8 +152,8 @@ A query with an `error` counts in no mean. A metric is absent from a query when 
 ```yaml
 entries:
   - query: rag-001
-    check: facts                       # facts, clean or abstain
-    item: the dotnet tool command      # the fact or claim; absent for abstain
+    check: facts                       # facts, clean, abstain, grounded or cited
+    item: the dotnet tool command      # the fact or claim, or the sentence and cited id for cited; absent for abstain and grounded
     pass: true                         # the answer passes the check
     model: claude-sonnet-5-5
     prompt: v1

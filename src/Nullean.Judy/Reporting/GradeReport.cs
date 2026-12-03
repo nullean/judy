@@ -87,6 +87,26 @@ public static class GradeReport
 			sb.Append('\n');
 		}
 
+		var ungrounded = results.Items.Where(i => i.Grounded == false).ToList();
+		if (ungrounded.Count > 0)
+		{
+			sb.Append("answers that the context does not fully support (").Append(ungrounded.Count).Append(")\n");
+			foreach (var item in ungrounded.Take(maxMisses))
+				sb.Append("  ").Append(item.Q).Append('\n');
+			More(sb, ungrounded.Count, maxMisses);
+			sb.Append('\n');
+		}
+
+		var unsupported = results.Items.Where(i => i.UnsupportedCitations.Count > 0).ToList();
+		if (unsupported.Count > 0)
+		{
+			sb.Append("citations that do not support their sentence (").Append(unsupported.Count).Append(" queries)\n");
+			foreach (var item in unsupported.Take(maxMisses))
+				sb.Append("  ").Append(item.Q).Append(": ").Append(string.Join("; ", item.UnsupportedCitations)).Append('\n');
+			More(sb, unsupported.Count, maxMisses);
+			sb.Append('\n');
+		}
+
 		if (results.Incomplete.Count > 0)
 		{
 			var ungraded = results.Items.Count(i => i.Ungraded.Count > 0);
@@ -178,6 +198,18 @@ public static class GradeReport
 			maxMisses
 		);
 		Details(sb, "unanswerable queries that got an answer", [.. results.Items.Where(i => i.Declined == false).Select(i => (i.Q, "answered"))], maxMisses);
+		Details(
+			sb,
+			"answers that the context does not fully support",
+			[.. results.Items.Where(i => i.Grounded == false).Select(i => (i.Q, "not grounded"))],
+			maxMisses
+		);
+		Details(
+			sb,
+			"queries with a citation that does not support its sentence",
+			[.. results.Items.Where(i => i.UnsupportedCitations.Count > 0).Select(i => (i.Q, string.Join("; ", i.UnsupportedCitations)))],
+			maxMisses
+		);
 		if (results.Incomplete.Count > 0)
 			sb
 				.Append("\nNot graded yet: ")

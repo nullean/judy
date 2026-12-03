@@ -15,6 +15,9 @@ internal sealed class FakeGraderChat(string model = "grader-1", Func<string, str
 
 	public string Model { get; set; } = model;
 
+	/// <summary>The verdict of the grounded and cited checks, from the system prompt and the user message. Null means every one holds.</summary>
+	public Func<string, string, bool>? Verdict { get; set; }
+
 	/// <summary>When set, the next calls with more than one statement answer with this text instead.</summary>
 	public string? BadAnswerForBatches { get; set; }
 
@@ -22,6 +25,9 @@ internal sealed class FakeGraderChat(string model = "grader-1", Func<string, str
 	{
 		lock (_lock)
 			Calls.Add((system, user));
+		// the grounded and cited checks read their own prompt shapes; the rule gets the user message and answers true unless a test says otherwise
+		if (system.Contains("grounded in passages", StringComparison.Ordinal) || system.Contains("one citation", StringComparison.Ordinal))
+			return Task.FromResult($"[{{\"item\": \"s1\", \"holds\": {Json(Verdict?.Invoke(system, user) ?? true)}, \"reason\": \"because\"}}]");
 		var statements = user.Split('\n').Where(l => l.StartsWith("[s", StringComparison.Ordinal)).Select(l => l[(l.IndexOf(']') + 2)..]).ToList();
 		if (BadAnswerForBatches is not null && statements.Count > 1)
 			return Task.FromResult(BadAnswerForBatches);
@@ -46,6 +52,8 @@ internal sealed class FakeGraderChat(string model = "grader-1", Func<string, str
 	{
 		GradeChecks.Facts => "against facts",
 		GradeChecks.Clean => "must not make",
+		GradeChecks.Grounded => "grounded in passages",
+		GradeChecks.Cited => "one citation",
 		_ => "how an answer handles a question",
 	};
 }
@@ -85,7 +93,7 @@ public class AnswerGraderTests
 		  - query: r1
 		    answer: Run the installer, then restart the shell.
 		    citations: [/docs/a]
-		    context: [{id: /docs/a, text: SECRET-CONTEXT-TEXT}]
+		    context: [{id: /docs/a}]
 		  - query: r2
 		    answer: Pricing is flat.
 		    context: [{id: /docs/p}]
@@ -203,9 +211,11 @@ public class AnswerGraderTests
 	{
 		var chat = new FakeGraderChat();
 
-		await Run(chat, new GradeCache());
+		// the context text is only for the grounded check, which another test covers
+		await Run(chat, new GradeCache(), Answers(AnswerText.Replace("context: [{id: /docs/a}]", "context: [{id: /docs/a, text: SECRET-CONTEXT-TEXT}]")));
 
 		chat.Calls.Should().NotBeEmpty();
+		chat.Calls.Should().OnlyContain(c => !c.System.Contains("grounded in passages") || c.User.Contains("SECRET-CONTEXT-TEXT"));
 		var forbidden = new[]
 		{
 			"SECRET-CONTEXT-TEXT",
@@ -227,7 +237,7 @@ public class AnswerGraderTests
 		};
 		foreach (var (system, user) in chat.Calls)
 		{
-			foreach (var word in forbidden)
+			foreach (var word in forbidden.Where(w => w != "SECRET-CONTEXT-TEXT" || !system.Contains("grounded in passages")))
 			{
 				user.Should().NotContainEquivalentOf(word);
 				system.Should().NotContainEquivalentOf(word == "score" || word == "rank" ? "\u0000" : word);
@@ -654,8 +664,8 @@ public class AnswerGraderTests
 		try
 		{
 			var path = Path.Combine(dir, "x.grades.yaml");
-			File.WriteAllText(path, "entries:\n  - {query: a, check: grounded, pass: true}\n");
-			((Action)(() => GradeCache.Load(path))).Should().Throw<FormatException>().WithMessage("*x.grades.yaml*grounded*line 2*");
+			File.WriteAllText(path, "entries:\n  - {query: a, check: bogus, pass: true}\n");
+			((Action)(() => GradeCache.Load(path))).Should().Throw<FormatException>().WithMessage("*x.grades.yaml*bogus*line 2*");
 			File.WriteAllText(path, "entries:\n  - {query: a, check: facts, pass: true, status: nope}\n");
 			((Action)(() => GradeCache.Load(path))).Should().Throw<FormatException>().WithMessage("*nope*");
 			File.WriteAllText(path, "entries:\n  - {query: a, check: facts}\n");

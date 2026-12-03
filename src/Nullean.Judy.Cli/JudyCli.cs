@@ -120,8 +120,8 @@ internal sealed class JudyCli(
 
 	/// <summary>
 	/// Checks the answers a system recorded. Two checks need no model: the share of each query's relevant documents that was in the
-	/// context, and whether every citation is in the context. An LLM grader checks the facts, the forbidden claims and the declining
-	/// of an unanswerable query, and caches its verdicts in {set}.grades.yaml. Writes {set}.{target}.grade.results.yaml.
+	/// context, and whether every citation is in the context. An LLM grader checks the facts, the forbidden claims, the declining
+	/// of an unanswerable query, whether the context supports the answer, and whether each citation supports its sentence, and caches its verdicts in {set}.grades.yaml. Writes {set}.{target}.grade.results.yaml.
 	/// </summary>
 	public async Task<int> GradeAsync(
 		string setPath,
@@ -154,7 +154,10 @@ internal sealed class JudyCli(
 
 			GradeBook? book = null;
 			var failed = false;
-			var needsGrader = set.Queries.Any(q => GradeChecks.All.Any(c => AnswerGradeRunner.ItemsOf(q, c).Count > 0));
+			var entries = answers.Answers.Where(a => a.Error is null).ToDictionary(a => a.Query, StringComparer.Ordinal);
+			var needsGrader = set.Queries.Any(
+				q => entries.TryGetValue(q.Id, out var e) && GradeChecks.All.Any(c => AnswerGradeRunner.ItemsOf(q, c, e, normalizer).Count > 0)
+			);
 			if (!noLlm && needsGrader)
 			{
 				var cachePath = GradeCache.PathFor(fullSet.SourcePath ?? Resolve(setPath));
@@ -173,12 +176,13 @@ internal sealed class JudyCli(
 					maxCalls,
 					dryRun,
 					Math.Min(concurrency, 4),
-					cancellationToken
+					cancellationToken,
+					normalizer
 				).ConfigureAwait(false);
 				if (dryRun)
 				{
 					output.WriteLine(
-						$"{report.Planned} facts, claims and questions need a grade, which takes up to {report.Calls} calls to {grader.Model}. Nothing was sent."
+						$"{report.Planned} facts, claims, questions, answers and citations need a grade, which takes up to {report.Calls} calls to {grader.Model}. Nothing was sent."
 					);
 					return ExitCode.Ok;
 				}
@@ -198,14 +202,23 @@ internal sealed class JudyCli(
 				foreach (var failure in report.Failures)
 					error.WriteLine("failed: " + failure);
 				failed = report.Failures.Count > 0;
-				book = AnswerGradeRunner.Resolve(set, answers, cache, grader.Model);
+				book = AnswerGradeRunner.Resolve(set, answers, cache, grader.Model, normalizer);
+				var answered = set.Queries.Where(q => entries.ContainsKey(q.Id)).Select(q => (Query: q, Entry: entries[q.Id])).ToList();
+				var noContext = answered.Count(a => AnswerGradeRunner.ItemsOf(a.Query, GradeChecks.Grounded, a.Entry, normalizer).Count == 0);
+				if (noContext > 0)
+					error.WriteLine($"note: grounded is skipped for {noContext} of {answered.Count} answers: the context has no passage text.");
+				var noCitations = answered.Count(a => AnswerGradeRunner.ItemsOf(a.Query, GradeChecks.Cited, a.Entry, normalizer).Count == 0);
+				if (noCitations > 0)
+					error.WriteLine(
+						$"note: cited is skipped for {noCitations} of {answered.Count} answers: no sentence has a [n] marker for a cited passage that has text in the context."
+					);
 			}
 			else if (dryRun)
 			{
 				output.WriteLine(
 					noLlm
 						? "--no-llm makes no model call, so there is nothing to count."
-						: "Nothing needs a grade: no query has must_include, must_not or answerable: false."
+						: "Nothing needs a grade: no query has must_include, must_not or answerable: false, and no answer has context text or cited passages to check."
 				);
 				return ExitCode.Ok;
 			}
@@ -346,6 +359,12 @@ internal sealed class JudyCli(
 		var claimsMade = new JsonArray();
 		foreach (var i in results.Items.Where(i => i.ForbiddenClaims.Count > 0))
 			claimsMade.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q, ["claims"] = Strings(i.ForbiddenClaims) });
+		var ungrounded = new JsonArray();
+		foreach (var i in results.Items.Where(i => i.Grounded == false))
+			ungrounded.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q });
+		var unsupported = new JsonArray();
+		foreach (var i in results.Items.Where(i => i.UnsupportedCitations.Count > 0))
+			unsupported.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q, ["citations"] = Strings(i.UnsupportedCitations) });
 		var answered = new JsonArray();
 		foreach (var i in results.Items.Where(i => i.Declined == false))
 			answered.Add((JsonNode)new JsonObject { ["id"] = i.Id, ["q"] = i.Q });
@@ -368,6 +387,8 @@ internal sealed class JudyCli(
 			["error_items"] = errors,
 			["missing_facts"] = missingFacts,
 			["claims_made"] = claimsMade,
+			["not_grounded"] = ungrounded,
+			["unsupported_citations"] = unsupported,
 			["answered_unanswerable"] = answered,
 			["ungraded"] = Strings(results.Incomplete),
 			["ignored"] = Strings(ignored),
@@ -687,10 +708,22 @@ internal sealed class JudyCli(
 				queries.TryGetValue(entry.QueryId, out var query);
 				output.WriteLine();
 				output.WriteLine($"[{done + 1}/{total}] query: {query?.Q ?? entry.QueryId}");
-				if (entry.Check == GradeChecks.Abstain)
-					output.WriteLine($"  check:  abstain (the documents hold no answer, so a good system declines)");
-				else
-					output.WriteLine($"  {(entry.Check == GradeChecks.Facts ? "fact:  " : "claim: ")} {entry.Item}");
+				switch (entry.Check)
+				{
+					case GradeChecks.Abstain:
+						output.WriteLine($"  check:  abstain (the documents hold no answer, so a good system declines)");
+						break;
+					case GradeChecks.Grounded:
+						output.WriteLine($"  check:  grounded (the context supports every claim of the answer)");
+						break;
+					case GradeChecks.Cited:
+						output.WriteLine($"  citation: {entry.Item}");
+						break;
+					default:
+						output.WriteLine($"  {(entry.Check == GradeChecks.Facts ? "fact:  " : "claim: ")} {entry.Item}");
+						break;
+				}
+
 				if (entry.Answer is not null)
 					output.WriteLine($"  answer: {entry.Answer}");
 				output.WriteLine(
@@ -736,6 +769,10 @@ internal sealed class JudyCli(
 		(GradeChecks.Facts, false) => "the answer does not state the fact",
 		(GradeChecks.Clean, true) => "the answer does not make the claim",
 		(GradeChecks.Clean, false) => "the answer makes the claim",
+		(GradeChecks.Grounded, true) => "the context supports every claim",
+		(GradeChecks.Grounded, false) => "the context does not support every claim",
+		(GradeChecks.Cited, true) => "the passage supports the sentence",
+		(GradeChecks.Cited, false) => "the passage does not support the sentence",
 		(_, true) => "the answer declines",
 		_ => "the answer does not decline",
 	};

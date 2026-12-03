@@ -22,7 +22,7 @@ public static class AnswerChecks
 	/// <param name="answers">The recorded answers.</param>
 	/// <param name="normalizer">The id normalisation of the configuration, or <see cref="IdNormalizer.None"/>.</param>
 	/// <param name="partial">True when <paramref name="set"/> is a subset the caller chose.</param>
-	/// <param name="grades">The model grades in force, or null for the checks that need no model. With a book, <c>facts</c>, <c>clean</c> and <c>abstain</c> are added, and an item with no grade is listed as ungraded and counts in no mean of that metric.</param>
+	/// <param name="grades">The model grades in force, or null for the checks that need no model. With a book, <c>facts</c>, <c>clean</c>, <c>abstain</c>, <c>grounded</c> and <c>cited</c> are added, and an item with no grade is listed as ungraded and counts in no mean of that metric.</param>
 	public static GradeResults Evaluate(JudgementSet set, AnswerSet answers, IdNormalizer normalizer, bool partial = false, GradeBook? grades = null)
 	{
 		var byQuery = new Dictionary<string, AnswerEntry>(StringComparer.Ordinal);
@@ -104,10 +104,12 @@ public static class AnswerChecks
 		List<string> missingFacts = [];
 		List<string> claims = [];
 		List<string> ungraded = [];
+		List<string> unsupported = [];
 		bool? declined = null;
+		bool? grounded = null;
 		foreach (var check in GradeChecks.All)
 		{
-			var items = AnswerGradeRunner.ItemsOf(query, check);
+			var items = AnswerGradeRunner.ItemsOf(query, check, entry, normalizer);
 			if (items.Count == 0)
 				continue;
 			var found = items.Select(i => (Item: i, Entry: book.Get(query.Id, check, i))).ToList();
@@ -128,6 +130,14 @@ public static class AnswerChecks
 					metrics[AnswerMetrics.Clean] = failed.Count == 0 ? 1 : 0;
 					claims = failed;
 					break;
+				case GradeChecks.Grounded:
+					metrics[AnswerMetrics.Grounded] = failed.Count == 0 ? 1 : 0;
+					grounded = failed.Count == 0;
+					break;
+				case GradeChecks.Cited:
+					metrics[AnswerMetrics.Cited] = (items.Count - failed.Count) / (double)items.Count;
+					unsupported = failed;
+					break;
 				default:
 					metrics[AnswerMetrics.Abstain] = failed.Count == 0 ? 1 : 0;
 					declined = found[0].Entry!.Pass;
@@ -135,7 +145,7 @@ public static class AnswerChecks
 			}
 		}
 
-		return new GradeItem(query.Id, query.Q, tags, metrics, missing, bad, null, missingFacts, claims, declined, ungraded);
+		return new GradeItem(query.Id, query.Q, tags, metrics, missing, bad, null, missingFacts, claims, declined, ungraded, grounded, unsupported);
 	}
 
 	private static Dictionary<string, double> Mean(IEnumerable<GradeItem> items)

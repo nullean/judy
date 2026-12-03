@@ -36,7 +36,7 @@ The output lists each query that missed its [required rank](../workflow/ci.md#re
 
 ## `judy grade <set>`
 
-Checks the answers that a chat or RAG system recorded. It reads a `{set}.{target}.answers.yaml` file. It computes `recall` and `citations` with no model. An LLM grader computes `facts`, `clean` and `abstain`, and caches its grades in `{set}.grades.yaml`. It writes `{set}.{target}.grade.results.yaml` next to the set. Appends markdown to `$GITHUB_STEP_SUMMARY` when it is set. See [Grade recorded answers](../workflow/answers.md).
+Checks the answers that a chat or RAG system recorded. It reads a `{set}.{target}.answers.yaml` file. It computes `recall` and `citations` with no model. An LLM grader computes `facts`, `clean`, `abstain`, `grounded` and `cited`, and caches its grades in `{set}.grades.yaml`. It writes `{set}.{target}.grade.results.yaml` next to the set. Appends markdown to `$GITHUB_STEP_SUMMARY` when it is set. See [Grade recorded answers](../workflow/answers.md).
 
 | Option | Meaning |
 |---|---|
@@ -46,8 +46,8 @@ Checks the answers that a chat or RAG system recorded. It reads a `{set}.{target
 | `--format text\|md\|json` | the output (default `text`) |
 | `--tag <tag>` | **repeatable.** Grade only queries that have the tag. `!tag` leaves the queries with that tag out |
 | `--query <id>` | **repeatable.** Grade only these query ids |
-| `--no-llm` | compute only `recall` and `citations`. It makes no model call and leaves out the gates on `facts`, `clean` and `abstain` |
-| `--dry-run` | say how many facts, claims and questions need a grade, and how many calls that takes. It sends nothing and writes no file |
+| `--no-llm` | compute only `recall` and `citations`. It makes no model call and leaves out the gates on `facts`, `clean`, `abstain`, `grounded` and `cited` |
+| `--dry-run` | say how many facts, claims, questions, answers and citations need a grade, and how many calls that takes. It sends nothing and writes no file |
 | `--max-calls <n>` | the most model calls to make (default 200). Judy grades the checks in set order and leaves the rest for the next run |
 | `--provider <name>` | `anthropic`, `openai` or `eis`, overriding the [`grade:`](configuration.md#grade) section, or the `judge:` section when there is no `grade:` section |
 | `--model <name>` | the grader model, overriding the configuration |
@@ -55,9 +55,9 @@ Checks the answers that a chat or RAG system recorded. It reads a `{set}.{target
 
 A filtered run writes `{set}.{target}.partial.grade.results.yaml`, leaves the full file as it was and checks no gates.
 
-`judy grade` checks only the gates on answer metrics (`recall`, `citations`, `facts`, `clean` and `abstain`) for the target that wrote the answers. It ignores the gates on ranking metrics, and `judy run` ignores the gates on answer metrics. It exits 1 when a checked gate fails. It exits 3 when an answer is missing, generation failed, or a grading call failed, and that code wins over code 1. It exits 2 for a usage error or an invalid file.
+`judy grade` checks only the gates on answer metrics (`recall`, `citations`, `facts`, `clean`, `abstain`, `grounded` and `cited`) for the target that wrote the answers. It ignores the gates on ranking metrics, and `judy run` ignores the gates on answer metrics. It exits 1 when a checked gate fails. It exits 3 when an answer is missing, generation failed, or a grading call failed, and that code wins over code 1. It exits 2 for a usage error or an invalid file.
 
-The grader sees only the inputs of its check, never the context, the ranks or the scores. It warns when the grader model is the model that wrote the answers. See [The LLM grader](../workflow/answers.md#the-llm-grader).
+The grader sees only the inputs of its check. It reads the context only for `grounded` and `cited`, and never the ranks or the scores. It warns when the grader model is the model that wrote the answers. See [The LLM grader](../workflow/answers.md#the-llm-grader).
 
 `judy compare` reads two `grade.results.yaml` files and pairs their queries on a metric such as `facts`.
 
