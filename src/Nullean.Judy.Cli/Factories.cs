@@ -107,10 +107,20 @@ internal static class Factories
 
 	/// <summary>Creates the chat client behind the judge, diagnose and suggest, with room for a long answer when asked.</summary>
 	/// <exception cref="FormatException">No judge is configured, or it lacks a credential or model.</exception>
-	public static IChatClient CreateChat(JudyConfig config, string? provider, string? model, int maxTokens)
+	public static IChatClient CreateChat(JudyConfig config, string? provider, string? model, int maxTokens) =>
+		CreateChat(config, config.Judge, "judge", provider, model, maxTokens);
+
+	/// <summary>Creates the chat client that grades recorded answers: the <c>grade:</c> section, or the <c>judge:</c> section without one.</summary>
+	/// <exception cref="FormatException">Neither section is configured and no provider was given, or the section lacks a credential or model.</exception>
+	public static IChatClient CreateGrader(JudyConfig config, string? provider, string? model) =>
+		config.Grade is null
+			? CreateChat(config, config.Judge, "judge", provider, model, 2048)
+			: CreateChat(config, config.Grade, "grade", provider, model, 2048);
+
+	private static IChatClient CreateChat(JudyConfig config, JudgeConfig? section, string name, string? provider, string? model, int maxTokens)
 	{
-		var j = config.Judge ?? new JudgeConfig(
-			provider ?? throw new FormatException("No judge is configured. Add a judge: section to judy.yaml, or pass --provider."),
+		var j = section ?? new JudgeConfig(
+			provider ?? throw new FormatException($"No {name} is configured. Add a {name}: section to judy.yaml, or pass --provider."),
 			model,
 			null,
 			null,
@@ -126,7 +136,7 @@ internal static class Factories
 			case "anthropic":
 				return new AnthropicChat(
 					new HttpClient { Timeout = TimeSpan.FromMinutes(5) },
-					ConfigValue.Require(j.ApiKey ?? "env:ANTHROPIC_API_KEY", "judge.api_key"),
+					ConfigValue.Require(j.ApiKey ?? "env:ANTHROPIC_API_KEY", $"{name}.api_key"),
 					modelName ?? "claude-haiku-5-5",
 					j.BaseUrl ?? "https://api.anthropic.com",
 					j.Effort,
@@ -135,17 +145,17 @@ internal static class Factories
 			case "openai":
 				return new OpenAiChat(
 					new HttpClient { Timeout = TimeSpan.FromMinutes(5) },
-					ConfigValue.Resolve(j.ApiKey, "judge.api_key"),
-					modelName ?? throw new FormatException("judge.model is required for an OpenAI-compatible endpoint."),
+					ConfigValue.Resolve(j.ApiKey, $"{name}.api_key"),
+					modelName ?? throw new FormatException($"{name}.model is required for an OpenAI-compatible endpoint."),
 					j.BaseUrl ?? "https://api.openai.com/v1",
 					maxTokens
 				);
 			case "eis":
 				var inference = j.InferenceId ??
-					throw new FormatException("judge.inference_id is required for eis, for example .anthropic-claude-4.5-haiku-chat_completion.");
-				return new EisChat(CreateClient(config.Cluster(j.Cluster, "judge"), $"clusters.{j.Cluster}"), inference, modelName ?? inference, maxTokens);
+					throw new FormatException($"{name}.inference_id is required for eis, for example .anthropic-claude-4.5-haiku-chat_completion.");
+				return new EisChat(CreateClient(config.Cluster(j.Cluster, name), $"clusters.{j.Cluster}"), inference, modelName ?? inference, maxTokens);
 			default:
-				throw new FormatException($"Unknown judge provider '{kind}'; use anthropic, openai or eis.");
+				throw new FormatException($"Unknown {name} provider '{kind}'; use anthropic, openai or eis.");
 		}
 	}
 

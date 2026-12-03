@@ -36,21 +36,30 @@ The output lists each query that missed its [required rank](../workflow/ci.md#re
 
 ## `judy grade <set>`
 
-Checks the answers that a chat or RAG system recorded, with no model call. It reads a `{set}.{target}.answers.yaml` file and computes `recall` and `citations` for each query. It writes `{set}.{target}.grade.results.yaml` next to the set. Appends markdown to `$GITHUB_STEP_SUMMARY` when it is set. See [Grade recorded answers](../workflow/answers.md).
+Checks the answers that a chat or RAG system recorded. It reads a `{set}.{target}.answers.yaml` file. It computes `recall` and `citations` with no model. An LLM grader computes `facts`, `clean` and `abstain`, and caches its grades in `{set}.grades.yaml`. It writes `{set}.{target}.grade.results.yaml` next to the set. Appends markdown to `$GITHUB_STEP_SUMMARY` when it is set. See [Grade recorded answers](../workflow/answers.md).
 
 | Option | Meaning |
 |---|---|
 | `--answers <file>` | the answers file. judy finds it when exactly one `{set}.*.answers.yaml` file sits beside the set, and says which. Otherwise the option is required, and the usage error names the candidates |
-| `--config <file>` | the configuration file, for `docs.normalize`. It is optional. The default is `judy.yaml` in the current folder, when it exists |
+| `--config <file>` | the configuration file, for `docs.normalize` and the grader. It is optional. The default is `judy.yaml` in the current folder, when it exists |
 | `--output <folder>` | where to write the results file (default: the set's folder) |
 | `--format text\|md\|json` | the output (default `text`) |
 | `--tag <tag>` | **repeatable.** Grade only queries that have the tag. `!tag` leaves the queries with that tag out |
 | `--query <id>` | **repeatable.** Grade only these query ids |
-| `--no-llm` | No model-graded checks exist yet, so every run is `--no-llm`. The flag is accepted so that scripts written today keep working when they do |
+| `--no-llm` | compute only `recall` and `citations`. It makes no model call and leaves out the gates on `facts`, `clean` and `abstain` |
+| `--dry-run` | say how many facts, claims and questions need a grade, and how many calls that takes. It sends nothing and writes no file |
+| `--max-calls <n>` | the most model calls to make (default 200). Judy grades the checks in set order and leaves the rest for the next run |
+| `--provider <name>` | `anthropic`, `openai` or `eis`, overriding the [`grade:`](configuration.md#grade) section, or the `judge:` section when there is no `grade:` section |
+| `--model <name>` | the grader model, overriding the configuration |
+| `--concurrency <n>` | how many queries are graded at once, at most 4 (default 4) |
 
 A filtered run writes `{set}.{target}.partial.grade.results.yaml`, leaves the full file as it was and checks no gates.
 
-`judy grade` checks only the gates on answer metrics (`recall` and `citations`) for the target that wrote the answers. It ignores the gates on ranking metrics, and `judy run` ignores the gates on answer metrics. It exits 1 when a checked gate fails. It exits 3 when an answer is missing or generation failed, and that code wins over code 1. It exits 2 for a usage error or an invalid file.
+`judy grade` checks only the gates on answer metrics (`recall`, `citations`, `facts`, `clean` and `abstain`) for the target that wrote the answers. It ignores the gates on ranking metrics, and `judy run` ignores the gates on answer metrics. It exits 1 when a checked gate fails. It exits 3 when an answer is missing, generation failed, or a grading call failed, and that code wins over code 1. It exits 2 for a usage error or an invalid file.
+
+The grader sees only the inputs of its check, never the context, the ranks or the scores. It warns when the grader model is the model that wrote the answers. See [The LLM grader](../workflow/answers.md#the-llm-grader).
+
+`judy compare` reads two `grade.results.yaml` files and pairs their queries on a metric such as `facts`.
 
 ## `judy compare <baseline> <candidate>`
 
@@ -99,7 +108,10 @@ document text, never the request, scores or ranks. See [the judge](../llm/judgin
 
 ## `judy review <set>`
 
-Reviews LLM labels one by one: approve (it then counts as a human rating), reject (it is ignored and not asked again) or skip.
+Reviews LLM labels and LLM grades one by one.
+
+- A label: approve it (it then counts as a human rating), reject it (it is ignored and not asked again) or skip it.
+- A grade from `{set}.grades.yaml`: approve it, override it with the other verdict, or skip it. An approved or overridden grade counts as human and is never graded again for the same answer.
 
 ## `judy diagnose <set>`
 

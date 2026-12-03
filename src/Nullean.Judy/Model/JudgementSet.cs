@@ -18,7 +18,7 @@ public sealed record Gate(string Target, MetricSpec Metric, double Min);
 /// <param name="Min">The lowest acceptable value.</param>
 public sealed record AnswerGate(string Target, string Metric, double Min);
 
-/// <summary>The metrics computed from recorded answers without a model, and the names a gate uses for them.</summary>
+/// <summary>The metrics computed from recorded answers, and the names a gate uses for them. <c>recall</c> and <c>citations</c> need no model; the others need an LLM grader.</summary>
 public static class AnswerMetrics
 {
 	/// <summary>The share of a query's relevant documents that were in the context sent to the model.</summary>
@@ -27,8 +27,23 @@ public static class AnswerMetrics
 	/// <summary>1 when every cited document was in the context, else 0.</summary>
 	public const string Citations = "citations";
 
+	/// <summary>The mean share of a query's <c>must_include</c> facts that the answer states. Needs the LLM grader.</summary>
+	public const string Facts = "facts";
+
+	/// <summary>1 when the answer makes none of the query's <c>must_not</c> claims, else 0. Needs the LLM grader.</summary>
+	public const string Clean = "clean";
+
+	/// <summary>1 when the answer to a query with <c>answerable: false</c> declines, else 0. Needs the LLM grader.</summary>
+	public const string Abstain = "abstain";
+
 	/// <summary>Every answer metric, in report order.</summary>
-	public static IReadOnlyList<string> All { get; } = [Recall, Citations];
+	public static IReadOnlyList<string> All { get; } = [Recall, Citations, Facts, Clean, Abstain];
+
+	/// <summary>The metrics that only the LLM grader can compute.</summary>
+	public static IReadOnlyList<string> Graded { get; } = [Facts, Clean, Abstain];
+
+	/// <summary>True when <paramref name="metric"/> needs the LLM grader.</summary>
+	public static bool NeedsGrader(string metric) => Graded.Contains(metric, StringComparer.Ordinal);
 
 	/// <summary>The canonical name when <paramref name="text"/> names an answer metric (case-insensitive, no cut-off), else null.</summary>
 	public static string? TryName(string text) => All.FirstOrDefault(m => string.Equals(m, text, StringComparison.OrdinalIgnoreCase));
@@ -55,10 +70,10 @@ public sealed class JudgedQuery
 	/// <summary>Document id to grade, in the order written.</summary>
 	public IReadOnlyList<KeyValuePair<string, int>> Ratings { get; init; } = [];
 
-	/// <summary>Facts a good answer states. Stored for a later grading phase; nothing checks them yet.</summary>
+	/// <summary>Facts a good answer states. The LLM grader checks each one against the answer.</summary>
 	public IReadOnlyList<string> MustInclude { get; init; } = [];
 
-	/// <summary>Claims a good answer never makes. Stored for a later grading phase; nothing checks them yet.</summary>
+	/// <summary>Claims a good answer never makes. The LLM grader checks each one against the answer.</summary>
 	public IReadOnlyList<string> MustNot { get; init; } = [];
 
 	/// <summary>False when the documents hold no answer, so a good system declines. Such a query has no relevant document.</summary>

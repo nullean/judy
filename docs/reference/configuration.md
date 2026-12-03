@@ -14,6 +14,7 @@ targets:
   replay:  {run:     {file: earlier.run}}
 docs: {id: url, title: title, text: [summary, body], normalize: [trailing-slash]}
 judge: {provider: anthropic}
+grade: {provider: anthropic, model: claude-sonnet-5-5}
 modes: {semantic_fields: [body_semantic]}
 ```
 
@@ -74,6 +75,17 @@ The LLM behind `judge`, `diagnose`, `suggest` and `synthesize`.
 | `batch_size` | documents graded per model call |
 
 `--provider` and `--model` on a command override these for one run.
+
+## `grade`
+
+The LLM behind [`judy grade`](commands.md#judy-grade-set). It takes the same keys as `judge`. Without a `grade:` section, `judy grade` uses the `judge:` section.
+
+```yaml
+judge: {provider: anthropic, model: claude-haiku-5-5}
+grade: {provider: anthropic, model: claude-sonnet-5-5}
+```
+
+Use a grader model that is not the model that wrote the answers. Judy prints a warning when they are the same. A key that is invalid names the `grade` section in its message. `--provider` and `--model` on `judy grade` override the section for one run.
 
 ## `modes`
 

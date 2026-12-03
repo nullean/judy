@@ -66,20 +66,27 @@ namespace Nullean.Judy.Cli
 				.ConfigureAwait(false);
 
 		/// <summary>
-		/// Check the answers a system recorded for a judgement set, with no model call: the share of each query's relevant documents that
-		/// was in the context sent to the model (recall), and whether every cited document was in the context (citations). Writes
-		/// {set}.{target}.grade.results.yaml. Exit 1 when a gate on an answer metric is breached, 3 when an answer is missing or
-		/// generation failed. Gates on ranking metrics are not checked here; run checks those.
+		/// Check the answers a system recorded for a judgement set. Two checks need no model: the share of each query's relevant documents
+		/// that was in the context sent to the model (recall), and whether every cited document was in the context (citations). An LLM grader
+		/// checks each must_include fact (facts), each must_not claim (clean) and the declining of a query with answerable: false (abstain). It sees
+		/// only the answer and one fact or claim, or the question and the answer, never the context, the ranks or the scores. Verdicts are cached in
+		/// {set}.grades.yaml and an answer that did not change is not graded again. Writes {set}.{target}.grade.results.yaml. Exit 1 when a gate on an
+		/// answer metric is breached, 3 when an answer is missing, generation failed or a grading call failed. Gates on ranking metrics are not checked here.
 		/// </summary>
 		/// <param name="set">The judgement set, *.judgements.yaml.</param>
 		/// <param name="answers">The answers file, {set}.{target}.answers.yaml. Optional when exactly one sits beside the set.</param>
-		/// <param name="config">The configuration file, for docs.normalize. Defaults to judy.yaml in the current folder when it exists.</param>
+		/// <param name="config">The configuration file, for docs.normalize and the grader. Defaults to judy.yaml in the current folder when it exists.</param>
 		/// <param name="output">The folder for the results file. Defaults to the set's folder.</param>
 		/// <param name="format">text (the default), md or json.</param>
 		/// <param name="tag">Only grade queries with this tag (repeatable; !tag leaves them out). Also words:1, words:2 and words:3+. A filtered run writes {set}.{target}.partial.grade.results.yaml and checks no gates.</param>
 		/// <param name="query">Only grade these query ids (repeatable).</param>
-		/// <param name="noLlm">No model-graded checks exist yet, so every run is --no-llm; the flag is accepted so scripts written today keep working when they do.</param>
-		public static int Grade(
+		/// <param name="noLlm">Compute only the checks that need no model. No model call, and no gates on facts, clean or abstain.</param>
+		/// <param name="dryRun">Say how many facts, claims and questions need a grade and how many calls that takes, and send nothing.</param>
+		/// <param name="maxCalls">The most model calls to make.</param>
+		/// <param name="provider">anthropic, openai or eis, overriding the grade: section (or judge:) of the configuration.</param>
+		/// <param name="model">The grader model, overriding the configuration. Use a model other than the one that wrote the answers.</param>
+		/// <param name="concurrency">How many queries are graded at once (at most 4).</param>
+		public static async Task<int> Grade(
 			[Argument] string set,
 			string? answers = null,
 			string? config = null,
@@ -87,8 +94,16 @@ namespace Nullean.Judy.Cli
 			string format = "text",
 			string[]? tag = null,
 			string[]? query = null,
-			bool noLlm = false
-		) => Cli().Grade(set, answers, config, output, format, tag, query, noLlm);
+			bool noLlm = false,
+			bool dryRun = false,
+			int maxCalls = 200,
+			string? provider = null,
+			string? model = null,
+			int concurrency = 4
+		) =>
+			await Cli()
+				.GradeAsync(set, answers, config, output, format, tag, query, noLlm, dryRun, maxCalls, provider, model, concurrency, CancellationToken.None)
+				.ConfigureAwait(false);
 
 		/// <summary>
 		/// Compare a baseline with a candidate, per query: the mean, wins and losses, the most improved and regressed queries,
@@ -354,7 +369,7 @@ namespace Nullean.Judy.Cli
 				)
 				.ConfigureAwait(false);
 
-		/// <summary>Review LLM labels one by one: approve (it then counts as a human rating), reject (it is ignored and not asked again) or skip.</summary>
+		/// <summary>Review LLM labels and grades one by one. Approve a label (it then counts as a human rating), reject it (it is ignored and not asked again) or skip it. Approve a grade, or override it with the other verdict; neither is graded again.</summary>
 		/// <param name="set">The judgement set.</param>
 		public static int Review([Argument] string set) => Cli().Review(set, null, Console.In);
 

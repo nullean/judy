@@ -1,6 +1,6 @@
 # Providers
 
-`judge`, `review`, `synthesize`, `diagnose` and `suggest` all use the model named by the `judge:` section of `judy.yaml`. Three
+`judge`, `review`, `synthesize`, `diagnose` and `suggest` all use the model named by the `judge:` section of `judy.yaml`. `judy grade` uses the `grade:` section, and falls back to `judge:` without it. Three
 kinds of backend are supported. They differ only in where the model runs and how you authenticate; judy sends them the same
 prompts.
 

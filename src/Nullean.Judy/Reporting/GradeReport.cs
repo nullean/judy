@@ -57,6 +57,49 @@ public static class GradeReport
 			sb.Append('\n');
 		}
 
+		var facts = results.Items.Where(i => i.MissingFacts.Count > 0).ToList();
+		if (facts.Count > 0)
+		{
+			sb.Append("facts the answer does not state (").Append(facts.Count).Append(" queries)\n");
+			foreach (var item in facts.Take(maxMisses))
+				sb.Append("  ").Append(item.Q).Append(": ").Append(string.Join("; ", item.MissingFacts)).Append('\n');
+			More(sb, facts.Count, maxMisses);
+			sb.Append('\n');
+		}
+
+		var claims = results.Items.Where(i => i.ForbiddenClaims.Count > 0).ToList();
+		if (claims.Count > 0)
+		{
+			sb.Append("claims the answer makes and must not (").Append(claims.Count).Append(" queries)\n");
+			foreach (var item in claims.Take(maxMisses))
+				sb.Append("  ").Append(item.Q).Append(": ").Append(string.Join("; ", item.ForbiddenClaims)).Append('\n');
+			More(sb, claims.Count, maxMisses);
+			sb.Append('\n');
+		}
+
+		var answered = results.Items.Where(i => i.Declined == false).ToList();
+		if (answered.Count > 0)
+		{
+			sb.Append("unanswerable queries that got an answer (").Append(answered.Count).Append(")\n");
+			foreach (var item in answered.Take(maxMisses))
+				sb.Append("  ").Append(item.Q).Append('\n');
+			More(sb, answered.Count, maxMisses);
+			sb.Append('\n');
+		}
+
+		if (results.Incomplete.Count > 0)
+		{
+			var ungraded = results.Items.Count(i => i.Ungraded.Count > 0);
+			sb
+				.Append("not graded yet: ")
+				.Append(string.Join(", ", results.Incomplete))
+				.Append(" (")
+				.Append(ungraded)
+				.Append(
+					" queries). The means leave them out, and a gate on these metrics fails because a mean over part of the queries is no value for it. Run judy grade again, with a higher --max-calls if that capped it.\n\n"
+				);
+		}
+
 		var errors = results.Items.Where(i => i.Error is not null).ToList();
 		if (errors.Count > 0)
 		{
@@ -122,6 +165,24 @@ public static class GradeReport
 			[.. results.Items.Where(i => i.BadCitations.Count > 0).Select(i => (i.Q, string.Join(", ", i.BadCitations)))],
 			maxMisses
 		);
+		Details(
+			sb,
+			"queries with a fact the answer does not state",
+			[.. results.Items.Where(i => i.MissingFacts.Count > 0).Select(i => (i.Q, string.Join("; ", i.MissingFacts)))],
+			maxMisses
+		);
+		Details(
+			sb,
+			"queries with a claim the answer must not make",
+			[.. results.Items.Where(i => i.ForbiddenClaims.Count > 0).Select(i => (i.Q, string.Join("; ", i.ForbiddenClaims)))],
+			maxMisses
+		);
+		Details(sb, "unanswerable queries that got an answer", [.. results.Items.Where(i => i.Declined == false).Select(i => (i.Q, "answered"))], maxMisses);
+		if (results.Incomplete.Count > 0)
+			sb
+				.Append("\nNot graded yet: ")
+				.Append(string.Join(", ", results.Incomplete))
+				.Append(". The means leave them out, and a gate on these metrics fails.\n");
 		Details(sb, "errors, left out of every mean", [.. results.Items.Where(i => i.Error is not null).Select(i => (i.Q, i.Error!))], maxMisses);
 		return sb.ToString();
 	}

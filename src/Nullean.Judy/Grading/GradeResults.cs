@@ -10,6 +10,10 @@ namespace Nullean.Judy.Grading;
 /// <param name="Missing">The relevant document ids the context did not hold, normalised.</param>
 /// <param name="BadCitations">The cited ids that are not in the context, normalised.</param>
 /// <param name="Error">Why the query has no grade: no answer was recorded, or generation failed.</param>
+/// <param name="MissingFacts">The <c>must_include</c> facts that the answer does not state.</param>
+/// <param name="ForbiddenClaims">The <c>must_not</c> claims that the answer makes.</param>
+/// <param name="Declined">For a query with <c>answerable: false</c>, whether the answer declined. Null when the query was not graded for it.</param>
+/// <param name="Ungraded">The checks of the query that have no grade yet, such as after <c>--max-calls</c> or a failed call.</param>
 public sealed record GradeItem(
 	string Id,
 	string Q,
@@ -17,8 +21,22 @@ public sealed record GradeItem(
 	IReadOnlyDictionary<string, double> Metrics,
 	IReadOnlyList<string> Missing,
 	IReadOnlyList<string> BadCitations,
-	string? Error
-);
+	string? Error,
+	IReadOnlyList<string>? MissingFacts = null,
+	IReadOnlyList<string>? ForbiddenClaims = null,
+	bool? Declined = null,
+	IReadOnlyList<string>? Ungraded = null
+)
+{
+	/// <summary>The <c>must_include</c> facts that the answer does not state.</summary>
+	public IReadOnlyList<string> MissingFacts { get; } = MissingFacts ?? [];
+
+	/// <summary>The <c>must_not</c> claims that the answer makes.</summary>
+	public IReadOnlyList<string> ForbiddenClaims { get; } = ForbiddenClaims ?? [];
+
+	/// <summary>The checks of the query that have no grade yet.</summary>
+	public IReadOnlyList<string> Ungraded { get; } = Ungraded ?? [];
+}
 
 /// <summary>
 /// The answers checked without a model, in the form of <c>{set}.{target}.grade.results.yaml</c>.
@@ -56,6 +74,9 @@ public sealed class GradeResults
 	/// <summary>The query ids in the answers that the set does not have. They are ignored, and not written to the file.</summary>
 	public IReadOnlyList<string> Ignored { get; init; } = [];
 
+	/// <summary>The model-graded metrics that some query still lacks a grade for. A gate on one of them is not checked.</summary>
+	public IReadOnlyList<string> Incomplete => [.. Items.SelectMany(i => i.Ungraded).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
 	/// <summary>Writes the results as YAML.</summary>
 	public string ToYaml()
 	{
@@ -89,6 +110,14 @@ public sealed class GradeResults
 				map.Add("missing", Texts(item.Missing));
 			if (item.BadCitations.Count > 0)
 				map.Add("bad_citations", Texts(item.BadCitations));
+			if (item.MissingFacts.Count > 0)
+				map.Add("missing_facts", Texts(item.MissingFacts));
+			if (item.ForbiddenClaims.Count > 0)
+				map.Add("claims_made", Texts(item.ForbiddenClaims));
+			if (item.Declined is { } declined)
+				map.Add("declined", declined);
+			if (item.Ungraded.Count > 0)
+				map.Add("ungraded", Texts(item.Ungraded));
 			items.Add(map);
 		}
 
@@ -121,7 +150,11 @@ public sealed class GradeResults
 					ReadMeans(map["metrics"], "metrics"),
 					map["missing"].AsStringList("missing"),
 					map["bad_citations"].AsStringList("bad_citations"),
-					map["error"].AsString("error")
+					map["error"].AsString("error"),
+					map["missing_facts"].AsStringList("missing_facts"),
+					map["claims_made"].AsStringList("claims_made"),
+					map["declined"].AsBool("declined"),
+					map["ungraded"].AsStringList("ungraded")
 				)
 			);
 		}
@@ -139,6 +172,26 @@ public sealed class GradeResults
 			Items = items,
 		};
 	}
+
+	/// <summary>
+	/// The results in the form of a run's results file, so that <c>judy compare</c> can pair the queries of two graded answer sets. Rank and hits are
+	/// empty, and the labels are <c>answers</c>.
+	/// </summary>
+	public Scoring.ResultsData ToResultsData() =>
+		new()
+		{
+			Set = Set,
+			Target = Target,
+			K = 0,
+			Labels = "answers",
+			Queries = Queries,
+			Scorable = Queries - Errors,
+			Errors = Errors,
+			Scorecard = Scorecard,
+			ByTag = ByTag,
+			Partial = Partial,
+			Items = [.. Items.Select(i => new Scoring.ResultItem(i.Id, i.Q, null, i.Error, null, i.Metrics, []))],
+		};
 
 	private static YamlSeq Texts(IReadOnlyList<string> values)
 	{
