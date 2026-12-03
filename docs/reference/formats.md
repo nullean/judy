@@ -11,7 +11,7 @@ judy reads and writes plain files, so they can be committed, diffed and kept as 
 | `{set}.{target}.answers.yaml` | the chat or RAG system under test | the answers it recorded. See the answers section below |
 | `{set}.{target}.grade.results.yaml`, `{set}.{target}.partial.grade.results.yaml` | `judy grade` | the checks on those answers, for all queries or for the selected ones only |
 | `{set}.llm.yaml` | `judy judge` | LLM labels, kept apart from your set |
-| `{set}.grades.yaml` | `judy grade` | LLM grades of the facts, claims and questions of the answers. See [Grades](#grades-setgradesyaml) |
+| `{set}.grades.yaml` | `judy grade` | LLM grades of the facts, claims and questions of the answers. See [Grades](#grades) |
 | `{set}.{target}.diagnosis.md` | `judy diagnose` | the advisor's answer |
 | `{set}.{target}.{variant}.json` / `.esql` | `judy suggest` | a proposed template |
 | `*.run` | other systems, `judy export run` | a TREC run |
@@ -139,7 +139,7 @@ results:
 
 A query with an `error` counts in no mean. A metric is absent from a query when it has no meaning there. The metrics `facts`, `clean` and `abstain` appear only when the LLM grader ran.
 
-## Grades: `{set}.grades.yaml`
+## Grades
 
 `judy grade` writes this file, and `judy review` changes it. Check it in with the set. The last entry for a query, a check and an item that fits the inputs is the one in force.
 
