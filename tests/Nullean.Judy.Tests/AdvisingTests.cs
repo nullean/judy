@@ -57,6 +57,21 @@ public class AdvisingTests
 	}
 
 	[Test]
+	public void Parse_reads_the_array_when_the_text_around_it_holds_brackets()
+	{
+		var answer =
+			"""
+			Variant [1] boosts the title, as the failing queries [see above] suggest.
+			[{"name":"boost-title","rationale":"titles matter","template":{"query":{"match":{"title":{"query":"{{query}}","boost":3}}}}}]
+			Note: keep the weights in [0, 1] when you adopt it.
+			""";
+
+		var variants = Suggester.Parse(answer, "dsl", Template, out _);
+
+		variants.Select(v => v.Name).Should().Equal("boost-title");
+	}
+
+	[Test]
 	public void Parse_drops_variants_that_cannot_run_or_ignore_the_query()
 	{
 		var answer =
