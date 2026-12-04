@@ -90,7 +90,9 @@ public sealed partial class EsqlTarget(string name, EsClient client, string quer
 /// command once and talks to it in JSON lines: for each query it writes
 /// <c>{"v":1,"id":n,"query":"...","size":10,"queryId":"...","params":{...}}</c> and reads one line back, either
 /// <c>{"id":n,"dsl":{...},"index":"optional"}</c> or <c>{"id":n,"esql":"...","params":[{"name":value}]}</c> or
-/// <c>{"id":n,"error":"why"}</c>. judy then runs the request itself, so it records exactly what was sent.
+/// <c>{"id":n,"error":"why"}</c>. judy then runs the request itself, so it records exactly what was sent. A <c>dsl</c> answer may add
+/// <c>"retries":[{...}]</c>: the requests the search sends after the first when a page comes back empty. judy runs them in order
+/// until one returns hits, and scores and records the last one it ran.
 /// </summary>
 public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 {
@@ -156,10 +158,17 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 		{
 			var index = answer["index"]?.GetValue<string>() ?? _defaultIndex ??
 				throw new InvalidOperationException("The query builder returned a Query DSL request without an index, and the target sets no index.");
-			return await EsExecutor.RunDslAsync(_client, index, dsl, request.Size, _fields, cancellationToken).ConfigureAwait(false) with
+			var outcome = await EsExecutor.RunDslAsync(_client, index, dsl, request.Size, _fields, cancellationToken).ConfigureAwait(false);
+			// A search that retries on an empty page (a fallback, a typo retry) lists the later requests; judy follows them as it would.
+			foreach (var retry in answer["retries"] as JsonArray ?? [])
 			{
-				Mode = DeclaredMode(answer)
-			};
+				if (outcome.Hits.Count > 0)
+					break;
+				if (retry is JsonObject retryDsl)
+					outcome = await EsExecutor.RunDslAsync(_client, index, retryDsl, request.Size, _fields, cancellationToken).ConfigureAwait(false);
+			}
+
+			return outcome with { Mode = DeclaredMode(answer) };
 		}
 
 		if (answer["esql"] is { } esql)

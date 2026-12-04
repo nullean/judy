@@ -59,6 +59,14 @@ And, optionally, next to `dsl` or `esql`:
 | `"index"` | the index for this query, overriding the target's `index` (required if the target sets none) |
 | `"mode"` | `"lexical"`, `"semantic"` or `"hybrid"`: what this request is. It wins over what judy infers from the request |
 
+Next to `dsl`, a builder can add `"retries"`, a list of Query DSL bodies:
+
+| Field | Meaning |
+|---|---|
+| `"retries"` | the requests your search sends after the first when a page comes back empty, such as a typo-tolerant retry |
+
+judy runs the first request. If it returns no hits, judy runs the retries in order and stops at the first one that returns hits. It scores and records the last request it ran, so the run reports what produced the results. The retries use the same index.
+
 Everything after the first line is ignored. Three cases are errors: a line that is not JSON, a command that exits without printing, and no answer within
 `timeout_seconds` (60 by default). The error names the problem and includes the end of the command's standard error.
 Keep standard output for the answer and write logs to standard error.
