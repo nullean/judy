@@ -290,12 +290,10 @@ public class ElasticsearchTests
 		if (OperatingSystem.IsWindows())
 			return;
 		var fake = new Fake(
-			(_, body) => (
-				HttpStatusCode.OK,
-				body.Contains("\"retry2\"", StringComparison.Ordinal)
+			(_, body) =>
+				(HttpStatusCode.OK, body.Contains("\"retry2\"", StringComparison.Ordinal)
 					? """{"hits":{"hits":[{"_id":"1","_source":{"url":"/found","title":"T"}}]}}"""
-					: """{"hits":{"hits":[]}}"""
-			)
+					: """{"hits":{"hits":[]}}""")
 		);
 		var script = Path.Combine(Path.GetTempPath(), $"judy-retry-{Guid.NewGuid():N}.sh");
 		await File.WriteAllTextAsync(
@@ -325,10 +323,7 @@ public class ElasticsearchTests
 			return;
 		var fake = new Fake((_, _) => (HttpStatusCode.OK, """{"hits":{"hits":[{"_id":"1","_source":{"url":"/first","title":"T"}}]}}"""));
 		var script = Path.Combine(Path.GetTempPath(), $"judy-retry-{Guid.NewGuid():N}.sh");
-		await File.WriteAllTextAsync(
-			script,
-			"#!/bin/bash\necho '{\"dsl\":{\"query\":{\"match_all\":{}}},\"retries\":[{\"query\":{\"match_none\":{}}}]}'\n"
-		);
+		await File.WriteAllTextAsync(script, "#!/bin/bash\necho '{\"dsl\":{\"query\":{\"match_all\":{}}},\"retries\":[{\"query\":{\"match_none\":{}}}]}'\n");
 		try
 		{
 			await using var target = new BuilderTarget("b", Client(fake), "docs", Fields, ["bash", script], Path.GetTempPath(), TimeSpan.FromSeconds(10));
