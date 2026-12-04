@@ -65,27 +65,41 @@ public static partial class Suggester
 		return sb.ToString();
 	}
 
+	/// <summary>
+	/// The first JSON array of objects in the answer. A model often writes a sentence before or after the array, and the sentence may hold
+	/// brackets of its own, so every <c>[</c> is tried and only the first complete value is read.
+	/// </summary>
+	private static JsonArray FindVariantArray(string answer)
+	{
+		string? firstError = null;
+		for (var start = answer.IndexOf('[', StringComparison.Ordinal); start >= 0; start = answer.IndexOf('[', start + 1, StringComparison.Ordinal))
+		{
+			try
+			{
+				var reader = new System.Text.Json.Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(answer[start..]));
+				if (JsonNode.Parse(ref reader) is JsonArray array && array.Count > 0 && array.All(i => i is JsonObject))
+					return array;
+			}
+			catch (System.Text.Json.JsonException e)
+			{
+				firstError ??= e.Message;
+			}
+		}
+
+		throw new SuggestFormatException(
+			firstError is null ? "The answer holds no JSON array of variants." : $"The answer holds no valid JSON array of variants: {firstError}"
+		);
+	}
+
 	/// <summary>Reads the model's answer and drops variants that cannot be run or do not use the query.</summary>
 	/// <param name="answer">The model's text, a JSON array possibly in a code fence.</param>
 	/// <param name="kind">dsl or esql.</param>
 	/// <param name="current">The current template, so a variant identical to it is dropped.</param>
 	/// <param name="rejected">Why each dropped variant was dropped.</param>
-	/// <exception cref="SuggestFormatException">The answer holds no JSON array.</exception>
+	/// <exception cref="SuggestFormatException">The answer holds no JSON array of variants.</exception>
 	public static IReadOnlyList<Variant> Parse(string answer, string kind, string current, out IReadOnlyList<string> rejected)
 	{
-		var start = answer.IndexOf('[', StringComparison.Ordinal);
-		var end = answer.LastIndexOf(']');
-		if (start < 0 || end <= start)
-			throw new SuggestFormatException("The answer holds no JSON array.");
-		JsonArray array;
-		try
-		{
-			array = JsonNode.Parse(answer[start..(end + 1)]) as JsonArray ?? throw new SuggestFormatException("The answer is not a JSON array.");
-		}
-		catch (System.Text.Json.JsonException e)
-		{
-			throw new SuggestFormatException($"The answer is not valid JSON: {e.Message}");
-		}
+		var array = FindVariantArray(answer);
 
 		List<Variant> variants = [];
 		List<string> why = [];
