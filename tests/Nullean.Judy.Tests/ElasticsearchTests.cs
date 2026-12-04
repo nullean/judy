@@ -285,6 +285,66 @@ public class ElasticsearchTests
 	}
 
 	[Test]
+	public async Task A_builder_that_lists_retries_has_them_run_in_order_until_a_page_has_hits()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+		var fake = new Fake(
+			(_, body) => (
+				HttpStatusCode.OK,
+				body.Contains("\"retry2\"", StringComparison.Ordinal)
+					? """{"hits":{"hits":[{"_id":"1","_source":{"url":"/found","title":"T"}}]}}"""
+					: """{"hits":{"hits":[]}}"""
+			)
+		);
+		var script = Path.Combine(Path.GetTempPath(), $"judy-retry-{Guid.NewGuid():N}.sh");
+		await File.WriteAllTextAsync(
+			script,
+			"#!/bin/bash\necho '{\"dsl\":{\"query\":{\"match\":{\"t\":\"first\"}}},\"retries\":[{\"query\":{\"match\":{\"t\":\"retry1\"}}},{\"query\":{\"match\":{\"t\":\"retry2\"}}},{\"query\":{\"match\":{\"t\":\"retry3\"}}}]}'\n"
+		);
+		try
+		{
+			await using var target = new BuilderTarget("b", Client(fake), "docs", Fields, ["bash", script], Path.GetTempPath(), TimeSpan.FromSeconds(10));
+
+			var outcome = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("q", 3, new Dictionary<string, string>()), CancellationToken.None);
+
+			outcome.Hits.Single().Id.Should().Be("/found");
+			outcome.RequestJson.Should().Contain("retry2");
+			fake.Calls.Select(c => c.Body).Should().HaveCount(3, "the first request and two retries ran; retry3 was not needed");
+		}
+		finally
+		{
+			File.Delete(script);
+		}
+	}
+
+	[Test]
+	public async Task A_builder_whose_first_page_has_hits_does_not_run_its_retries()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+		var fake = new Fake((_, _) => (HttpStatusCode.OK, """{"hits":{"hits":[{"_id":"1","_source":{"url":"/first","title":"T"}}]}}"""));
+		var script = Path.Combine(Path.GetTempPath(), $"judy-retry-{Guid.NewGuid():N}.sh");
+		await File.WriteAllTextAsync(
+			script,
+			"#!/bin/bash\necho '{\"dsl\":{\"query\":{\"match_all\":{}}},\"retries\":[{\"query\":{\"match_none\":{}}}]}'\n"
+		);
+		try
+		{
+			await using var target = new BuilderTarget("b", Client(fake), "docs", Fields, ["bash", script], Path.GetTempPath(), TimeSpan.FromSeconds(10));
+
+			var outcome = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("q", 3, new Dictionary<string, string>()), CancellationToken.None);
+
+			outcome.Hits.Single().Id.Should().Be("/first");
+			fake.Calls.Should().HaveCount(1);
+		}
+		finally
+		{
+			File.Delete(script);
+		}
+	}
+
+	[Test]
 	public async Task A_per_query_builder_receives_the_request_on_standard_input_too()
 	{
 		if (OperatingSystem.IsWindows())
