@@ -20,7 +20,8 @@ scenarios:
       - Says to run judy triage (or the equivalent sorting of misses) before judy diagnose.
       - Says to count model calls with --dry-run before running a command that calls a model.
       - Says to check the diagnosis against the request or the code instead of trusting it.
-      - Says to use judy compare with a baseline results file after a change, and to read the most regressed queries.
+      - Says to run judy compare against a baseline results file after the change.
+      - Says to read the most regressed queries.
   - id: score-looks-wrong
     prompt: >-
       judy says success@1 is 0.35 for my set, but when I look at the results they are good. What is going on and what do I run?
