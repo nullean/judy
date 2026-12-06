@@ -113,6 +113,21 @@ Reviews LLM labels and LLM grades one by one.
 - A label: approve it (it then counts as a human rating), reject it (it is ignored and not asked again) or skip it.
 - A grade from `{set}.grades.yaml`: approve it, override it with the other verdict, or skip it. An approved or overridden grade counts as human and is never graded again for the same answer.
 
+## `judy triage <set>`
+
+Runs the set against a target, sorts every query that does not have a relevant document first into one bucket, and prints the
+commands to run next. It sends no model call and writes no file, so run it before `judge` or `diagnose`. See
+[Triage: what to fix first](../workflow/triage.md).
+
+| Option | Meaning |
+|---|---|
+| `--target <name>` | **required.** The target to run |
+| `--format <text\|json>` | text for a person (default), json for a program: counts, every miss with its bucket, and the next commands |
+| `--max-listed <n>` | how many queries to list per bucket in the text (default 5) |
+| `--config`, `--concurrency` | as above |
+
+Exit codes: 0 ok, 3 when searches failed.
+
 ## `judy diagnose <set>`
 
 Has an LLM say why the worst queries rank their relevant documents badly. It sees the request, what came back, the judged documents

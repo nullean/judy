@@ -215,6 +215,25 @@ namespace Nullean.Judy.Cli
 				.ConfigureAwait(false);
 
 		/// <summary>
+		/// Sort the queries that miss into buckets (stale, pending review, unjudged above, not retrieved, ranked low) and print the commands
+		/// to run next. It runs the set against the target and sends no model call, so run it first, before judge or diagnose.
+		/// </summary>
+		/// <param name="set">The judgement set.</param>
+		/// <param name="target">The target to run.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="format">text (the default) or json.</param>
+		/// <param name="maxListed">How many queries to list per bucket in the text.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Triage(
+			[Argument] string set,
+			string target,
+			string? config = null,
+			string format = "text",
+			int maxListed = 5,
+			int concurrency = 4
+		) => await Cli().TriageAsync(set, target, config, format, maxListed, concurrency, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// Have an LLM say why the worst queries rank their relevant documents badly. Unlike judge, it sees the search request,
 		/// what came back and the judged documents that did not (their text is fetched from a dsl target). Writes {set}.{target}.diagnosis.md.
 		/// </summary>

@@ -1030,6 +1030,31 @@ internal sealed class JudyCli(
 			return ExitCode.Ok;
 		});
 
+	/// <summary>Sorts the queries that miss into buckets and says which command to run next. Sends no model call.</summary>
+	public async Task<int> TriageAsync(
+		string setPath,
+		string targetSpec,
+		string? configPath,
+		string format,
+		int maxListed,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			CheckFormat(format);
+			var (config, set, cache) = Load(setPath, configPath);
+			var executed = await ExecuteAsync(config, set, cache, targetSpec, "all", null, concurrency, cancellationToken, false).ConfigureAwait(false);
+			var result = Triage.Classify(executed.Card, set);
+			var resultsPath = Path.Combine(
+				Path.GetDirectoryName(Path.GetFullPath(Path.Combine(currentDirectory, setPath)))!,
+				StemOf(setPath) + "." + Sanitize(targetSpec) + ".results.yaml"
+			);
+			var context = new TriageContext(setPath, targetSpec, configPath, Relative(resultsPath), set.Name);
+			output.Write(format == "json" ? TriageReport.Json(result, context).ToJsonString(Indented) + "\n" : TriageReport.Text(result, context, maxListed));
+			return executed.Data.Errors > 0 ? ExitCode.Io : ExitCode.Ok;
+		}).ConfigureAwait(false);
+
 	/// <summary>Has an LLM look at the queries that rank their relevant documents badly and say why. It sees the request.</summary>
 	public async Task<int> DiagnoseAsync(
 		string setPath,
