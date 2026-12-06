@@ -339,6 +339,100 @@ public class ElasticsearchTests
 		}
 	}
 
+	private static async Task<(DerivedTemplate? Template, Exception? Error, Fake Fake)> DeriveAsync(string scriptBody)
+	{
+		var fake = new Fake((_, _) => (HttpStatusCode.OK, """{"hits":{"hits":[]}}"""));
+		var script = Path.Combine(Path.GetTempPath(), $"judy-derive-{Guid.NewGuid():N}.sh");
+		await File.WriteAllTextAsync(script, "#!/bin/bash\n" + scriptBody + "\n");
+		try
+		{
+			await using var target = new BuilderTarget("b", Client(fake), "docs", Fields, ["bash", script], Path.GetTempPath(), TimeSpan.FromSeconds(10));
+			try
+			{
+				return (await target.DeriveTemplateAsync(7, new Dictionary<string, string>(), CancellationToken.None), null, fake);
+			}
+			catch (InvalidOperationException e)
+			{
+				return (null, e, fake);
+			}
+		}
+		finally
+		{
+			File.Delete(script);
+		}
+	}
+
+	[Test]
+	public async Task A_builder_whose_request_only_holds_the_query_text_becomes_a_template_without_searching()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+
+		var (template, error, fake) = await DeriveAsync(
+			"echo \"{\\\"dsl\\\":{\\\"size\\\":$JUDY_SIZE,\\\"query\\\":{\\\"match\\\":{\\\"t\\\":\\\"$JUDY_QUERY\\\"}}}}\""
+		);
+
+		error.Should().BeNull();
+		template!.Index.Should().Be("docs");
+		template.Template.Should().Contain("\"t\": \"{{query}}\"").And.Contain("\"size\": 7").And.NotContain("sentinel");
+		fake.Calls.Should().BeEmpty("deriving a template asks the builder only; it sends nothing to the cluster");
+	}
+
+	[Test]
+	public async Task A_builder_that_shapes_its_request_by_the_query_is_refused()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+
+		var (template, error, _) = await DeriveAsync(
+			"case \"$JUDY_QUERY\" in *sentinel*) k=match ;; *) k=match_phrase ;; esac\n" +
+				"echo \"{\\\"dsl\\\":{\\\"query\\\":{\\\"$k\\\":{\\\"t\\\":\\\"$JUDY_QUERY\\\"}}}}\""
+		);
+
+		template.Should().BeNull();
+		error!.Message.Should().Contain("different request shape");
+	}
+
+	[Test]
+	public async Task A_builder_that_rewrites_the_query_text_is_refused()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+
+		var (template, error, _) = await DeriveAsync(
+			"first=${JUDY_QUERY%% *}\n" + "echo \"{\\\"dsl\\\":{\\\"query\\\":{\\\"match\\\":{\\\"t\\\":\\\"$first\\\"}}}}\""
+		);
+
+		template.Should().BeNull();
+		error!.Message.Should().Contain("does not carry the query text unchanged");
+	}
+
+	[Test]
+	public async Task A_builder_that_lists_retries_is_refused_because_a_template_cannot_hold_them()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+
+		var (template, error, _) = await DeriveAsync(
+			"echo \"{\\\"dsl\\\":{\\\"query\\\":{\\\"match\\\":{\\\"t\\\":\\\"$JUDY_QUERY\\\"}}},\\\"retries\\\":[{\\\"query\\\":{\\\"match_all\\\":{}}}]}\""
+		);
+
+		template.Should().BeNull();
+		error!.Message.Should().Contain("retries");
+	}
+
+	[Test]
+	public async Task A_builder_that_answers_esql_is_refused()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+
+		var (template, error, _) = await DeriveAsync("echo '{\"esql\":\"FROM docs | LIMIT 1\"}'");
+
+		template.Should().BeNull();
+		error!.Message.Should().Contain("ES|QL");
+	}
+
 	[Test]
 	public async Task A_per_query_builder_receives_the_request_on_standard_input_too()
 	{

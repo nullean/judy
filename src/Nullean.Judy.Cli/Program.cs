@@ -263,12 +263,12 @@ namespace Nullean.Judy.Cli
 				.ConfigureAwait(false);
 
 		/// <summary>
-		/// Have an LLM propose variants of a dsl or esql target's template, run each against the set and compare it with the
+		/// Have an LLM propose variants of a dsl or esql target's template, or of the template derived from a builder's request, run each against the set and compare it with the
 		/// current one. The model only sees queries outside the holdout, so the holdout shows whether a gain carries over.
 		/// Variants are written next to the set; nothing in your configuration changes.
 		/// </summary>
 		/// <param name="set">The judgement set.</param>
-		/// <param name="target">A dsl or esql target.</param>
+		/// <param name="target">A dsl, esql or builder target.</param>
 		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
 		/// <param name="variants">How many variants to ask for.</param>
 		/// <param name="maxQueries">How many of the worst training queries the model sees.</param>

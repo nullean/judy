@@ -57,7 +57,20 @@ gained 0.037 on the 144 it did not see, with 60 queries better and 16 worse.
 - **Your configuration never changes.** Each variant is written next to the set, such as
   `wands.lexical.semantic-hybrid-product-semantic.json`. Adopt one by copying it over the template.
 
-`suggest` works on `dsl` and `esql` targets.
+`suggest` works on `dsl`, `esql` and `builder` targets.
+
+## Builder targets
+
+A builder has no template file, so judy derives one. It asks the builder for the request of a stand-in query and turns the query text into `{{query}}`. It then asks for a second, different query and fills the template with it. The result must equal the request the builder builds. If it does, `suggest` runs the variants as `dsl` targets on the index the builder named.
+
+judy refuses the builder, and says why, when:
+
+- the builder shapes its request by the query, so one template cannot hold it;
+- the builder lists `retries`, which a template cannot hold;
+- the builder rewrites or splits the query text;
+- the builder answers ES|QL, or names no index.
+
+A template has the shape the builder gives a query of three words. A variant tunes that shape only, so check it on other kinds of query before you adopt it.
 
 | Option | Meaning |
 |---|---|
