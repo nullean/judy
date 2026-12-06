@@ -56,14 +56,17 @@ public static class StatusReport
 				health.Add(
 					new Health(cell.Set, cell.Target, $"{stale} stale queries: their pages are not in the index", $"judy run {set} --target {target}{config}")
 				);
-			if (triage.UnjudgedShare > TriageReport.UnreliableShare)
+			// a high unjudged share only matters when it can turn a miss into a hit: a set of exact titles has one right page, so
+			// the pages around it are unrated by design
+			var unjudgedMisses = triage.In(MissKind.UnjudgedAbove).Count;
+			if (unjudgedMisses > 0 && triage.UnjudgedShare > TriageReport.UnreliableShare)
 				health.Add(
 					new Health(
 						cell.Set,
 						cell.Target,
 						string.Create(
 							CultureInfo.InvariantCulture,
-							$"{triage.UnjudgedShare * 100:0}% of returned top results are unjudged, so its misses are suspect"
+							$"{unjudgedMisses} misses have unrated pages above the first relevant one ({triage.UnjudgedShare * 100:0}% of returned top results are unjudged), so they may be false"
 						),
 						$"judy judge {set} --target {target}{config} --dry-run"
 					)

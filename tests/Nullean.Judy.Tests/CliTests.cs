@@ -203,6 +203,26 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Status_warns_about_unjudged_results_only_when_they_can_make_a_miss_false()
+	{
+		using var s = new Scratch("targets:\n  noisy: {run: {file: noisy.run}}\n  quiet: {run: {file: quiet.run}}\n");
+		File.WriteAllText(
+			Path.Combine(s.Dir, "noisy.run"),
+			"q1 Q0 /zzz 1 9 n\nq1 Q0 /yy 2 8 n\nq1 Q0 /banana 3 7 n\nq2 Q0 /xx 1 9 n\nq2 Q0 /apple 2 8 n\nq3 Q0 /lemon 1 9 n\n"
+		);
+		File.WriteAllText(
+			Path.Combine(s.Dir, "quiet.run"),
+			"q1 Q0 /banana 1 9 n\nq1 Q0 /zzz 2 8 n\nq2 Q0 /apple 1 9 n\nq2 Q0 /yy 2 8 n\nq3 Q0 /lemon 1 9 n\nq3 Q0 /xx 2 8 n\n"
+		);
+
+		await s.Cli().StatusAsync(null, ["noisy", "quiet"], "judy.yaml", "ndcg@5", "text", 2, CancellationToken.None);
+		var text = s.Out.ToString();
+
+		text.Should().Contain("fruit on noisy: 2 misses have unrated pages above");
+		text.Should().NotContain("fruit on quiet");
+	}
+
+	[Test]
 	public async Task Status_keeps_going_when_one_target_fails_and_exits_with_an_error()
 	{
 		using var s = new Scratch("targets:\n  baseline: {run: {file: baseline.run}}\n  candidate: {run: {file: missing.run}}\n");
