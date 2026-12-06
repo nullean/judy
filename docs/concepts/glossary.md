@@ -16,6 +16,13 @@ Each term has one meaning in judy. Other pages link here the first time they use
 | **p-value** | The chance of seeing a difference this large if the change did nothing. A value under 0.05 means the difference is probably real. judy computes it with a [permutation test](https://en.wikipedia.org/wiki/Permutation_test). |
 | **LLM judge** | A language model that grades results nobody rated. It sees the query and the document, never the search request. See [the LLM judge](../llm/judging.md). |
 | **LLM grader** | A language model that checks a recorded answer against one fact, one claim or one question, against its context, or one sentence against the passage it cites. It sees only the inputs of that check. See [the LLM grader](../workflow/answers.md#the-llm-grader). |
+| **Triage** | Sorting the queries that miss into causes: stale, pending review, unjudged above, not retrieved and ranked low. `judy triage` does it, with no model. See [Triage](../workflow/triage.md). |
+| **Stale query** | A query whose relevant pages are all missing from the index. No search can find them. |
+| **Unjudged result** | A returned page nobody has rated. Many of them make a miss suspect, because the page may be as good as the rated one. |
+| **Pending grade** | A grade the model wrote that nobody has reviewed. It counts only with `--labels all`, and never over a person's rating. |
+| **Baseline** | The results of today's search, kept as a file so a later change can be compared with it. `judy run` writes it. |
+| **Matching problem** | A relevant page is not in the top results. It is about fields, analysis and synonyms. |
+| **Ranking problem** | A relevant page is returned, but not first. It is about weights, boosts and fusion. |
 | **Gate** | A minimum score in a set. A run that falls below it exits with code 1. |
 | **Mode** | How a search matched: *lexical* (the words), *semantic* (the meaning) or *hybrid* (both). |
 | **Router** | The logic that picks a mode for each query. See [modes](modes.md). |

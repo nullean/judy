@@ -1,0 +1,36 @@
+# How-to guides
+
+Each guide starts from a situation and ends with something you can check. If you want the whole story first, read
+[Improving a search, start to finish](../workflow/improving-search.md).
+
+## If you are new
+
+| You have | Read |
+|---|---|
+| an index and no queries | [Get a first score from nothing](first-score.md) |
+| a score and no idea what it means | [Reading output](../concepts/reading-output.md), then [what a good score is](../concepts/metrics.md) |
+| a search that "feels wrong" | [Find out what is wrong](find-what-is-wrong.md) |
+
+## By situation
+
+| The situation | Read |
+|---|---|
+| One query ranks the right page too low | [A query ranks the right page too low](ranks-too-low.md) |
+| The right page is not in the results | [The right page is missing](page-is-missing.md) |
+| The score says the search failed, but the results look fine | [The score looks wrong](score-looks-wrong.md) |
+| You changed the search and want to know if it helped | [Did my change help?](did-my-change-help.md) |
+| You build the request in code | [Tune a search that builds its request in code](tune-in-code.md) |
+| You want a program or an agent to run the loop | [Run the loop from a program or an agent](agents.md) |
+| You want a gate in CI | [In CI](../workflow/ci.md) |
+
+## Which command, when
+
+| You want to know | Run | Calls a model |
+|---|---|---|
+| how good is the search | `judy run` | no |
+| which misses are real, and what to do next | `judy triage` | no |
+| what a person would say about pages nobody rated | `judy judge`, then `judy review` | yes |
+| why one query misses | `judy diagnose` | yes |
+| a better version of the request | `judy suggest` | yes |
+| whether a change helped | `judy compare` | no |
+| a first set for an area with none | `judy synthesize` | yes |
