@@ -14,6 +14,7 @@ judy reads and writes plain files, so they can be committed, diffed and kept as 
 | `{set}.grades.yaml` | `judy grade` | LLM grades of the facts, claims, questions, answers and citations of the answers. See [Grades](#grades) |
 | `{set}.{target}.diagnosis.md` | `judy diagnose` | the advisor's answer |
 | `{set}.{target}.{variant}.json` / `.esql` | `judy suggest` | a proposed template |
+| `{set}.{target}.answer.txt` | `judy suggest` | what the model wrote, kept when none of it could be used |
 | `*.run` | other systems, `judy export run` | a TREC run |
 
 `{set}` is the set's file name without `.judgements.yaml`: `wands.judgements.yaml` gives `wands.lexical.results.yaml`.
@@ -200,3 +201,17 @@ topics and qrels into a judgement set.
 | 1 | a gate was breached, or a comparison regressed beyond `--max-regression` |
 | 2 | usage error or an invalid file |
 | 3 | an IO error or failed searches |
+
+## Query DSL templates: `_judy_retries`
+
+A `dsl` template is a JSON search body with `{{query}}` and `{{size}}` placeholders. It may also hold a top-level `_judy_retries`
+array of search bodies. judy sends the template's own request, then each retry in order while the page is empty, scores the last
+request it ran, and removes the key before sending, so Elasticsearch never sees it. `judy suggest` writes it when a builder
+retries. See [Retries](../llm/suggest.md#retries).
+
+```json
+{
+  "query": { "match": { "title": "{{query}}" } },
+  "_judy_retries": [ { "query": { "fuzzy": { "title": "{{query}}" } } } ]
+}
+```

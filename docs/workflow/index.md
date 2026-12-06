@@ -14,6 +14,8 @@ How people use judy day to day, from the first measurement to a gate in CI.
 | Measure queries your code builds | a `builder` target | [Dynamic query building](dynamic-queries.md) |
 | Choose between retrieval modes | `judy modes` | [Modes](../concepts/modes.md) |
 
+The whole loop, told once in order, is [Improving a search, start to finish](improving-search.md). For one situation at a time, see the [how-to guides](../howto/index.md).
+
 A typical loop on a search change:
 
 1. Keep a results file from the main branch: `judy run set.yaml --target prod`.

@@ -38,6 +38,8 @@ HTTP and the run files that other tools write (TREC format). New terms? See the 
 | see it work in a minute, with no cluster | [Getting started](getting-started/index.md) |
 | run it on real data against Elasticsearch | [Against Elasticsearch](getting-started/elasticsearch.md) |
 | understand the pieces | [Concepts](concepts/index.md) |
+| fix a specific problem with your search | [How-to guides](howto/index.md) |
+| follow the whole loop in order | [Improving a search, start to finish](workflow/improving-search.md) |
 | gate a pull request | [In CI](workflow/ci.md) |
 | measure queries your application builds | [Dynamic query building](workflow/dynamic-queries.md) |
 | look up a command or an option | [Reference](reference/index.md) |

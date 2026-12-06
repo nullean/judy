@@ -25,9 +25,21 @@ toc:
       - file: targets.md
       - file: modes.md
       - file: reading-output.md
+  - folder: howto
+    children:
+      - file: index.md
+      - file: first-score.md
+      - file: find-what-is-wrong.md
+      - file: ranks-too-low.md
+      - file: page-is-missing.md
+      - file: score-looks-wrong.md
+      - file: did-my-change-help.md
+      - file: tune-in-code.md
+      - file: agents.md
   - folder: workflow
     children:
       - file: index.md
+      - file: improving-search.md
       - file: triage.md
       - file: compare.md
       - file: answers.md
