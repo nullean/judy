@@ -36,3 +36,4 @@ validation/live/*.requests.jsonl
 .cache/
 validation/synthetic/out/
 validation/semantic/out/
+.silk/
