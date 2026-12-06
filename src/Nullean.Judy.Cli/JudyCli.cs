@@ -1071,6 +1071,92 @@ internal sealed class JudyCli(
 			return executed.Data.Errors > 0 ? ExitCode.Io : ExitCode.Ok;
 		}).ConfigureAwait(false);
 
+	/// <summary>
+	/// Runs every judgement set in a folder against the targets that apply to it and prints one matrix with health lines. Sends no model call.
+	/// </summary>
+	public async Task<int> StatusAsync(
+		string? directory,
+		string[]? targets,
+		string? configPath,
+		string metric,
+		string format,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			CheckFormat(format);
+			var configFile = Resolve(configPath ?? "judy.yaml");
+			if (!File.Exists(configFile))
+				throw new FormatException($"No configuration at {Relative(configFile)}. Create one (see the README) or pass --config.");
+			var config = JudyConfig.Load(configFile);
+			var folder = Resolve(directory ?? Path.GetDirectoryName(configFile)!);
+			if (!Directory.Exists(folder))
+				throw new FormatException($"No folder at {Relative(folder)}.");
+			var setFiles = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).ToList();
+			if (setFiles.Count == 0)
+				throw new FormatException($"No *.judgements.yaml in {Relative(folder)}.");
+
+			var cells = new List<StatusCell>();
+			foreach (var file in setFiles)
+			{
+				var setPath = Relative(file);
+				JudgementSet set;
+				JudgeCache cache;
+				try
+				{
+					set = JudgementSet.Load(file);
+					cache = JudgeCache.Load(JudgeCache.PathFor(file));
+				}
+				catch (Exception e) when (e is FormatException or IOException)
+				{
+					cells.Add(new StatusCell(Path.GetFileName(file), setPath, "-", 0, new Dictionary<string, double>(), null, 0, 0, e.Message));
+					continue;
+				}
+
+				var pending = cache.Entries.Count(e => cache.Current(e.QueryId, e.DocId) == e && e.Status == LabelStatus.Pending);
+				foreach (var spec in TargetsFor(config, set, targets))
+				{
+					var name = spec.Split(':')[0];
+					try
+					{
+						var executed = await ExecuteAsync(config, set, cache, spec, "all", null, concurrency, cancellationToken).ConfigureAwait(false);
+						cells.Add(
+							new StatusCell(
+								set.Name,
+								setPath,
+								spec,
+								set.Queries.Count,
+								executed.Card.Overall.Means,
+								Triage.Classify(executed.Card, set),
+								pending,
+								executed.Card.Evaluate(set, name).Count(g => !g.Passed),
+								null
+							)
+						);
+					}
+					catch (Exception e) when (e is not OperationCanceledException)
+					{
+						cells.Add(new StatusCell(set.Name, setPath, spec, set.Queries.Count, new Dictionary<string, double>(), null, pending, 0, e.Message));
+					}
+				}
+			}
+
+			output.Write(
+				format == "json" ? StatusReport.Json(cells, metric, configPath).ToJsonString(Indented) + "\n" : StatusReport.Text(cells, metric, configPath)
+			);
+			return cells.Any(c => c.Error is not null) ? ExitCode.Io : ExitCode.Ok;
+		}).ConfigureAwait(false);
+
+	/// <summary>The targets a set is run against: the ones named, else the ones its gates name, else every configured target.</summary>
+	private static IEnumerable<string> TargetsFor(JudyConfig config, JudgementSet set, string[]? named)
+	{
+		if (named is { Length: > 0 })
+			return named;
+		var gated = set.Gates.Select(g => g.Target).Where(t => t != "*" && config.Targets.ContainsKey(t)).Distinct().ToList();
+		return gated.Count > 0 ? gated : [.. config.Targets.Keys];
+	}
+
 	/// <summary>Has an LLM look at the queries that rank their relevant documents badly and say why. It sees the request.</summary>
 	public async Task<int> DiagnoseAsync(
 		string setPath,

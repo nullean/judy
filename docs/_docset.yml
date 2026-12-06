@@ -40,6 +40,7 @@ toc:
     children:
       - file: index.md
       - file: improving-search.md
+      - file: status.md
       - file: triage.md
       - file: compare.md
       - file: answers.md
