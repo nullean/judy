@@ -23,6 +23,7 @@ public static partial class Suggester
 		"""
 		You are a search relevance engineer improving an Elasticsearch Query DSL search body. You are given the current template, queries that rank their relevant documents badly, what the engine returned and what is missing. Relevance labels are human or reviewed: grade 3 perfect, 2 relevant, 1 related, 0 irrelevant, ? unjudged.
 		Keep the placeholders "{{query}}" for the user's text and "{{size}}" for the number of results; they are replaced for every query.
+		If the template has a top-level "_judy_retries" array, those requests are sent in order only while the previous one returned no results; keep the key, and change a retry only if you mean to.
 		Answer with a JSON array and nothing else: [{"name": "short-slug", "rationale": "one or two sentences", "template": {the whole search body as a JSON object}}]
 		""";
 

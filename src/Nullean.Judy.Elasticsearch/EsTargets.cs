@@ -16,8 +16,25 @@ public sealed class DslTarget(string name, EsClient client, string index, JsonNo
 	public async Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
 	{
 		var body = JsonTemplate.Render(template, request) as JsonObject ?? throw new FormatException("A Query DSL template must be a JSON object.");
-		return await EsExecutor.RunDslAsync(client, index, body, request.Size, fields, cancellationToken).ConfigureAwait(false);
+		// A template may list the requests its search sends after the first when a page comes back empty, under a key judy removes before sending.
+		body.Remove(RetriesKey, out var retries);
+		var outcome = await EsExecutor.RunDslAsync(client, index, body, request.Size, fields, cancellationToken).ConfigureAwait(false);
+		foreach (var retry in retries as JsonArray ?? [])
+		{
+			if (outcome.Hits.Count > 0)
+				break;
+			if (retry is JsonObject retryBody)
+				outcome = await EsExecutor.RunDslAsync(client, index, retryBody, request.Size, fields, cancellationToken).ConfigureAwait(false);
+		}
+
+		return outcome;
 	}
+
+	/// <summary>
+	/// The key of a template that lists retries: an array of requests judy sends in order while the page is empty, the same rule it follows for a
+	/// builder's <c>retries</c>. judy removes the key before sending, and scores the last request it ran.
+	/// </summary>
+	public const string RetriesKey = "_judy_retries";
 
 	/// <inheritdoc />
 	public async Task<string?> DescribeIndexAsync(CancellationToken cancellationToken) =>
@@ -204,48 +221,85 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 	}
 
 	private const string StandInQuery = "judyquerysentinel secondsentinelword thirdsentinelword";
-	private const string ProbeQuery = "judyprobetwo plainwordtwo lastwordtwo";
+
+	/// <summary>Queries of one, three and eight words. A builder that shapes its request by the length of the query shows it on one of them.</summary>
+	private static readonly string[] ProbeQueries =
+	[
+		"judyprobeone",
+		"judyprobetwo plainwordtwo lastwordtwo",
+		"judyprobethree alpha beta gamma delta epsilon zeta eta",
+	];
 
 	/// <summary>
 	/// Turns the builder's request into a Query DSL template, for <c>judy suggest</c>, which rewrites templates. The builder is asked for the
-	/// request of a stand-in query, whose text becomes <c>{{query}}</c>. A second, different query checks the result: the template filled with
-	/// it must equal what the builder builds for it. A builder that shapes its request by the query, retries, or answers ES|QL cannot be a
-	/// template and is refused with the reason.
+	/// request of a stand-in query, whose text becomes <c>{{query}}</c>. Then it is asked for three probe queries of one, three and eight words:
+	/// the template filled with each must equal what the builder builds for it. A builder that retries on an empty page gets its retries in the
+	/// template, under <see cref="DslTarget.RetriesKey"/>, and they must round-trip the same way. A builder that shapes its request by the
+	/// query, rewrites the query text, or answers ES|QL cannot be a template and is refused with the reason.
 	/// </summary>
 	/// <param name="size">The depth the request is built for; the template keeps it.</param>
 	/// <param name="parameters">The target's tuning parameters, as a run passes them.</param>
-	/// <param name="cancellationToken">Cancels the two builder calls.</param>
+	/// <param name="cancellationToken">Cancels the builder calls.</param>
 	/// <exception cref="InvalidOperationException">The builder's request cannot be made a template; the message says why.</exception>
 	public async Task<DerivedTemplate> DeriveTemplateAsync(int size, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
 	{
 		var first = await AnswerAsync(new SearchRequest(StandInQuery, size, parameters), cancellationToken).ConfigureAwait(false);
-		var second = await AnswerAsync(new SearchRequest(ProbeQuery, size, parameters), cancellationToken).ConfigureAwait(false);
 		if (first["esql"] is not null)
 			throw new InvalidOperationException(
 				$"suggest cannot derive a template from {_name}: its builder answers ES|QL, and only Query DSL builders can be templates."
 			);
 		if (first["dsl"] is not JsonObject dsl)
 			throw new InvalidOperationException($"suggest cannot derive a template from {_name}: its builder's answer has no dsl.");
-		if (first["retries"] is JsonArray { Count: > 0 })
-			throw new InvalidOperationException(
-				$"suggest cannot derive a template from {_name}: its builder lists retries, which a template cannot hold, so the template would not score what the builder scores."
-			);
 		var index = first["index"]?.GetValue<string>() ?? _defaultIndex ??
 			throw new InvalidOperationException($"suggest cannot derive a template from {_name}: its builder names no index and the target sets none.");
-		var text = dsl.ToJsonString();
+
+		var template = (JsonObject)TemplateOf(dsl, "request");
+		var retries = new JsonArray();
+		var number = 0;
+		foreach (var retry in first["retries"] as JsonArray ?? [])
+		{
+			number++;
+			if (retry is not JsonObject retryDsl)
+				throw new InvalidOperationException($"suggest cannot derive a template from {_name}: retry {number} is not a Query DSL request.");
+			retries.Add(TemplateOf(retryDsl, $"retry {number}"));
+		}
+
+		if (retries.Count > 0)
+			template[DslTarget.RetriesKey] = retries;
+
+		foreach (var probe in ProbeQueries)
+		{
+			var answer = await AnswerAsync(new SearchRequest(probe, size, parameters), cancellationToken).ConfigureAwait(false);
+			var rendered = JsonTemplate.Render(template, new SearchRequest(probe, size, parameters)).ToJsonString();
+			var answerIndex = answer["index"]?.GetValue<string>() ?? _defaultIndex;
+			if (answer["dsl"] is not JsonObject expected || Expected(expected, answer["retries"]) != rendered || answerIndex != index)
+				throw new InvalidOperationException(
+					$"suggest cannot derive a template from {_name}: its builder builds a different request shape for another query ('{probe}'), so a template would not score what the builder scores."
+				);
+		}
+
+		return new DerivedTemplate(index, template.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+	}
+
+	/// <summary>A request with the stand-in query text replaced by <c>{{query}}</c>.</summary>
+	private JsonNode TemplateOf(JsonObject request, string what)
+	{
+		var text = request.ToJsonString();
 		if (!text.Contains(StandInQuery, StringComparison.Ordinal))
-			throw new InvalidOperationException($"suggest cannot derive a template from {_name}: its request does not carry the query text unchanged.");
+			throw new InvalidOperationException($"suggest cannot derive a template from {_name}: its {what} does not carry the query text unchanged.");
 		var filled = text.Replace(StandInQuery, "{{query}}", StringComparison.Ordinal);
 		if (filled.Contains("sentinel", StringComparison.Ordinal))
-			throw new InvalidOperationException($"suggest cannot derive a template from {_name}: its builder rewrites or splits the query text.");
-		var template = JsonNode.Parse(filled)!;
-		var rendered = JsonTemplate.Render(template, new SearchRequest(ProbeQuery, size, parameters)).ToJsonString();
-		var secondIndex = second["index"]?.GetValue<string>() ?? _defaultIndex;
-		if (second["dsl"] is not JsonObject other || other.ToJsonString() != rendered || secondIndex != index)
-			throw new InvalidOperationException(
-				$"suggest cannot derive a template from {_name}: its builder builds a different request shape for another query, so a template would not score what the builder scores."
-			);
-		return new DerivedTemplate(index, template.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+			throw new InvalidOperationException($"suggest cannot derive a template from {_name}: its {what} rewrites or splits the query text.");
+		return JsonNode.Parse(filled)!;
+	}
+
+	/// <summary>What a template should render to: the builder's request, with its retries under the retries key.</summary>
+	private static string Expected(JsonObject dsl, JsonNode? retries)
+	{
+		var copy = (JsonObject)dsl.DeepClone();
+		if (retries is JsonArray { Count: > 0 } list)
+			copy[DslTarget.RetriesKey] = list.DeepClone();
+		return copy.ToJsonString();
 	}
 
 	private async Task<JsonObject> AskAsync(SearchRequest request, CancellationToken cancellationToken)
