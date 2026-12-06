@@ -281,6 +281,34 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Issues_groups_the_real_misses_of_a_target_and_leaves_out_the_unrated_ones()
+	{
+		using var s = new Scratch();
+
+		var code = await s.Cli().IssuesAsync(null, ["baseline"], "judy.yaml", "text", 8, 2, CancellationToken.None);
+		var text = s.Out.ToString();
+
+		code.Should().Be(ExitCode.Ok);
+		// baseline ranks a rated relevant page second for q1 and q2; q3 has an unrated page above its hit
+		text.Should().Contain("2 real misses in 1 groups").And.Contain("ranked low (ranking), two or three words");
+		text.Should().Contain("1 more misses are not real yet");
+		text.Should().Contain("judy diagnose fruit.judgements.yaml --target baseline --config judy.yaml");
+	}
+
+	[Test]
+	public async Task Issues_json_lists_the_queries_of_each_issue()
+	{
+		using var s = new Scratch();
+
+		await s.Cli().IssuesAsync(null, ["baseline"], "judy.yaml", "json", 8, 2, CancellationToken.None);
+		var json = JsonNode.Parse(s.Out.ToString())!;
+
+		json["issues"]!.AsArray().Should().HaveCount(1);
+		json["issues"]![0]!["queries"]!.AsArray().Should().HaveCount(2);
+		json["not_real"]!.GetValue<int>().Should().Be(1);
+	}
+
+	[Test]
 	public async Task Status_keeps_going_when_one_target_fails_and_exits_with_an_error()
 	{
 		using var s = new Scratch("targets:\n  baseline: {run: {file: baseline.run}}\n  candidate: {run: {file: missing.run}}\n");

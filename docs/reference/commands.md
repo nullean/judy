@@ -132,6 +132,20 @@ A set or a target that fails shows as an `error` row and does not stop the other
 
 Exit codes: 0 ok, 3 when any cell failed.
 
+## `judy issues [directory]`
+
+Runs every set on every target, keeps the **real** misses (not retrieved or ranked low, see [triage](../workflow/triage.md)),
+groups them by cause and by how the query is written, and ranks the groups by impact. It sends no model call. See
+[Issues: patterns across queries](../workflow/issues.md).
+
+| Option | Meaning |
+|---|---|
+| `directory`, `--target`, `--config`, `--concurrency` | as for `judy status` |
+| `--format <text\|json>` | text for a person (default), json for a program: each issue with its queries and its diagnose command |
+| `--max-issues <n>` | how many issues to list in the text (default 8) |
+
+Exit codes: 0 ok, 3 when a cell did not run.
+
 ## `judy experiment <start|check|adopt|reject>`
 
 The one way to try a change. It sends no model call. See [Experiment: try a change and keep the evidence](../workflow/experiment.md).
