@@ -156,6 +156,62 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Run_ends_with_the_command_to_run_next_and_json_stays_clean()
+	{
+		using var s = new Scratch();
+
+		await s.Cli().RunAsync("fruit.judgements.yaml", "candidate", "judy.yaml", null, "text", "all", null, 2, CancellationToken.None);
+		var text = s.Out.ToString();
+		s.Out.GetStringBuilder().Clear();
+		await s.Cli().RunAsync("fruit.judgements.yaml", "candidate", null, null, "json", "all", null, 2, CancellationToken.None);
+
+		text.Should().Contain("next: judy triage fruit.judgements.yaml --target candidate --config judy.yaml");
+		text.Should().Contain("fruit.candidate.results.yaml is now the baseline");
+		s.Out.ToString().Should().NotContain("next:");
+		JsonNode.Parse(s.Out.ToString()).Should().NotBeNull();
+	}
+
+	[Test]
+	public async Task Compare_says_what_to_do_whether_or_not_a_query_got_worse()
+	{
+		using var s = new Scratch();
+		await s.Cli().RunAsync("fruit.judgements.yaml", "baseline", null, null, "text", "all", null, 2, CancellationToken.None);
+		await s.Cli().RunAsync("fruit.judgements.yaml", "candidate", null, null, "text", "all", null, 2, CancellationToken.None);
+		s.Out.GetStringBuilder().Clear();
+
+		await s.Cli().CompareAsync(
+			null,
+			"fruit.baseline.results.yaml",
+			"fruit.candidate.results.yaml",
+			null,
+			null,
+			"all",
+			null,
+			"text",
+			2,
+			CancellationToken.None
+		);
+		var better = s.Out.ToString();
+		s.Out.GetStringBuilder().Clear();
+		await s.Cli().CompareAsync(
+			null,
+			"fruit.candidate.results.yaml",
+			"fruit.baseline.results.yaml",
+			null,
+			null,
+			"all",
+			null,
+			"text",
+			2,
+			CancellationToken.None
+		);
+		var worse = s.Out.ToString();
+
+		better.Should().Contain("next: no query got worse");
+		worse.Should().Contain("next: read 'most regressed'");
+	}
+
+	[Test]
 	public async Task Compare_runs_a_side_that_is_a_target_and_needs_the_set()
 	{
 		using var s = new Scratch();
@@ -260,6 +316,7 @@ public class CliTests
 		);
 
 		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		s.Out.ToString().Should().Contain("next: judy review fruit.judgements.yaml").And.Contain("judy triage fruit.judgements.yaml --target candidate");
 		// /banana is human-rated in q1, so only /kiwi needs a label; the prompt must carry the query and never a request or score
 		chat.Prompts.Should().NotBeEmpty();
 		chat.Prompts.Should().OnlyContain(p => !p.Contains("score", StringComparison.OrdinalIgnoreCase) && !p.Contains("_search", StringComparison.Ordinal));

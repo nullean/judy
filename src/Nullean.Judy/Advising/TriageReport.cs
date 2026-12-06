@@ -38,7 +38,7 @@ public static class TriageReport
 		if (result.In(MissKind.Pending).Count > 0)
 			steps.Add(
 				new NextStep(
-					$"judy review {Quote(context.SetPath)}",
+					$"judy review {ShellWords.Quote(context.SetPath)}",
 					$"{result.In(MissKind.Pending).Count} model grades decide a miss; approve or reject them. It is free."
 				)
 			);
@@ -50,7 +50,7 @@ public static class TriageReport
 			var calls = Math.Max(1, (pages + PagesPerJudgeCall - 1) / PagesPerJudgeCall);
 			steps.Add(
 				new NextStep(
-					$"judy judge {Quote(context.SetPath)} --target {Quote(context.Target)}{common} --dry-run",
+					$"judy judge {ShellWords.Quote(context.SetPath)} --target {ShellWords.Quote(context.Target)}{common} --dry-run",
 					$"counts the model calls first (about {calls.ToString(CultureInfo.InvariantCulture)} for the pages above these misses); then run it with --max-calls, and review"
 				)
 			);
@@ -59,10 +59,10 @@ public static class TriageReport
 		var tunable = result.In(MissKind.NotRetrieved).Concat(result.In(MissKind.RankedLow)).Take(diagnoseQueries).ToList();
 		if (tunable.Count > 0)
 		{
-			var ids = string.Join(" ", tunable.Select(m => "--query " + Quote(m.Id)));
+			var ids = string.Join(" ", tunable.Select(m => "--query " + ShellWords.Quote(m.Id)));
 			steps.Add(
 				new NextStep(
-					$"judy diagnose {Quote(context.SetPath)} --target {Quote(context.Target)}{common} {ids} --dry-run",
+					$"judy diagnose {ShellWords.Quote(context.SetPath)} --target {ShellWords.Quote(context.Target)}{common} {ids} --dry-run",
 					"asks a model why these queries miss, with the request and the results in front of it; drop --dry-run to send it"
 				)
 			);
@@ -71,7 +71,7 @@ public static class TriageReport
 		if (result.In(MissKind.Stale).Count > 0)
 			steps.Add(
 				new NextStep(
-					$"judy run {Quote(context.SetPath)} --target {Quote(context.Target)}{common}",
+					$"judy run {ShellWords.Quote(context.SetPath)} --target {ShellWords.Quote(context.Target)}{common}",
 					"the stale queries are listed in the results; remove or re-judge them in the set"
 				)
 			);
@@ -80,7 +80,7 @@ public static class TriageReport
 		{
 			steps.Add(
 				new NextStep(
-					$"judy compare {Quote(context.ResultsPath)} {Quote(context.Target)} --set {Quote(context.SetPath)}{common}",
+					$"judy compare {ShellWords.Quote(context.ResultsPath)} {ShellWords.Quote(context.Target)} --set {ShellWords.Quote(context.SetPath)}{common}",
 					"after a change: `judy run` keeps today's results as the baseline; compare pairs every query with itself and shows what got better and worse"
 				)
 			);
@@ -206,14 +206,18 @@ public static class TriageReport
 		_ => "ranked_low",
 	};
 
-	private static string Common(TriageContext context) => context.ConfigPath is null ? "" : $" --config {Quote(context.ConfigPath)}";
-
-	/// <summary>Quotes an argument only when a shell would split or expand it.</summary>
-	private static string Quote(string value) =>
-		value.Length > 0 && value.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' or '/' or ':' or '=' or ',')
-			? value
-			: "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+	private static string Common(TriageContext context) => context.ConfigPath is null ? "" : $" --config {ShellWords.Quote(context.ConfigPath)}";
 }
 
 /// <summary>One command to run next and why.</summary>
 public sealed record NextStep(string Command, string Why);
+
+/// <summary>Writes arguments the way a person would type them into a shell.</summary>
+public static class ShellWords
+{
+	/// <summary>Quotes an argument only when a shell would split or expand it.</summary>
+	public static string Quote(string value) =>
+		value.Length > 0 && value.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' or '/' or ':' or '=' or ',')
+			? value
+			: "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+}

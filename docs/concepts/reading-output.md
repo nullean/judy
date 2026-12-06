@@ -59,6 +59,20 @@ average can hide queries your users care about.
 `judy modes` names the best mode on its own and the oracle, which is the ceiling for any router. It also says whether your
 router beats the best mode. It defines a *router* where it first uses the word. See [modes](modes.md).
 
+## The `next:` line
+
+`run`, `compare`, `judge`, `diagnose` and `suggest` end with one line that starts with `next:`. It says which command to run after
+this one, written out so you can paste it, and why:
+
+```text
+next: judy triage fruit.judgements.yaml --target candidate sorts the misses by cause and says what to run. fruit.candidate.results.yaml is now the baseline to compare a change against.
+```
+
+Follow the lines and you walk the loop in the right order: `run`, then `triage`, then `judge` and `review` if pages are unrated,
+then `diagnose` for the real misses, then a change, then `compare`. In text output they appear with the plain-words block, and
+`--no-explain` leaves out the lines that `run` and `compare` print. `--format json` and `--format md` never have them. The JSON
+of `judy triage` carries the same commands as data, under `next`.
+
 ## In CI
 
 The same block is in `--format md`, so it appears in the GitHub step summary and in pull request comments. `--format json`
