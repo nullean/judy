@@ -88,3 +88,7 @@ A template has the shape the builder gives a query of three words. A variant tun
 A variant that scores better is a hypothesis. With a small set the p-values stay high, so check a promising variant on queries the
 set does not hold. The advisors do not yet know which retrieval mode a query used, so a suggestion can ignore that a query was
 answered semantically.
+
+## When the model's answer cannot be used
+
+If the answer holds no list of variants, or every variant is dropped (for example, each has no `template`), `suggest` stops and saves what the model wrote as `{set}.{target}.answer.txt` next to the set, and the error names the file. Read it to see whether the model misread the request or answered in another shape. The file is not for commit.
