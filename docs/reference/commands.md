@@ -146,6 +146,19 @@ groups them by cause and by how the query is written, and ranks the groups by im
 
 Exit codes: 0 ok, 3 when a cell did not run.
 
+## `judy tune <set>`
+
+Tries the values a target lists under `knobs:` for each parameter, one knob at a time, on the training queries, and reports which
+value is also better on held-out queries. It sends no model call and changes nothing. See [Tune](../workflow/tune.md).
+
+| Option | Meaning |
+|---|---|
+| `--target <name>` | **required.** The target to tune. It must declare `knobs:` |
+| `--knob <name>` | tune only this knob (repeatable). Defaults to every declared knob |
+| `--holdout <share>` | the share of queries held out (default 0.3). A set under four queries has no holdout, and then no value can be taken |
+| `--metric <name>` | the metric to improve. Defaults to the first ndcg |
+| `--config`, `--concurrency` | as above |
+
 ## `judy experiment <start|check|adopt|reject>`
 
 The one way to try a change. It sends no model call. See [Experiment: try a change and keep the evidence](../workflow/experiment.md).

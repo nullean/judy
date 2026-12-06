@@ -30,6 +30,7 @@ Each guide starts from a situation and ends with something you can check. If you
 | how good is the search | `judy run` | no |
 | which set needs attention first | `judy status` | no |
 | which kinds of query fail most, across all sets | `judy issues` | no |
+| which value of a boost or weight works best | `judy tune` | no |
 | whether a change helped everywhere, and why it was kept | `judy experiment` | no |
 | which misses are real, and what to do next | `judy triage` | no |
 | what a person would say about pages nobody rated | `judy judge`, then `judy review` | yes |

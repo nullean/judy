@@ -17,6 +17,7 @@ Each term has one meaning in judy. Other pages link here the first time they use
 | **LLM judge** | A language model that grades results nobody rated. It sees the query and the document, never the search request. See [the LLM judge](../llm/judging.md). |
 | **LLM grader** | A language model that checks a recorded answer against one fact, one claim or one question, against its context, or one sentence against the passage it cites. It sees only the inputs of that check. See [the LLM grader](../workflow/answers.md#the-llm-grader). |
 | **Issue** | Real misses that share a cause (not retrieved, ranked low) and a shape (names, questions, one word...), across every set and target. `judy issues` ranks them by impact. See [Issues](../workflow/issues.md). |
+| **Knob** | A parameter a target lists under `knobs:` with the values worth trying, such as a boost. `judy tune` tries them. See [Tune](../workflow/tune.md). |
 | **Experiment** | One change tried against every set and target: `judy experiment start`, change, `check`, then `adopt` or `reject`. The journal keeps why. See [Experiment](../workflow/experiment.md). |
 | **Triage** | Sorting the queries that miss into causes: stale, pending review, unjudged above, not retrieved and ranked low. `judy triage` does it, with no model. See [Triage](../workflow/triage.md). |
 | **Stale query** | A query whose relevant pages are all missing from the index. No search can find them. |

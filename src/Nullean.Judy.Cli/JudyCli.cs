@@ -1351,6 +1351,117 @@ internal sealed class JudyCli(
 			return failed > 0 ? ExitCode.Io : ExitCode.Ok;
 		}).ConfigureAwait(false);
 
+	/// <summary>
+	/// Tries the values a target declares for each knob, one knob at a time, on the training queries, and checks the best on queries it
+	/// did not use. Sends no model call and changes nothing.
+	/// </summary>
+	public async Task<int> TuneAsync(
+		string setPath,
+		string targetSpec,
+		string? configPath,
+		string[]? knobNames,
+		double holdout,
+		string? metric,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			var (config, set, cache) = Load(setPath, configPath);
+			var declared = config.Target(targetSpec);
+			if (declared.Knobs.Count == 0)
+				throw new FormatException(
+					$"Target '{declared.Name}' declares no knobs. Under the target in {Relative(Resolve(configPath ?? "judy.yaml"))} add knobs: {{name: [value, value]}} with the parameters the builder reads and the values worth trying."
+				);
+			var chosen = knobNames is { Length: > 0 } ? knobNames : [.. declared.Knobs.Keys];
+			foreach (var knob in chosen)
+			{
+				if (!declared.Knobs.ContainsKey(knob))
+					throw new FormatException($"Target '{declared.Name}' declares no knob '{knob}'. It declares: {string.Join(", ", declared.Knobs.Keys)}.");
+			}
+
+			var (train, held) = HoldoutSplit.Split(set.Queries.Select(q => q.Id), holdout);
+			var current = new Dictionary<string, string>(declared.Params);
+			var baseName = targetSpec.Split(':')[0];
+
+			string SpecWith(IReadOnlyDictionary<string, string> values) => baseName + ":" + string.Join(",", values.Select(p => p.Key + "=" + p.Value));
+
+			var baseline = await ExecuteAsync(
+				config,
+				set,
+				cache,
+				current.Count == 0 ? baseName : SpecWith(current),
+				"all",
+				null,
+				concurrency,
+				cancellationToken
+			).ConfigureAwait(false);
+			if (baseline.Data.Errors > 0)
+				throw new InvalidOperationException($"The baseline run had {baseline.Data.Errors} errors; fix them before tuning.");
+			var name = metric ?? DefaultMetric(baseline.Data);
+			output.WriteLine(
+				$"{name} on {declared.Name}: {baseline.Data.Scorecard.GetValueOrDefault(name):0.000}; {train.Count} training queries, {held.Count} held out"
+			);
+			var changes = new List<string>();
+			foreach (var knob in chosen)
+			{
+				output.WriteLine();
+				output.WriteLine($"{knob} (now {(current.TryGetValue(knob, out var now) ? now : "the builder's default")})");
+				output.WriteLine($"  {"value",-14} {"train",-22} {"holdout",-22} verdict");
+				string? best = null;
+				double bestDelta = 0;
+				foreach (var value in declared.Knobs[knob])
+				{
+					if (current.TryGetValue(knob, out var existing) && existing == value)
+						continue;
+					var candidate = new Dictionary<string, string>(current) { [knob] = value };
+					var run = await ExecuteAsync(config, set, cache, SpecWith(candidate), "all", null, concurrency, cancellationToken).ConfigureAwait(false);
+					if (run.Data.Errors > 0)
+					{
+						output.WriteLine($"  {value,-14} failed: {run.Data.Errors} queries errored");
+						continue;
+					}
+
+					var onTrain = Comparison.Compute(baseline.Data.Only(train), run.Data.Only(train), name);
+					var onHeld = held.Count == 0 ? null : Comparison.Compute(baseline.Data.Only(held), run.Data.Only(held), name);
+					var verdict = Verdict(onTrain, onHeld);
+					output.WriteLine($"  {value,-14} {Describe(onTrain),-22} {(onHeld is null ? "-" : Describe(onHeld)),-22} {verdict}");
+					if (verdict == "better on both" && onTrain.MeanDelta > bestDelta)
+					{
+						best = value;
+						bestDelta = onTrain.MeanDelta;
+					}
+				}
+
+				if (best is null)
+				{
+					output.WriteLine($"  keep {knob}: no value is better on both the training and the held-out queries.");
+					continue;
+				}
+
+				current[knob] = best;
+				changes.Add($"{knob}: {best}");
+				output.WriteLine($"  take {knob} = {best}");
+				baseline = await ExecuteAsync(config, set, cache, SpecWith(current), "all", null, concurrency, cancellationToken).ConfigureAwait(false);
+			}
+
+			output.WriteLine();
+			if (changes.Count == 0)
+			{
+				output.WriteLine("Nothing to change: no knob has a value that is better on both.");
+				Next("the declared values may not cover the cause. judy diagnose shows what decides the order, or declare other values.");
+				return ExitCode.Ok;
+			}
+
+			output.WriteLine("Nothing was changed. The values that held on the held-out queries, as parameters of the target:");
+			foreach (var change in changes)
+				output.WriteLine("  " + change);
+			Next(
+				"these are proposals for this set only. judy experiment start, apply them in the target's params (or the code), then judy experiment check to see every set."
+			);
+			return ExitCode.Ok;
+		}).ConfigureAwait(false);
+
 	private static List<string> SetFiles(string folder)
 	{
 		var files = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).ToList();

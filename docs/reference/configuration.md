@@ -49,6 +49,9 @@ A map of names to a target. Each has one kind key (`dsl`, `esql`, `builder`, `ht
 `params` is a map of tuning parameters for `{{params.name}}` in templates and for builders. `--target name:key=value` overrides one
 for a run.
 
+`knobs` is a map from a parameter name to the values `judy tune` may try for it: `knobs: {title_boost: [1, 2, 3, 4]}`. The builder or
+template must read that parameter. judy never tries a value you did not list. See [Tune](../workflow/tune.md).
+
 ## `docs`
 
 How documents are read from hits.
