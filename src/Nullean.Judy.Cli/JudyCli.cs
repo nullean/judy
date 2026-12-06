@@ -1312,6 +1312,45 @@ internal sealed class JudyCli(
 			}
 		}).ConfigureAwait(false);
 
+	/// <summary>
+	/// Runs every set on every target, keeps the misses that are real (not retrieved or ranked low) and groups them by cause and by
+	/// how the query is written, the costliest first. Sends no model call.
+	/// </summary>
+	public async Task<int> IssuesAsync(
+		string? directory,
+		string[]? targets,
+		string? configPath,
+		string format,
+		int maxIssues,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			CheckFormat(format);
+			var configFile = Resolve(configPath ?? "judy.yaml");
+			if (!File.Exists(configFile))
+				throw new FormatException($"No configuration at {Relative(configFile)}. Create one (see the README) or pass --config.");
+			var config = JudyConfig.Load(configFile);
+			var folder = Resolve(directory ?? Path.GetDirectoryName(configFile)!);
+			var cells = await RunCellsAsync(config, SetFiles(folder), targets, concurrency, cancellationToken).ConfigureAwait(false);
+			var misses = cells
+				.Where(c => c.Cell.Triage is not null)
+				.SelectMany(c => c.Cell.Triage!.Misses.Select(m => new Miss(c.Cell.Set, c.Cell.SetPath, c.Cell.Target, m)))
+				.ToList();
+			var issues = IssuesReport.Group(misses);
+			var notReal = misses.Count(m => m.Query.Kind is MissKind.Stale or MissKind.Pending or MissKind.UnjudgedAbove);
+			output.Write(
+				format == "json"
+					? IssuesReport.Json(issues, notReal, configPath).ToJsonString(Indented) + "\n"
+					: IssuesReport.Text(issues, notReal, configPath, maxIssues)
+			);
+			var failed = cells.Count(c => c.Cell.Error is not null);
+			if (failed > 0)
+				error.WriteLine($"{failed} cells did not run and are not in the issues. judy status shows which.");
+			return failed > 0 ? ExitCode.Io : ExitCode.Ok;
+		}).ConfigureAwait(false);
+
 	private static List<string> SetFiles(string folder)
 	{
 		var files = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).ToList();

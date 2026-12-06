@@ -254,6 +254,26 @@ namespace Nullean.Judy.Cli
 		) => await Cli().StatusAsync(directory, target, config, metric, format, concurrency, CancellationToken.None).ConfigureAwait(false);
 
 		/// <summary>
+		/// Group the real misses of every set and target into issues, the costliest first. A miss is real when it is not stale, pending
+		/// review or hiding behind unrated pages. Groups are by cause (not retrieved, ranked low) and by how the query is written (names,
+		/// questions, one word...). Each issue ends with the diagnose command for its worst cell. No model call.
+		/// </summary>
+		/// <param name="directory">The folder with the *.judgements.yaml files. Defaults to the folder of the configuration file.</param>
+		/// <param name="target">Run these targets instead of the ones each set's gates name (repeatable).</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="format">text (the default) or json.</param>
+		/// <param name="maxIssues">How many issues to list in the text.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Issues(
+			[Argument] string? directory = null,
+			string[]? target = null,
+			string? config = null,
+			string format = "text",
+			int maxIssues = 8,
+			int concurrency = 4
+		) => await Cli().IssuesAsync(directory, target, config, format, maxIssues, concurrency, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// The one way to try a change. start runs every set on every target and records it as the baseline; change the search; check
 		/// runs everything again, pairs each query with itself and says whether anything got significantly worse or a gate broke; adopt
 		/// keeps the change (the new results become the baselines) and reject drops it. Both write .judy/journal.md. No model call.
