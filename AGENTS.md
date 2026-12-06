@@ -41,6 +41,11 @@ AOT pack on a release. Pushing a tag on its own does nothing. In 0.x a `breaking
 the maintainer's call. See the [releasing](.claude/skills/releasing/SKILL.md) and
 [breaking-changes](.claude/skills/breaking-changes/SKILL.md) skills, and `mise run release` for the current draft.
 
+**Skills** live in `.claude/skills/`. `improving-search` is the one for people who use judy; `evals/improving-search.silk.yaml`
+tests it with [silk](https://silk.nullean.net/) (`dotnet silk list` shows the scenarios and runs no agent; `mise run
+skills-eval` runs them against a real agent and spends money). After you change a skill, run its suite on the with-skill arm and
+read the failures: a skill that does not load for a prompt it should answer is a bug in its `description`.
+
 Packages: `Nullean.Judy`, `Nullean.Judy.Elasticsearch`, and the `judy` tool (`Nullean.Judy.Cli`): one native AOT package per
 RID, a root package and a portable `any` fallback. The nuget.org trusted publishing policy names `ci.yml` and the `release`
 environment. Never publish a release (or the draft) without the owner's approval.

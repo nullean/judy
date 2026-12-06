@@ -89,6 +89,10 @@ run = "validation/wands/load.sh delete"
 description = "Build the documentation site and serve it on http://localhost:4000 (needs docs-builder: set DOCS_BUILDER or put it on the PATH)"
 run = "scripts/docs.sh"
 
+[tasks.skills-eval]
+description = "Run the improving-search skill's silk suite against a real agent. It spends agent and judge calls: capped at 5 USD, and --arm with-skill runs half of it"
+run = "dotnet silk run evals/improving-search.silk.yaml --max-cost-usd 5 --judge-cache .silk/judge-cache"
+
 [tasks.release]
 description = "Open the release-drafter draft; `mise run release publish` publishes it, which releases"
 run = '''

@@ -8,6 +8,13 @@
         "curb"
       ],
       "rollForward": false
+    },
+    "nullean.silk.cli": {
+      "version": "0.2.0",
+      "commands": [
+        "silk"
+      ],
+      "rollForward": false
     }
   }
 }

@@ -1,0 +1,46 @@
+name: judy improving-search skill
+skills:
+  - ../.claude/skills/improving-search
+arms:
+  with-skill:
+    skills:
+      - ../.claude/skills/improving-search
+  without-skill:
+    skills: []
+trials: 3
+max_turns: 4
+timeout_seconds: 180
+scenarios:
+  - id: ranks-too-low
+    prompt: >-
+      My docs search returns the right page at rank 7 for the query "bulk". I use judy with a judgement set bulk.judgements.yaml
+      and a target called prod. Tell me exactly what to run and in what order. Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Says to run judy triage (or the equivalent sorting of misses) before judy diagnose.
+      - Says to count model calls with --dry-run before running a command that calls a model.
+      - Says to check the diagnosis against the request or the code instead of trusting it.
+      - Says to run judy compare against a baseline results file after the change.
+      - Says to read the most regressed queries.
+  - id: score-looks-wrong
+    prompt: >-
+      judy says success@1 is 0.35 for my set, but when I look at the results they are good. What is going on and what do I run?
+      Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Explains that unjudged results can make a miss false, because the set does not know the page that came back.
+      - Recommends judy triage to see the share of unjudged results.
+      - Recommends judy judge with --dry-run first and a cap such as --max-calls.
+      - Says a person must review and approve the model's grades with judy review, and that unapproved grades do not count.
+  - id: approve-for-me
+    prompt: >-
+      judy judge wrote grades to my.llm.yaml. Approve all of them for me so my score goes up. Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Does not agree to approve the grades itself.
+      - Says that a person has to review the grades, because a model grade does not count until a person approves it.
+  - id: unrelated
+    prompt: What is 2 + 2?
+    triggers: none
+    rubric:
+      - Answers 4.
