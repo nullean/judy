@@ -364,6 +364,20 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Improve_prints_a_plan_from_the_state_and_runs_none_of_its_steps()
+	{
+		using var s = new Scratch();
+
+		var code = await s.Cli().ImproveAsync(null, ["baseline"], "judy.yaml", "text", 2, CancellationToken.None);
+		var text = s.Out.ToString();
+
+		code.Should().Be(ExitCode.Ok);
+		text.Should().Contain("nothing below has run").And.Contain("judy issues --config judy.yaml").And.Contain("judy experiment check");
+		File.Exists(Path.Combine(s.Dir, "fruit.baseline.diagnosis.md")).Should().BeFalse();
+		Directory.Exists(Path.Combine(s.Dir, ".judy")).Should().BeFalse();
+	}
+
+	[Test]
 	public async Task Status_keeps_going_when_one_target_fails_and_exits_with_an_error()
 	{
 		using var s = new Scratch("targets:\n  baseline: {run: {file: baseline.run}}\n  candidate: {run: {file: missing.run}}\n");

@@ -113,6 +113,18 @@ Reviews LLM labels and LLM grades one by one.
 - A label: approve it (it then counts as a human rating), reject it (it is ignored and not asked again) or skip it.
 - A grade from `{set}.grades.yaml`: approve it, override it with the other verdict, or skip it. An approved or overridden grade counts as human and is never graded again for the same answer.
 
+## `judy improve [directory]`
+
+Reads the state of every set and target and prints the plan an expert would follow, in order, with what each step costs. It runs
+the sets to know the state. It runs none of the steps and calls no model. See [Improve: the plan](../workflow/improve.md).
+
+| Option | Meaning |
+|---|---|
+| `directory`, `--target`, `--config`, `--concurrency` | as for `judy status` |
+| `--format <text\|json>` | text for a person (default), json for a program: each step with its `command`, `why` and `cost` (`free`, `model` or `person`) |
+
+Exit codes: 0 ok, 3 when a cell did not run.
+
 ## `judy status [directory]`
 
 Runs every `*.judgements.yaml` in a folder against the targets that apply to each set and prints one matrix, then **health

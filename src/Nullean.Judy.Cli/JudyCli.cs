@@ -1462,6 +1462,35 @@ internal sealed class JudyCli(
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
 
+	/// <summary>
+	/// Reads the state of every set and target and prints the steps an expert would take, in order, with what each costs. It runs
+	/// searches to know the state, runs none of the steps and calls no model.
+	/// </summary>
+	public async Task<int> ImproveAsync(
+		string? directory,
+		string[]? targets,
+		string? configPath,
+		string format,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			CheckFormat(format);
+			var configFile = Resolve(configPath ?? "judy.yaml");
+			if (!File.Exists(configFile))
+				throw new FormatException($"No configuration at {Relative(configFile)}. Create one (see the README) or pass --config.");
+			var config = JudyConfig.Load(configFile);
+			var folder = Resolve(directory ?? Path.GetDirectoryName(configFile)!);
+			var cells = (await RunCellsAsync(config, SetFiles(folder), targets, concurrency, cancellationToken).ConfigureAwait(false)).Select(
+				c => c.Cell
+			).ToList();
+			var knobs = config.Targets.Values.Where(t => t.Knobs.Count > 0).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+			var steps = ImprovePlan.Build(cells, knobs, directory, configPath);
+			output.Write(format == "json" ? ImprovePlan.Json(steps).ToJsonString(Indented) + "\n" : ImprovePlan.Text(steps));
+			return cells.Any(c => c.Error is not null) ? ExitCode.Io : ExitCode.Ok;
+		}).ConfigureAwait(false);
+
 	private static List<string> SetFiles(string folder)
 	{
 		var files = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).ToList();

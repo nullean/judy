@@ -296,6 +296,24 @@ namespace Nullean.Judy.Cli
 		) => await Cli().TuneAsync(set, target, config, knob, holdout, metric, concurrency, CancellationToken.None).ConfigureAwait(false);
 
 		/// <summary>
+		/// Print the plan an expert would follow: settle what makes the numbers untrustworthy (judge, review), find the biggest group of
+		/// real misses, diagnose it, tune or change, then try the change with judy experiment. Each step says whether it costs model calls
+		/// or needs a person. It runs the sets to read the state, runs none of the steps and calls no model.
+		/// </summary>
+		/// <param name="directory">The folder with the *.judgements.yaml files. Defaults to the folder of the configuration file.</param>
+		/// <param name="target">Run these targets instead of the ones each set's gates name (repeatable).</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="format">text (the default) or json.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Improve(
+			[Argument] string? directory = null,
+			string[]? target = null,
+			string? config = null,
+			string format = "text",
+			int concurrency = 4
+		) => await Cli().ImproveAsync(directory, target, config, format, concurrency, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// The one way to try a change. start runs every set on every target and records it as the baseline; change the search; check
 		/// runs everything again, pairs each query with itself and says whether anything got significantly worse or a gate broke; adopt
 		/// keeps the change (the new results become the baselines) and reject drops it. Both write .judy/journal.md. No model call.
