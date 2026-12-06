@@ -172,6 +172,60 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Status_runs_a_set_against_the_targets_its_gates_name_and_reports_what_is_broken()
+	{
+		using var s = new Scratch();
+
+		var code = await s.Cli().StatusAsync(null, null, "judy.yaml", "ndcg@5", "text", 2, CancellationToken.None);
+		var text = s.Out.ToString();
+
+		code.Should().Be(ExitCode.Ok);
+		text.Should().Contain("baseline").And.Contain("candidate").And.Contain("ndcg@5");
+		// baseline puts the wrong page first for q1 and q3, so its gate fails and the run command is offered
+		text.Should().Contain("fruit on baseline: 1 gate(s) are not met");
+		text.Should().Contain("judy run fruit.judgements.yaml --target baseline --config judy.yaml");
+		text.Should().NotContain("fruit on candidate: 1 gate");
+		text.Should().Contain("next:");
+	}
+
+	[Test]
+	public async Task Status_json_has_one_cell_per_set_and_target_and_no_next_line()
+	{
+		using var s = new Scratch();
+
+		await s.Cli().StatusAsync(null, ["candidate"], "judy.yaml", "ndcg@5", "json", 2, CancellationToken.None);
+		var json = JsonNode.Parse(s.Out.ToString())!;
+
+		json["cells"]!.AsArray().Should().HaveCount(1);
+		json["cells"]![0]!["target"]!.GetValue<string>().Should().Be("candidate");
+		json["cells"]![0]!["success@1"]!.GetValue<double>().Should().BeApproximately(1.0, 1e-9);
+		s.Out.ToString().Should().NotContain("next:");
+	}
+
+	[Test]
+	public async Task Status_keeps_going_when_one_target_fails_and_exits_with_an_error()
+	{
+		using var s = new Scratch("targets:\n  baseline: {run: {file: baseline.run}}\n  candidate: {run: {file: missing.run}}\n");
+
+		var code = await s.Cli().StatusAsync(null, null, "judy.yaml", "ndcg@5", "text", 2, CancellationToken.None);
+
+		code.Should().Be(ExitCode.Io);
+		s.Out.ToString().Should().Contain("fruit on candidate: the run failed").And.Contain("fruit on baseline");
+	}
+
+	[Test]
+	public async Task Status_without_sets_says_where_it_looked()
+	{
+		using var s = new Scratch();
+		Directory.CreateDirectory(Path.Combine(s.Dir, "empty"));
+
+		var code = await s.Cli().StatusAsync("empty", null, "judy.yaml", "ndcg@5", "text", 2, CancellationToken.None);
+
+		code.Should().NotBe(ExitCode.Ok);
+		s.Err.ToString().Should().Contain("No *.judgements.yaml in");
+	}
+
+	[Test]
 	public async Task Compare_says_what_to_do_whether_or_not_a_query_got_worse()
 	{
 		using var s = new Scratch();

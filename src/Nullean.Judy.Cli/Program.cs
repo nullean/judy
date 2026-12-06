@@ -234,6 +234,26 @@ namespace Nullean.Judy.Cli
 		) => await Cli().TriageAsync(set, target, config, format, maxListed, concurrency, CancellationToken.None).ConfigureAwait(false);
 
 		/// <summary>
+		/// Show every judgement set in a folder against the targets that apply to it as one matrix (success@1, a metric, the unjudged
+		/// share, the misses by cause), then the health lines: what makes the numbers untrustworthy, each with the command that fixes it.
+		/// Sends no model call. Start here when you do not know which set to look at.
+		/// </summary>
+		/// <param name="directory">The folder with the *.judgements.yaml files. Defaults to the folder of the configuration file.</param>
+		/// <param name="target">Run these targets instead of the ones each set's gates name (repeatable).</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="metric">The metric to show beside success@1.</param>
+		/// <param name="format">text (the default) or json.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Status(
+			[Argument] string? directory = null,
+			string[]? target = null,
+			string? config = null,
+			string metric = "ndcg@10",
+			string format = "text",
+			int concurrency = 4
+		) => await Cli().StatusAsync(directory, target, config, metric, format, concurrency, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// Have an LLM say why the worst queries rank their relevant documents badly. Unlike judge, it sees the search request,
 		/// what came back and the judged documents that did not (their text is fetched from a dsl target). Writes {set}.{target}.diagnosis.md.
 		/// </summary>

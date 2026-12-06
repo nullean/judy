@@ -113,6 +113,25 @@ Reviews LLM labels and LLM grades one by one.
 - A label: approve it (it then counts as a human rating), reject it (it is ignored and not asked again) or skip it.
 - A grade from `{set}.grades.yaml`: approve it, override it with the other verdict, or skip it. An approved or overridden grade counts as human and is never graded again for the same answer.
 
+## `judy status [directory]`
+
+Runs every `*.judgements.yaml` in a folder against the targets that apply to each set and prints one matrix, then **health
+lines**: what makes a number untrustworthy, each with the command that fixes it. It sends no model call and writes no file. See
+[Status: the whole project at a glance](../workflow/status.md).
+
+| Option | Meaning |
+|---|---|
+| `directory` | the folder with the sets. Defaults to the folder of the configuration file |
+| `--target <spec>` | run these targets instead of the ones each set's gates name. Repeatable, and takes `name:param=value` |
+| `--metric <name>` | the metric shown beside success@1 (default `ndcg@10`) |
+| `--format <text\|json>` | text for a person (default), json for a program: one cell per set and target, and the health lines |
+| `--config`, `--concurrency` | as above |
+
+A set runs against the non-`*` targets its gates name, when the configuration has them. Otherwise it runs against every target.
+A set or a target that fails shows as an `error` row and does not stop the others.
+
+Exit codes: 0 ok, 3 when any cell failed.
+
 ## `judy triage <set>`
 
 Runs the set against a target, sorts every query that does not have a relevant document first into one bucket, and prints the
