@@ -28,6 +28,7 @@ toc:
   - folder: workflow
     children:
       - file: index.md
+      - file: triage.md
       - file: compare.md
       - file: answers.md
       - file: ci.md

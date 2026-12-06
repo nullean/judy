@@ -5,6 +5,7 @@ How people use judy day to day, from the first measurement to a gate in CI.
 | Step | Command | Page |
 |---|---|---|
 | Measure a target | `judy run` | [Getting started](../getting-started/index.md) |
+| Find out what to fix first | `judy triage` | [Triage](triage.md) |
 | Decide whether a change is real | `judy compare` | [Comparing changes](compare.md) |
 | Check recorded answers | `judy grade` | [Grade recorded answers](answers.md) |
 | Stop regressions | gates, `--max-regression`, exit codes | [In CI](ci.md) |
