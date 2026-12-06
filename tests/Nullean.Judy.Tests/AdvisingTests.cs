@@ -563,7 +563,7 @@ public class AdvisingTests
 			CancellationToken.None
 		);
 		refused.Should().Be(ExitCode.Usage);
-		other.Err.ToString().Should().Contain("dsl and esql");
+		other.Err.ToString().Should().Contain("dsl, esql and builder");
 	}
 
 	[Test]

@@ -190,7 +190,7 @@ internal static class Factories
 					config.Docs
 				),
 			"esql" => new EsqlTarget(name, Cluster(config, s, what), template, config.Docs),
-			_ => throw new FormatException($"suggest works on dsl and esql targets; {target.Name} is {target.Kind}."),
+			_ => throw new FormatException($"suggest works on dsl and esql targets here; {target.Name} is {target.Kind}."),
 		};
 	}
 

@@ -17,6 +17,7 @@ using Nullean.Judy.Scoring;
 using Nullean.Judy.Synthesis;
 using Nullean.Judy.Targets;
 using Nullean.Judy.Trec;
+using Nullean.Judy.Yaml;
 
 namespace Nullean.Judy.Cli;
 
@@ -1093,7 +1094,7 @@ internal sealed class JudyCli(
 		}).ConfigureAwait(false);
 
 	/// <summary>
-	/// Has an LLM propose variants of a dsl or esql target's template, runs each against the set and compares it with the
+	/// Has an LLM propose variants of a dsl or esql target's template, or of the template derived from a builder's request, runs each against the set and compares it with the
 	/// current one. The model only sees queries outside the holdout, so the holdout shows whether a gain carries over.
 	/// </summary>
 	public async Task<int> SuggestAsync(
@@ -1116,10 +1117,37 @@ internal sealed class JudyCli(
 		{
 			var (config, set, cache) = Load(setPath, configPath);
 			var targetConfig = config.Target(targetSpec);
-			var template = Factories.TemplateOf(config, targetConfig) ??
-				throw new FormatException($"suggest works on dsl and esql targets; {targetConfig.Name} is {targetConfig.Kind}.");
-			var kind = targetConfig.Kind;
 			await using var target = _createTarget(config, targetConfig);
+			var kind = targetConfig.Kind;
+			string template;
+			var variantConfig = targetConfig;
+			if (kind == "builder")
+			{
+				// A builder has no template file: ask it for its request, and refuse unless that request is a faithful template.
+				if (target is not BuilderTarget builder)
+					throw new FormatException($"{targetConfig.Name} is a builder target but did not create a builder.");
+				DerivedTemplate derived;
+				try
+				{
+					derived = await builder.DeriveTemplateAsync(set.K, targetConfig.Params, cancellationToken).ConfigureAwait(false);
+				}
+				catch (InvalidOperationException e)
+				{
+					throw new FormatException(e.Message, e);
+				}
+
+				template = derived.Template;
+				kind = "dsl";
+				var settings = new YamlMap();
+				foreach (var entry in targetConfig.Settings.Entries.Where(e => e.Key != "index"))
+					settings.Add(entry.Key, entry.Value);
+				settings.Add("index", YamlScalar.Of(derived.Index));
+				variantConfig = targetConfig with { Kind = "dsl", Settings = settings };
+				output.WriteLine($"derived a Query DSL template from the builder {targetConfig.Name}; it builds the same request for another query");
+			}
+			else
+				template = Factories.TemplateOf(config, targetConfig) ??
+					throw new FormatException($"suggest works on dsl, esql and builder targets; {targetConfig.Name} is {targetConfig.Kind}.");
 			var baseline = await ExecuteOnAsync(config, set, cache, target, targetConfig.Params, "all", null, concurrency, cancellationToken).ConfigureAwait(
 				false
 			);
@@ -1165,7 +1193,7 @@ internal sealed class JudyCli(
 			{
 				var file = Path.Combine(directory, $"{stem}.{variant.Name}{(kind == "esql" ? ".esql" : ".json")}");
 				Write(file, variant.Template + "\n");
-				await using var candidate = _createVariant(config, targetConfig, targetConfig.Name + "+" + variant.Name, variant.Template);
+				await using var candidate = _createVariant(config, variantConfig, targetConfig.Name + "+" + variant.Name, variant.Template);
 				var run = await ExecuteOnAsync(config, set, cache, candidate, targetConfig.Params, "all", null, concurrency, cancellationToken).ConfigureAwait(
 					false
 				);

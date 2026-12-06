@@ -93,7 +93,7 @@ public static partial class Suggester
 
 	/// <summary>Reads the model's answer and drops variants that cannot be run or do not use the query.</summary>
 	/// <param name="answer">The model's text, a JSON array possibly in a code fence.</param>
-	/// <param name="kind">dsl or esql.</param>
+	/// <param name="kind">dsl or esql (the template derived from a builder is dsl).</param>
 	/// <param name="current">The current template, so a variant identical to it is dropped.</param>
 	/// <param name="rejected">Why each dropped variant was dropped.</param>
 	/// <exception cref="SuggestFormatException">The answer holds no JSON array of variants.</exception>

@@ -83,6 +83,9 @@ public sealed partial class EsqlTarget(string name, EsClient client, string quer
 	}
 }
 
+/// <summary>A builder's request as a template and the index it goes to.</summary>
+public sealed record DerivedTemplate(string Index, string Template);
+
 /// <summary>
 /// A query builder that is your own code. By default judy starts the command once for each query, gives it the request on
 /// standard input (closed after the line) and as environment variables, and stops it after its first line of output; the answer's
@@ -141,17 +144,7 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 	/// <inheritdoc />
 	public async Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
 	{
-		JsonObject answer;
-		await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
-		try
-		{
-			answer = await AskAsync(request, cancellationToken).ConfigureAwait(false);
-		}
-		finally
-		{
-			_turn.Release();
-		}
-
+		var answer = await AnswerAsync(request, cancellationToken).ConfigureAwait(false);
 		if (answer["error"] is { } error)
 			throw new InvalidOperationException($"The query builder reported an error: {error.GetValue<string>()}");
 		if (answer["dsl"] is JsonObject dsl)
@@ -190,6 +183,69 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 		}
 
 		throw new InvalidOperationException("The query builder's answer has none of dsl, esql or error.");
+	}
+
+	private async Task<JsonObject> AnswerAsync(SearchRequest request, CancellationToken cancellationToken)
+	{
+		JsonObject answer;
+		await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+		try
+		{
+			answer = await AskAsync(request, cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			_turn.Release();
+		}
+
+		if (answer["error"] is { } error)
+			throw new InvalidOperationException($"The query builder reported an error: {error.GetValue<string>()}");
+		return answer;
+	}
+
+	private const string StandInQuery = "judyquerysentinel secondsentinelword thirdsentinelword";
+	private const string ProbeQuery = "judyprobetwo plainwordtwo lastwordtwo";
+
+	/// <summary>
+	/// Turns the builder's request into a Query DSL template, for <c>judy suggest</c>, which rewrites templates. The builder is asked for the
+	/// request of a stand-in query, whose text becomes <c>{{query}}</c>. A second, different query checks the result: the template filled with
+	/// it must equal what the builder builds for it. A builder that shapes its request by the query, retries, or answers ES|QL cannot be a
+	/// template and is refused with the reason.
+	/// </summary>
+	/// <param name="size">The depth the request is built for; the template keeps it.</param>
+	/// <param name="parameters">The target's tuning parameters, as a run passes them.</param>
+	/// <param name="cancellationToken">Cancels the two builder calls.</param>
+	/// <exception cref="InvalidOperationException">The builder's request cannot be made a template; the message says why.</exception>
+	public async Task<DerivedTemplate> DeriveTemplateAsync(int size, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken)
+	{
+		var first = await AnswerAsync(new SearchRequest(StandInQuery, size, parameters), cancellationToken).ConfigureAwait(false);
+		var second = await AnswerAsync(new SearchRequest(ProbeQuery, size, parameters), cancellationToken).ConfigureAwait(false);
+		if (first["esql"] is not null)
+			throw new InvalidOperationException(
+				$"suggest cannot derive a template from {_name}: its builder answers ES|QL, and only Query DSL builders can be templates."
+			);
+		if (first["dsl"] is not JsonObject dsl)
+			throw new InvalidOperationException($"suggest cannot derive a template from {_name}: its builder's answer has no dsl.");
+		if (first["retries"] is JsonArray { Count: > 0 })
+			throw new InvalidOperationException(
+				$"suggest cannot derive a template from {_name}: its builder lists retries, which a template cannot hold, so the template would not score what the builder scores."
+			);
+		var index = first["index"]?.GetValue<string>() ?? _defaultIndex ??
+			throw new InvalidOperationException($"suggest cannot derive a template from {_name}: its builder names no index and the target sets none.");
+		var text = dsl.ToJsonString();
+		if (!text.Contains(StandInQuery, StringComparison.Ordinal))
+			throw new InvalidOperationException($"suggest cannot derive a template from {_name}: its request does not carry the query text unchanged.");
+		var filled = text.Replace(StandInQuery, "{{query}}", StringComparison.Ordinal);
+		if (filled.Contains("sentinel", StringComparison.Ordinal))
+			throw new InvalidOperationException($"suggest cannot derive a template from {_name}: its builder rewrites or splits the query text.");
+		var template = JsonNode.Parse(filled)!;
+		var rendered = JsonTemplate.Render(template, new SearchRequest(ProbeQuery, size, parameters)).ToJsonString();
+		var secondIndex = second["index"]?.GetValue<string>() ?? _defaultIndex;
+		if (second["dsl"] is not JsonObject other || other.ToJsonString() != rendered || secondIndex != index)
+			throw new InvalidOperationException(
+				$"suggest cannot derive a template from {_name}: its builder builds a different request shape for another query, so a template would not score what the builder scores."
+			);
+		return new DerivedTemplate(index, template.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 	}
 
 	private async Task<JsonObject> AskAsync(SearchRequest request, CancellationToken cancellationToken)

@@ -503,7 +503,7 @@ under four queries. It measures every variant on both halves. A gain on the quer
 - **Validated before it runs.** A variant has to parse, use `{{query}}` (or `?query`), and differ from the current one.
   Your configuration is never changed: variants are files next to the set.
 
-`suggest` works on `dsl` and `esql` targets.
+`suggest` works on `dsl`, `esql` and `builder` targets. For a builder, judy derives a template from its request and refuses, with the reason, a builder whose request is not a faithful template (it shapes the request by the query, lists retries, or rewrites the query text).
 
 ## In CI
 
@@ -729,7 +729,7 @@ NFCorpus and SciFact were considered and left out: NFCorpus has no clear licence
 - `judged@k` for semantic and hybrid targets is understated until `judy judge` fills the holes.
 - A variant that scores better is a hypothesis. With a small set the p-values stay high: check it on queries the set does not hold.
 - The OpenAI-compatible judge backend has not been run against a live service.
-- `suggest` only works on `dsl` and `esql` targets, and `diagnose` can only fetch missing documents from a `dsl` target.
+- `suggest` works on `dsl`, `esql` and `builder` targets, and `diagnose` can only fetch missing documents from a `dsl` target.
 
 ## Develop
 

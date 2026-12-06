@@ -20,5 +20,5 @@ judy is a 0.x release. What is not there yet, so you do not discover it the hard
 - A variant from `suggest` that scores better is a hypothesis. With a small set the p-values stay high: check it on queries the set
   does not hold.
 - The OpenAI-compatible judge backend has not been run against a live service.
-- `suggest` works on `dsl` and `esql` targets only, and `diagnose` can fetch missing documents only from a `dsl` target.
+- `suggest` works on `dsl`, `esql` and `builder` targets (a builder only when its request makes a faithful template), and `diagnose` can fetch missing documents only from a `dsl` target.
 - ES|QL `suggest` variants and ES|QL mode detection are covered by tests, but have not been checked against a live cluster.
