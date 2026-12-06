@@ -12,9 +12,9 @@ blind-questions          full             60      0.350    0.512  92%       0/0/
 navigation-first-hits    navigation       43      0.860    0.905  12%       0/0/0/2/4
 
 health:
-  blind-questions on full: 92% of returned top results are unjudged, so its misses are suspect
+  blind-questions on full: 39 misses have unrated pages above the first relevant one (92% of returned top results are unjudged), so they may be false
       judy judge relevance/blind-questions.judgements.yaml --target full --config relevance/judy.yaml --dry-run
-  api-first-hits on api: 71% of returned top results are unjudged, so its misses are suspect
+  api-first-hits on api: 25 misses have unrated pages above the first relevant one (71% of returned top results are unjudged), so they may be false
       judy judge relevance/api-first-hits.judgements.yaml --target api --config relevance/judy.yaml --dry-run
 
 next: fix the first of these, then run judy status again. judy triage SET --target TARGET shows the misses of one cell.
@@ -51,7 +51,7 @@ and the target.
 | the run failed | the error is in the line. Fix the target or the set, and rerun |
 | gates not met | `judy run`, then `judy triage` to see the misses behind it |
 | stale queries | their pages are not in the index. Fix the set or the content |
-| unjudged results above 25% | `judy judge --dry-run` to count the calls, then judge and review |
+| misses with unrated pages above, and over 25% of the top results unjudged | `judy judge --dry-run` to count the calls, then judge and review. A set with one right page per query, such as exact titles, has mostly unrated results by design, and gets no line while none of its misses depends on them |
 | model grades waiting for review | `judy review`. It is free. Said once per set, not per target |
 
 When nothing is wrong, status says so and points at triage.
