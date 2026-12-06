@@ -105,6 +105,10 @@ internal sealed class JudyCli(
 			var ranks = RequiredRankResult.Evaluate(executed.Data.Items);
 			var misses = executed.Data.Items.Where(i => i.Error is null && i.FirstRelevantRank is null && i.Metrics.Count > 0).ToList();
 			PrintScorecard(format, executed.Data, gates, misses, explain, ranks);
+			if (explain && format == "text" && !filtered)
+				Next(
+					$"judy triage {ShellWords.Quote(setPath)} --target {ShellWords.Quote(targetSpec)}{ConfigArgument(configPath)} sorts the misses by cause and says what to run. {Relative(resultsPath)} is now the baseline to compare a change against."
+				);
 			error.WriteLine(filtered ? $"wrote {Relative(resultsPath)} (a partial run; the full results file is untouched)" : $"wrote {Relative(resultsPath)}");
 
 			if (environment("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary && format != "json")
@@ -464,7 +468,15 @@ internal sealed class JudyCli(
 				default:
 					output.Write(ReportWriter.Text(comparison));
 					if (explain)
+					{
 						output.Write(PlainWords.Text(PlainWords.Comparison(comparison)));
+						Next(
+							comparison.Losses > 0
+								? "read 'most regressed' before you ship. If judged@k dropped, the candidate returns pages nobody rated: judy triage the candidate, judge, and compare again."
+								: "no query got worse. Run judy run on the candidate to keep it as the new baseline."
+						);
+					}
+
 					break;
 			}
 
@@ -610,6 +622,7 @@ internal sealed class JudyCli(
 				output.WriteLine($"{report.Planned} documents need a label, which takes up to {report.Calls} calls to {judge.Model}. Nothing was sent.");
 				if (report.Skipped > 0)
 					output.WriteLine($"{report.Skipped} documents have no title or text and cannot be judged.");
+				Next("run it again without --dry-run, and cap the spend with --max-calls.");
 				return ExitCode.Ok;
 			}
 
@@ -626,6 +639,9 @@ internal sealed class JudyCli(
 			foreach (var failure in report.Failures)
 				error.WriteLine("failed: " + failure);
 			output.WriteLine("Review them with 'judy review'; until approved they count only with --labels all, and a human rating always wins.");
+			Next(
+				$"judy review {ShellWords.Quote(setPath)} to approve or reject the grades, then judy triage {ShellWords.Quote(setPath)} --target {ShellWords.Quote(targetSpec)}{ConfigArgument(configPath)} to see which misses are left."
+			);
 			return report.Failures.Count > 0 ? ExitCode.Io : ExitCode.Ok;
 		}).ConfigureAwait(false);
 
@@ -1115,6 +1131,9 @@ internal sealed class JudyCli(
 			var path = Path.Combine(directory, StemOf(setPath) + "." + Sanitize(targetSpec) + ".diagnosis.md");
 			Write(path, text + "\n");
 			error.WriteLine($"wrote {Relative(path)} (by {chat.Model})");
+			Next(
+				$"check each claim against the request and the code, change what holds, then judy compare {ShellWords.Quote(StemOf(setPath) + "." + Sanitize(targetSpec) + ".results.yaml")} {ShellWords.Quote(targetSpec)} --set {ShellWords.Quote(setPath)}{ConfigArgument(configPath)} (run judy run first to keep a baseline)."
+			);
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
 
@@ -1254,6 +1273,9 @@ internal sealed class JudyCli(
 			output.WriteLine();
 			output.WriteLine(
 				"Nothing was changed in your configuration. To adopt a variant, copy its file over the target's template and confirm with: judy compare <results> <results>."
+			);
+			Next(
+				"a variant is a proposal. Make the change in the code that builds the request, then judy compare the baseline with the new run on every set, not only this one."
 			);
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
@@ -1593,6 +1615,11 @@ internal sealed class JudyCli(
 			return ExitCode.Io;
 		}
 	}
+
+	/// <summary>Prints one line that says what to run after this command and why.</summary>
+	private void Next(string text) => output.WriteLine("next: " + text);
+
+	private static string ConfigArgument(string? configPath) => configPath is null ? "" : " --config " + ShellWords.Quote(configPath);
 
 	private static void CheckFormat(string format)
 	{
