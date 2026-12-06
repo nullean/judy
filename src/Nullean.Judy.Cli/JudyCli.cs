@@ -1175,15 +1175,28 @@ internal sealed class JudyCli(
 
 			var chat = _createChat(config, provider, model, 8192);
 			var answer = await chat.CompleteAsync(Suggester.SystemPrompt(kind), prompt, cancellationToken).ConfigureAwait(false);
-			var proposed = Suggester.Parse(answer, kind, template, out var rejected);
-			foreach (var why in rejected)
-				error.WriteLine("dropped: " + why);
-			if (proposed.Count == 0)
-				throw new InvalidOperationException("The model proposed no variant that could be run.");
-
 			var directory = outputDirectory is null ? Path.GetDirectoryName(Path.GetFullPath(Resolve(setPath)))! : Resolve(outputDirectory);
 			Directory.CreateDirectory(directory);
 			var stem = StemOf(setPath) + "." + Sanitize(targetSpec);
+			IReadOnlyList<Variant> proposed;
+			IReadOnlyList<string> rejected = [];
+			try
+			{
+				proposed = Suggester.Parse(answer, kind, template, out rejected);
+			}
+			catch (SuggestFormatException e)
+			{
+				throw new InvalidOperationException($"{e.Message} Its answer is in {SaveAnswer(directory, stem, answer)}.", e);
+			}
+
+			foreach (var why in rejected)
+				error.WriteLine("dropped: " + why);
+			if (proposed.Count == 0)
+			{
+				var saved = SaveAnswer(directory, stem, answer);
+				throw new InvalidOperationException($"The model proposed no variant that could be run. Its answer is in {saved}.");
+			}
+
 			output.WriteLine(
 				$"{name} on {targetConfig.Name}: {baseline.Data.Scorecard.GetValueOrDefault(name):0.000}; model {chat.Model} saw {failures.Count} of {train.Count} training queries; holdout {held.Count} queries"
 			);
@@ -1568,6 +1581,14 @@ internal sealed class JudyCli(
 	{
 		var relative = Path.GetRelativePath(currentDirectory, path);
 		return relative.StartsWith("..", StringComparison.Ordinal) ? path : relative;
+	}
+
+	/// <summary>Keeps what the model wrote when none of it could be used, so the reason can be read.</summary>
+	private static string SaveAnswer(string directory, string stem, string answer)
+	{
+		var path = Path.Combine(directory, stem + ".answer.txt");
+		Write(path, answer);
+		return path;
 	}
 
 	private static void Write(string path, string content)

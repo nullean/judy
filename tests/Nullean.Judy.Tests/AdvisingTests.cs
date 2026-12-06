@@ -491,6 +491,26 @@ public class AdvisingTests
 	}
 
 	[Test]
+	[Arguments("""[{"name":"a","rationale":"no template here"}]""")]
+	[Arguments("I could not find a better request for these queries.")]
+	public async Task Suggest_keeps_the_models_answer_when_none_of_it_can_be_run(string answer)
+	{
+		using var s = new Scratch();
+		var chat = new Chat(answer);
+
+		var code = await s.Cli(
+			(_, _) => new DelegateTarget("t", (_, _) => Task.FromResult(Hits("/bad", "/good", "/other"))),
+			chat,
+			(_, _, n, _) => new DelegateTarget(n, (_, _) => Task.FromResult(Hits("/good")))
+		).SuggestAsync("s.judgements.yaml", "t", null, 3, 8, 0.25, null, null, null, null, false, 1, CancellationToken.None);
+
+		code.Should().NotBe(ExitCode.Ok);
+		var file = Path.Combine(s.Dir, "s.t.answer.txt");
+		File.ReadAllText(file).Should().Contain(answer.Trim());
+		s.Err.ToString().Should().Contain("s.t.answer.txt");
+	}
+
+	[Test]
 	public async Task Suggest_calls_a_gain_only_on_seen_queries_overfit()
 	{
 		using var s = new Scratch();
