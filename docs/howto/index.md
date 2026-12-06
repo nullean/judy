@@ -28,6 +28,7 @@ Each guide starts from a situation and ends with something you can check. If you
 | You want to know | Run | Calls a model |
 |---|---|---|
 | how good is the search | `judy run` | no |
+| what to do next, in order, on a project | `judy improve` | no |
 | which set needs attention first | `judy status` | no |
 | which kinds of query fail most, across all sets | `judy issues` | no |
 | which value of a boost or weight works best | `judy tune` | no |
