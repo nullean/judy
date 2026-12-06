@@ -132,6 +132,27 @@ A set or a target that fails shows as an `error` row and does not stop the other
 
 Exit codes: 0 ok, 3 when any cell failed.
 
+## `judy experiment <start|check|adopt|reject>`
+
+The one way to try a change. It sends no model call. See [Experiment: try a change and keep the evidence](../workflow/experiment.md).
+
+| Action | What it does |
+|---|---|
+| `start "<title>"` | runs every set on every target and records the results as the baseline in `.judy/experiment/`. Refuses when one is already running or a cell fails |
+| `check` | runs everything again and pairs each query with itself. Prints one row per cell and a verdict. Exit 1 when something got significantly worse, a gate that held now fails, or a cell could not be compared |
+| `adopt --note "<why>"` | the candidate results become the baselines (`{set}.{target}.results.yaml`), the entry goes into `.judy/journal.md` and the experiment ends. Needs a `check` first |
+| `reject --note "<why>"` | writes the entry and ends the experiment. The baselines stay as they were |
+
+| Option | Meaning |
+|---|---|
+| `--directory <folder>` | the sets. Defaults to the folder of the configuration file |
+| `--target <spec>` | run these targets instead of the ones each set's gates name (repeatable) |
+| `--metric <name>` | with `start`: the metric to compare (default `ndcg@10`) |
+| `--note <text>` | with `adopt` or `reject`: why, for the journal |
+| `--config`, `--concurrency` | as above |
+
+A drop is *significant* when the mean is lower and the paired randomization test gives p below 0.05.
+
 ## `judy triage <set>`
 
 Runs the set against a target, sorts every query that does not have a relevant document first into one bucket, and prints the

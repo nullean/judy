@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -1097,56 +1098,274 @@ internal sealed class JudyCli(
 			if (setFiles.Count == 0)
 				throw new FormatException($"No *.judgements.yaml in {Relative(folder)}.");
 
-			var cells = new List<StatusCell>();
-			foreach (var file in setFiles)
-			{
-				var setPath = Relative(file);
-				JudgementSet set;
-				JudgeCache cache;
-				try
-				{
-					set = JudgementSet.Load(file);
-					cache = JudgeCache.Load(JudgeCache.PathFor(file));
-				}
-				catch (Exception e) when (e is FormatException or IOException)
-				{
-					cells.Add(new StatusCell(Path.GetFileName(file), setPath, "-", 0, new Dictionary<string, double>(), null, 0, 0, e.Message));
-					continue;
-				}
-
-				var pending = cache.Entries.Count(e => cache.Current(e.QueryId, e.DocId) == e && e.Status == LabelStatus.Pending);
-				foreach (var spec in TargetsFor(config, set, targets))
-				{
-					var name = spec.Split(':')[0];
-					try
-					{
-						var executed = await ExecuteAsync(config, set, cache, spec, "all", null, concurrency, cancellationToken).ConfigureAwait(false);
-						cells.Add(
-							new StatusCell(
-								set.Name,
-								setPath,
-								spec,
-								set.Queries.Count,
-								executed.Card.Overall.Means,
-								Triage.Classify(executed.Card, set),
-								pending,
-								executed.Card.Evaluate(set, name).Count(g => !g.Passed),
-								null
-							)
-						);
-					}
-					catch (Exception e) when (e is not OperationCanceledException)
-					{
-						cells.Add(new StatusCell(set.Name, setPath, spec, set.Queries.Count, new Dictionary<string, double>(), null, pending, 0, e.Message));
-					}
-				}
-			}
+			var cells = (await RunCellsAsync(config, setFiles, targets, concurrency, cancellationToken).ConfigureAwait(false)).Select(c => c.Cell).ToList();
 
 			output.Write(
 				format == "json" ? StatusReport.Json(cells, metric, configPath).ToJsonString(Indented) + "\n" : StatusReport.Text(cells, metric, configPath)
 			);
 			return cells.Any(c => c.Error is not null) ? ExitCode.Io : ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	private sealed record CellRun(StatusCell Cell, ResultsData? Data);
+
+	/// <summary>Runs every set file against the targets that apply to it. A set or a target that fails becomes an error cell.</summary>
+	private async Task<List<CellRun>> RunCellsAsync(
+		JudyConfig config,
+		IReadOnlyList<string> setFiles,
+		string[]? targets,
+		int concurrency,
+		CancellationToken cancellationToken
+	)
+	{
+		var cells = new List<CellRun>();
+		foreach (var file in setFiles)
+		{
+			var setPath = Relative(file);
+			JudgementSet set;
+			JudgeCache cache;
+			try
+			{
+				set = JudgementSet.Load(file);
+				cache = JudgeCache.Load(JudgeCache.PathFor(file));
+			}
+			catch (Exception e) when (e is FormatException or IOException)
+			{
+				cells.Add(new CellRun(new StatusCell(Path.GetFileName(file), setPath, "-", 0, new Dictionary<string, double>(), null, 0, 0, e.Message), null));
+				continue;
+			}
+
+			var pending = cache.Entries.Count(e => cache.Current(e.QueryId, e.DocId) == e && e.Status == LabelStatus.Pending);
+			foreach (var spec in TargetsFor(config, set, targets))
+			{
+				var name = spec.Split(':')[0];
+				try
+				{
+					var executed = await ExecuteAsync(config, set, cache, spec, "all", null, concurrency, cancellationToken).ConfigureAwait(false);
+					var cell = new StatusCell(
+						set.Name,
+						setPath,
+						spec,
+						set.Queries.Count,
+						executed.Card.Overall.Means,
+						Triage.Classify(executed.Card, set),
+						pending,
+						executed.Card.Evaluate(set, name).Count(g => !g.Passed),
+						null
+					);
+					cells.Add(new CellRun(cell, executed.Data));
+				}
+				catch (Exception e) when (e is not OperationCanceledException)
+				{
+					cells.Add(
+						new CellRun(
+							new StatusCell(set.Name, setPath, spec, set.Queries.Count, new Dictionary<string, double>(), null, pending, 0, e.Message),
+							null
+						)
+					);
+				}
+			}
+		}
+
+		return cells;
+	}
+
+	/// <summary>
+	/// One way to try a change: start records every set on every target, check runs them again and pairs each query with itself,
+	/// adopt keeps the change as the new baseline and reject drops it. Both write the journal. Sends no model call.
+	/// </summary>
+	public async Task<int> ExperimentAsync(
+		string action,
+		string? title,
+		string? note,
+		string? directory,
+		string[]? targets,
+		string? configPath,
+		string metric,
+		int concurrency,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			var configFile = Resolve(configPath ?? "judy.yaml");
+			if (!File.Exists(configFile))
+				throw new FormatException($"No configuration at {Relative(configFile)}. Create one (see the README) or pass --config.");
+			var config = JudyConfig.Load(configFile);
+			var folder = Resolve(directory ?? Path.GetDirectoryName(configFile)!);
+			var state = Path.Combine(folder, ".judy", "experiment");
+			var statePath = Path.Combine(state, "experiment.json");
+			var journal = Path.Combine(folder, ".judy", "journal.md");
+			var common = (directory is null ? "" : " " + ShellWords.Quote(directory)) + ConfigArgument(configPath);
+
+			switch (action)
+			{
+				case "start":
+					{
+						if (string.IsNullOrWhiteSpace(title))
+							throw new FormatException("experiment start needs a title: judy experiment start \"what you are about to change\".");
+						if (File.Exists(statePath))
+							throw new InvalidOperationException(
+								$"An experiment is already running ({Relative(statePath)}). Finish it with judy experiment adopt or reject{common}."
+							);
+						var cells = await RunCellsAsync(config, SetFiles(folder), targets, concurrency, cancellationToken).ConfigureAwait(false);
+						var failed = cells.Where(c => c.Data is null).ToList();
+						if (failed.Count > 0)
+							throw new InvalidOperationException(
+								$"{failed.Count} cells did not run, so there is no baseline to compare with: {failed[0].Cell.Set} on {failed[0].Cell.Target}: {failed[0].Cell.Error}"
+							);
+						var baseline = Path.Combine(state, "baseline");
+						Directory.CreateDirectory(baseline);
+						var index = new JsonArray();
+						foreach (var c in cells)
+						{
+							var file = CellFile(c.Cell);
+							Write(Path.Combine(baseline, file), c.Data!.ToYaml());
+							index.Add(
+								(JsonNode)new JsonObject
+								{
+									["set"] = c.Cell.Set,
+									["set_path"] = c.Cell.SetPath,
+									["target"] = c.Cell.Target,
+									["file"] = file,
+									["gates_failed"] = c.Cell.GatesFailed,
+								}
+							);
+						}
+
+						Write(
+							statePath,
+							new JsonObject
+							{
+								["title"] = title,
+								["started"] = DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture),
+								["metric"] = metric,
+								["cells"] = index,
+							}.ToJsonString(Indented)
+						);
+						output.WriteLine($"experiment started: {title}. Recorded {cells.Count} cells as the baseline in {Relative(state)}.");
+						Next("change the search, then judy experiment check" + common);
+						return ExitCode.Ok;
+					}
+				case "check":
+					{
+						var (name, changes, candidateCells) = await CheckAsync(
+							config,
+							folder,
+							state,
+							statePath,
+							targets,
+							concurrency,
+							cancellationToken
+						).ConfigureAwait(false);
+						var text = ExperimentReport.Text(name.Title, name.Metric, changes, configPath);
+						output.Write(text);
+						Write(Path.Combine(state, "check.txt"), text);
+						_ = candidateCells;
+						return ExperimentReport.Problems(changes).Count == 0 ? ExitCode.Ok : ExitCode.Failed;
+					}
+				case "adopt" or "reject":
+					{
+						if (!File.Exists(statePath))
+							throw new InvalidOperationException($"No experiment is running. Start one with judy experiment start \"title\"{common}.");
+						var info = JsonNode.Parse(File.ReadAllText(statePath))!;
+						var experimentTitle = info["title"]!.GetValue<string>();
+						var checkPath = Path.Combine(state, "check.txt");
+						if (action == "adopt" && !File.Exists(checkPath))
+							throw new InvalidOperationException($"Run judy experiment check{common} first: adopt needs evidence.");
+						var evidence = File.Exists(checkPath) ? File.ReadAllText(checkPath) : "(rejected before a check was run)";
+						if (action == "adopt")
+						{
+							foreach (var cell in info["cells"]!.AsArray())
+							{
+								var candidate = Path.Combine(state, "candidate", cell!["file"]!.GetValue<string>());
+								if (!File.Exists(candidate))
+									continue;
+								var setFile = Resolve(cell["set_path"]!.GetValue<string>());
+								Write(
+									Path.Combine(
+										Path.GetDirectoryName(setFile)!,
+										StemOf(setFile) + "." + Sanitize(cell["target"]!.GetValue<string>()) + ".results.yaml"
+									),
+									File.ReadAllText(candidate)
+								);
+							}
+						}
+
+						Directory.CreateDirectory(Path.GetDirectoryName(journal)!);
+						var entry = ExperimentReport.JournalEntry(
+							DateTimeOffset.UtcNow,
+							action == "adopt" ? "adopted" : "rejected",
+							experimentTitle,
+							note,
+							evidence
+						);
+						File.AppendAllText(journal, entry, new UTF8Encoding(false));
+						Directory.Delete(state, true);
+						output.WriteLine(
+							action == "adopt"
+								? $"adopted: {experimentTitle}. The candidate results are the new baselines, and {Relative(journal)} has the entry."
+								: $"rejected: {experimentTitle}. {Relative(journal)} has the entry, so nobody tries it again without seeing why it failed."
+						);
+						return ExitCode.Ok;
+					}
+				default:
+					throw new FormatException("The action must be start, check, adopt or reject.");
+			}
+		}).ConfigureAwait(false);
+
+	private static List<string> SetFiles(string folder)
+	{
+		var files = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).ToList();
+		return files.Count == 0 ? throw new FormatException($"No *.judgements.yaml in {folder}.") : files;
+	}
+
+	private static string CellFile(StatusCell cell) => Sanitize(cell.Set) + "." + Sanitize(cell.Target) + ".results.yaml";
+
+	private async Task<((string Title, string Metric) Name, List<CellChange> Changes, List<CellRun> Candidate)> CheckAsync(
+		JudyConfig config,
+		string folder,
+		string state,
+		string statePath,
+		string[]? targets,
+		int concurrency,
+		CancellationToken cancellationToken
+	)
+	{
+		if (!File.Exists(statePath))
+			throw new InvalidOperationException("No experiment is running. Start one with judy experiment start \"title\".");
+		var info = JsonNode.Parse(File.ReadAllText(statePath))!;
+		var title = info["title"]!.GetValue<string>();
+		var metric = info["metric"]!.GetValue<string>();
+		var recorded = info["cells"]!.AsArray();
+		var candidates = await RunCellsAsync(
+			config,
+			SetFiles(folder),
+			targets ?? [.. recorded.Select(c => c!["target"]!.GetValue<string>()).Distinct()],
+			concurrency,
+			cancellationToken
+		).ConfigureAwait(false);
+		var candidateDir = Path.Combine(state, "candidate");
+		Directory.CreateDirectory(candidateDir);
+		List<CellChange> changes = [];
+		foreach (var cell in recorded)
+		{
+			var set = cell!["set"]!.GetValue<string>();
+			var target = cell["target"]!.GetValue<string>();
+			var after = candidates.FirstOrDefault(c => c.Cell.Set == set && c.Cell.Target == target);
+			if (after?.Data is null)
+			{
+				changes.Add(new CellChange(set, target, null, after?.Cell.Error ?? "the cell did not run", false));
+				continue;
+			}
+
+			var file = cell["file"]!.GetValue<string>();
+			Write(Path.Combine(candidateDir, file), after.Data.ToYaml());
+			var before = ResultsData.Load(Path.Combine(state, "baseline", file));
+			var brokeGate = cell["gates_failed"]!.GetValue<int>() == 0 && after.Cell.GatesFailed > 0;
+			changes.Add(new CellChange(set, target, Comparison.Compute(before, after.Data, metric), null, brokeGate));
+		}
+
+		return ((title, metric), changes, candidates);
+	}
 
 	/// <summary>The targets a set is run against: the ones named, else the ones its gates name, else every configured target.</summary>
 	private static IEnumerable<string> TargetsFor(JudyConfig config, JudgementSet set, string[]? named)

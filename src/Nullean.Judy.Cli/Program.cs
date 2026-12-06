@@ -254,6 +254,30 @@ namespace Nullean.Judy.Cli
 		) => await Cli().StatusAsync(directory, target, config, metric, format, concurrency, CancellationToken.None).ConfigureAwait(false);
 
 		/// <summary>
+		/// The one way to try a change. start runs every set on every target and records it as the baseline; change the search; check
+		/// runs everything again, pairs each query with itself and says whether anything got significantly worse or a gate broke; adopt
+		/// keeps the change (the new results become the baselines) and reject drops it. Both write .judy/journal.md. No model call.
+		/// </summary>
+		/// <param name="action">start, check, adopt or reject.</param>
+		/// <param name="title">With start: what you are about to change.</param>
+		/// <param name="note">With adopt or reject: why, for the journal.</param>
+		/// <param name="directory">The folder with the *.judgements.yaml files. Defaults to the folder of the configuration file.</param>
+		/// <param name="target">Run these targets instead of the ones each set's gates name (repeatable).</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="metric">With start: the metric to compare.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Experiment(
+			[Argument] string action,
+			[Argument] string? title = null,
+			string? note = null,
+			string? directory = null,
+			string[]? target = null,
+			string? config = null,
+			string metric = "ndcg@10",
+			int concurrency = 4
+		) => await Cli().ExperimentAsync(action, title, note, directory, target, config, metric, concurrency, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// Have an LLM say why the worst queries rank their relevant documents badly. Unlike judge, it sees the search request,
 		/// what came back and the judged documents that did not (their text is fetched from a dsl target). Writes {set}.{target}.diagnosis.md.
 		/// </summary>
