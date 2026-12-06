@@ -72,7 +72,7 @@ public static partial class Suggester
 	private static JsonArray FindVariantArray(string answer)
 	{
 		string? firstError = null;
-		for (var start = answer.IndexOf('[', StringComparison.Ordinal); start >= 0; start = answer.IndexOf('[', start + 1, StringComparison.Ordinal))
+		for (var start = answer.IndexOf('['); start >= 0; start = answer.IndexOf('[', start + 1))
 		{
 			try
 			{
