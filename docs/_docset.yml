@@ -43,6 +43,7 @@ toc:
       - file: status.md
       - file: triage.md
       - file: issues.md
+      - file: tune.md
       - file: experiment.md
       - file: compare.md
       - file: answers.md

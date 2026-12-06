@@ -308,6 +308,61 @@ public class CliTests
 		json["not_real"]!.GetValue<int>().Should().Be(1);
 	}
 
+	private const string TuneConfig =
+		"targets:\n  live:\n    run: {file: baseline.run}\n    params: {boost: \"1\"}\n    knobs: {boost: [2, 3, 4], flat: [a, b]}\n";
+
+	private static string TuneSet() =>
+		"name: tune\nk: 3\nqueries:\n" + string.Concat(Enumerable.Range(0, 10).Select(i => $"  - {{q: query {i}, id: q{i}, ratings: {{/good: 3, /bad: 0}}}}\n"));
+
+	private static Nullean.Judy.Running.ISearchTarget BoostTarget(Nullean.Judy.Configuration.TargetConfig c) =>
+		new DelegateTarget(
+			c.Name,
+			(r, _) => Task.FromResult(
+				new SearchOutcome(
+					int.Parse(r.Params["boost"], System.Globalization.CultureInfo.InvariantCulture) >= 3
+						? [new Hit("/good", null, null, null), new Hit("/bad", null, null, null)]
+						: [new Hit("/bad", null, null, null), new Hit("/good", null, null, null)],
+					null
+				)
+			)
+		);
+
+	[Test]
+	public async Task Tune_takes_the_value_that_helps_both_the_training_and_the_held_out_queries_and_keeps_a_knob_that_does_nothing()
+	{
+		using var s = new Scratch(TuneConfig);
+		File.WriteAllText(Path.Combine(s.Dir, "tune.judgements.yaml"), TuneSet());
+
+		var code = await s.Cli(target: (_, c) => BoostTarget(c)).TuneAsync(
+			"tune.judgements.yaml",
+			"live",
+			"judy.yaml",
+			null,
+			0.3,
+			"ndcg@3",
+			2,
+			CancellationToken.None
+		);
+		var text = s.Out.ToString();
+
+		code.Should().Be(ExitCode.Ok);
+		text.Should().Contain("boost (now 1)").And.Contain("better on both").And.Contain("take boost = 3");
+		text.Should().Contain("keep flat: no value is better on both");
+		text.Should().Contain("Nothing was changed").And.Contain("boost: 3");
+		s.Out.ToString().Should().NotContain("take flat");
+	}
+
+	[Test]
+	public async Task Tune_explains_how_to_declare_knobs_when_the_target_has_none()
+	{
+		using var s = new Scratch();
+
+		var code = await s.Cli().TuneAsync("fruit.judgements.yaml", "baseline", "judy.yaml", null, 0.3, null, 2, CancellationToken.None);
+
+		code.Should().Be(ExitCode.Usage);
+		s.Err.ToString().Should().Contain("declares no knobs").And.Contain("knobs: {name: [value, value]}");
+	}
+
 	[Test]
 	public async Task Status_keeps_going_when_one_target_fails_and_exits_with_an_error()
 	{

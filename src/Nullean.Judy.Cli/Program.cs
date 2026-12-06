@@ -274,6 +274,28 @@ namespace Nullean.Judy.Cli
 		) => await Cli().IssuesAsync(directory, target, config, format, maxIssues, concurrency, CancellationToken.None).ConfigureAwait(false);
 
 		/// <summary>
+		/// Try the values a target declares for each of its knobs (knobs: {name: [values]} under the target, read by the builder as
+		/// parameters), one knob at a time on the training queries, and report which value is also better on held-out queries.
+		/// It needs no model and changes nothing: the output is a proposal, to be checked with judy experiment.
+		/// </summary>
+		/// <param name="set">The judgement set.</param>
+		/// <param name="target">The target to tune.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="knob">Tune only these knobs (repeatable). Defaults to every declared knob.</param>
+		/// <param name="holdout">The share of queries held out to check a value on.</param>
+		/// <param name="metric">The metric to improve. Defaults to the first ndcg.</param>
+		/// <param name="concurrency">How many queries run at once.</param>
+		public static async Task<int> Tune(
+			[Argument] string set,
+			string target,
+			string? config = null,
+			string[]? knob = null,
+			double holdout = 0.3,
+			string? metric = null,
+			int concurrency = 4
+		) => await Cli().TuneAsync(set, target, config, knob, holdout, metric, concurrency, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// The one way to try a change. start runs every set on every target and records it as the baseline; change the search; check
 		/// runs everything again, pairs each query with itself and says whether anything got significantly worse or a gate broke; adopt
 		/// keeps the change (the new results become the baselines) and reject drops it. Both write .judy/journal.md. No model call.

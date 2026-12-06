@@ -17,7 +17,11 @@ public sealed record ClusterConfig(string Name, string Url, string? ApiKey, stri
 /// <param name="Kind">One of <c>dsl</c>, <c>esql</c>, <c>builder</c>, <c>http</c> or <c>run</c>.</param>
 /// <param name="Settings">The mapping under the kind.</param>
 /// <param name="Params">Tuning parameters passed to templates and builders.</param>
-public sealed record TargetConfig(string Name, string Kind, YamlMap Settings, IReadOnlyDictionary<string, string> Params);
+public sealed record TargetConfig(string Name, string Kind, YamlMap Settings, IReadOnlyDictionary<string, string> Params)
+{
+	/// <summary>The values <c>judy tune</c> may try for each parameter, from <c>knobs:</c> under the target. Empty when the target declares none.</summary>
+	public IReadOnlyDictionary<string, IReadOnlyList<string>> Knobs { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+}
 
 /// <summary>The LLM judge as configured.</summary>
 /// <param name="Provider"><c>anthropic</c>, <c>openai</c> or <c>eis</c>.</param>
@@ -111,7 +115,13 @@ public sealed class JudyConfig
 			Dictionary<string, string> parameters = [];
 			foreach (var (key, value) in map["params"].AsMap($"targets.{name}.params")?.Entries ?? [])
 				parameters[key] = value.AsString($"targets.{name}.params.{key}") ?? "";
-			targets[name] = new TargetConfig(name, kinds[0].Key, kinds[0].Value.AsMap($"targets.{name}.{kinds[0].Key}") ?? new YamlMap(), parameters);
+			Dictionary<string, IReadOnlyList<string>> knobs = [];
+			foreach (var (key, value) in map["knobs"].AsMap($"targets.{name}.knobs")?.Entries ?? [])
+				knobs[key] = value.AsStringList($"targets.{name}.knobs.{key}");
+			targets[name] = new TargetConfig(name, kinds[0].Key, kinds[0].Value.AsMap($"targets.{name}.{kinds[0].Key}") ?? new YamlMap(), parameters)
+			{
+				Knobs = knobs,
+			};
 		}
 
 		var docs = root["docs"].AsMap("docs");
