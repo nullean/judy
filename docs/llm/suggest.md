@@ -61,16 +61,28 @@ gained 0.037 on the 144 it did not see, with 60 queries better and 16 worse.
 
 ## Builder targets
 
-A builder has no template file, so judy derives one. It asks the builder for the request of a stand-in query and turns the query text into `{{query}}`. It then asks for a second, different query and fills the template with it. The result must equal the request the builder builds. If it does, `suggest` runs the variants as `dsl` targets on the index the builder named.
+A builder has no template file, so judy derives one. It asks the builder for the request of a stand-in query and turns the query text into `{{query}}`. It then asks for three probe queries, of one word, three words and eight words, and fills the template with each. Every result must equal the request the builder builds for that query. If they all do, `suggest` runs the variants as `dsl` targets on the index the builder named.
 
-judy refuses the builder, and says why, when:
+judy refuses the builder, and says why, and for which query, when:
 
-- the builder shapes its request by the query, so one template cannot hold it;
-- the builder lists `retries`, which a template cannot hold;
-- the builder rewrites or splits the query text;
+- the builder shapes its request by the query, for example by its length, so one template cannot hold it;
+- the builder rewrites or splits the query text (the docs `api` path matches the words one by one);
 - the builder answers ES|QL, or names no index.
 
-A template has the shape the builder gives a query of three words. A variant tunes that shape only, so check it on other kinds of query before you adopt it.
+### Retries
+
+A builder that sends a second request when the first page is empty (a typo retry, a fallback) lists it under `retries`. judy puts the retries into the template under a top-level `_judy_retries` array:
+
+```json
+{
+  "query": { "match": { "title": "{{query}}" } },
+  "_judy_retries": [ { "query": { "fuzzy": { "title": "{{query}}" } } } ]
+}
+```
+
+judy removes `_judy_retries` before it sends a request. It sends the first request, and each retry in order while the page is empty, and it scores the last one it ran, as it does for a builder. Each retry must carry the query text unchanged and must round-trip through the probes like the first request. You can write `_judy_retries` in a `dsl` template yourself. The model is told to keep the key.
+
+A builder whose request depends on the query (the docs `navigation` path builds a different request for a one-word query) is still refused. For those, change the code and use `judy compare`.
 
 | Option | Meaning |
 |---|---|

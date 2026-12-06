@@ -408,17 +408,73 @@ public class ElasticsearchTests
 	}
 
 	[Test]
-	public async Task A_builder_that_lists_retries_is_refused_because_a_template_cannot_hold_them()
+	public async Task A_builder_that_retries_becomes_a_template_that_lists_its_retries()
 	{
 		if (OperatingSystem.IsWindows())
 			return;
 
 		var (template, error, _) = await DeriveAsync(
-			"echo \"{\\\"dsl\\\":{\\\"query\\\":{\\\"match\\\":{\\\"t\\\":\\\"$JUDY_QUERY\\\"}}},\\\"retries\\\":[{\\\"query\\\":{\\\"match_all\\\":{}}}]}\""
+			"echo \"{\\\"dsl\\\":{\\\"query\\\":{\\\"match\\\":{\\\"t\\\":\\\"$JUDY_QUERY\\\"}}},\\\"retries\\\":[{\\\"query\\\":{\\\"fuzzy\\\":{\\\"t\\\":\\\"$JUDY_QUERY\\\"}}}]}\""
+		);
+
+		error.Should().BeNull();
+		var parsed = JsonNode.Parse(template!.Template)!;
+		parsed["query"]!["match"]!["t"]!.GetValue<string>().Should().Be("{{query}}");
+		parsed[DslTarget.RetriesKey]!.AsArray().Should().ContainSingle().Which!["query"]!["fuzzy"]!["t"]!.GetValue<string>().Should().Be("{{query}}");
+	}
+
+	[Test]
+	public async Task A_builder_whose_retry_rewrites_the_query_text_is_refused()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+
+		var (template, error, _) = await DeriveAsync(
+			"first=${JUDY_QUERY%% *}\n" +
+				"echo \"{\\\"dsl\\\":{\\\"query\\\":{\\\"match\\\":{\\\"t\\\":\\\"$JUDY_QUERY\\\"}}},\\\"retries\\\":[{\\\"query\\\":{\\\"match\\\":{\\\"t\\\":\\\"$first\\\"}}}]}\""
 		);
 
 		template.Should().BeNull();
-		error!.Message.Should().Contain("retries");
+		error!.Message.Should().Contain("retry 1").And.Contain("does not carry the query text unchanged");
+	}
+
+	[Test]
+	public async Task A_builder_that_shapes_its_request_by_the_length_of_the_query_is_refused()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+
+		// the same shape for the three-word stand-in and the three-word probe, a different one for one word and for eight
+		var (template, error, _) = await DeriveAsync(
+			"set -- $JUDY_QUERY\nif [ $# -eq 3 ]; then k=match; else k=prefix; fi\n" +
+				"echo \"{\\\"dsl\\\":{\\\"query\\\":{\\\"$k\\\":{\\\"t\\\":\\\"$JUDY_QUERY\\\"}}}}\""
+		);
+
+		template.Should().BeNull();
+		error!.Message.Should().Contain("different request shape").And.Contain("judyprobeone");
+	}
+
+	[Test]
+	public async Task A_dsl_template_that_lists_retries_runs_them_in_order_and_sends_without_the_key()
+	{
+		var fake = new Fake(
+			(_, body) =>
+				(HttpStatusCode.OK, body.Contains("retry2 red", StringComparison.Ordinal)
+					? """{"hits":{"hits":[{"_id":"1","_source":{"url":"/found","title":"T"}}]}}"""
+					: """{"hits":{"hits":[]}}""")
+		);
+		var template =
+			JsonNode.Parse(
+				"""{"query":{"match":{"t":"{{query}}"}},"_judy_retries":[{"query":{"match":{"t":"retry1 {{query}}"}}},{"query":{"match":{"t":"retry2 {{query}}"}}},{"query":{"match":{"t":"retry3"}}}]}"""
+			)!;
+		var target = new DslTarget("d", Client(fake), "docs", template, Fields);
+
+		var outcome = await target.SearchAsync(new Nullean.Judy.Running.SearchRequest("red", 3, new Dictionary<string, string>()), CancellationToken.None);
+
+		outcome.Hits.Single().Id.Should().Be("/found");
+		outcome.RequestJson.Should().Contain("retry2 red");
+		fake.Calls.Should().HaveCount(3);
+		fake.Calls.Select(c => c.Body).Should().AllSatisfy(b => b.Should().NotContain("_judy_retries"));
 	}
 
 	[Test]
