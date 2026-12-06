@@ -223,6 +223,64 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Experiment_start_check_adopt_records_the_baseline_pairs_the_queries_and_writes_the_journal()
+	{
+		using var s = new Scratch();
+		File.WriteAllText(Path.Combine(s.Dir, "candidate.run"), Baseline);
+
+		(await s.Cli().ExperimentAsync("start", "boost titles", null, null, ["candidate"], "judy.yaml", "ndcg@5", 2, CancellationToken.None)).Should().Be(
+			ExitCode.Ok
+		);
+		File.WriteAllText(Path.Combine(s.Dir, "candidate.run"), Candidate);
+		s.Out.GetStringBuilder().Clear();
+		var check = await s.Cli().ExperimentAsync("check", null, null, null, ["candidate"], "judy.yaml", "ndcg@5", 2, CancellationToken.None);
+
+		check.Should().Be(ExitCode.Ok);
+		s.Out.ToString().Should().Contain("experiment: boost titles").And.Contain("better").And.Contain("verdict: nothing got significantly worse");
+		(await s.Cli().ExperimentAsync("adopt", null, "titles matter more", null, null, "judy.yaml", "ndcg@5", 2, CancellationToken.None)).Should().Be(
+			ExitCode.Ok
+		);
+
+		var journal = s.Read(Path.Combine(".judy", "journal.md"));
+		journal.Should().Contain("adopted: boost titles").And.Contain("titles matter more").And.Contain("experiment: boost titles");
+		Directory.Exists(Path.Combine(s.Dir, ".judy", "experiment")).Should().BeFalse();
+		// the candidate's results are now the baseline other commands compare against
+		Nullean.Judy.Scoring.ResultsData.Load(Path.Combine(s.Dir, "fruit.candidate.results.yaml")).Scorecard["success@1"].Should().BeApproximately(1.0, 1e-9);
+	}
+
+	[Test]
+	public async Task Experiment_check_refuses_a_change_that_breaks_a_gate_and_reject_keeps_the_baselines()
+	{
+		using var s = new Scratch();
+		await s.Cli().ExperimentAsync("start", "drop the boost", null, null, ["candidate"], "judy.yaml", "ndcg@5", 2, CancellationToken.None);
+		File.WriteAllText(Path.Combine(s.Dir, "candidate.run"), Baseline);
+		s.Out.GetStringBuilder().Clear();
+
+		var check = await s.Cli().ExperimentAsync("check", null, null, null, ["candidate"], "judy.yaml", "ndcg@5", 2, CancellationToken.None);
+
+		check.Should().Be(ExitCode.Failed);
+		s.Out.ToString().Should().Contain("do not adopt yet").And.Contain("a gate that held before the change fails now");
+		(await s.Cli().ExperimentAsync("reject", null, "gate broke", null, null, "judy.yaml", "ndcg@5", 2, CancellationToken.None)).Should().Be(ExitCode.Ok);
+		s.Read(Path.Combine(".judy", "journal.md")).Should().Contain("rejected: drop the boost").And.Contain("gate broke");
+		File.Exists(Path.Combine(s.Dir, "fruit.candidate.results.yaml")).Should().BeFalse();
+	}
+
+	[Test]
+	public async Task Experiment_refuses_what_makes_no_sense()
+	{
+		using var s = new Scratch();
+
+		(await s.Cli().ExperimentAsync("adopt", null, null, null, null, "judy.yaml", "ndcg@5", 2, CancellationToken.None)).Should().NotBe(ExitCode.Ok);
+		(await s.Cli().ExperimentAsync("start", "one", null, null, ["candidate"], "judy.yaml", "ndcg@5", 2, CancellationToken.None)).Should().Be(ExitCode.Ok);
+		(await s.Cli().ExperimentAsync("start", "two", null, null, ["candidate"], "judy.yaml", "ndcg@5", 2, CancellationToken.None)).Should().NotBe(
+			ExitCode.Ok
+		);
+		(await s.Cli().ExperimentAsync("adopt", null, null, null, null, "judy.yaml", "ndcg@5", 2, CancellationToken.None)).Should().NotBe(ExitCode.Ok);
+
+		s.Err.ToString().Should().Contain("No experiment is running").And.Contain("already running").And.Contain("check");
+	}
+
+	[Test]
 	public async Task Status_keeps_going_when_one_target_fails_and_exits_with_an_error()
 	{
 		using var s = new Scratch("targets:\n  baseline: {run: {file: baseline.run}}\n  candidate: {run: {file: missing.run}}\n");

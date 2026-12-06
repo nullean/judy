@@ -16,6 +16,7 @@ Each term has one meaning in judy. Other pages link here the first time they use
 | **p-value** | The chance of seeing a difference this large if the change did nothing. A value under 0.05 means the difference is probably real. judy computes it with a [permutation test](https://en.wikipedia.org/wiki/Permutation_test). |
 | **LLM judge** | A language model that grades results nobody rated. It sees the query and the document, never the search request. See [the LLM judge](../llm/judging.md). |
 | **LLM grader** | A language model that checks a recorded answer against one fact, one claim or one question, against its context, or one sentence against the passage it cites. It sees only the inputs of that check. See [the LLM grader](../workflow/answers.md#the-llm-grader). |
+| **Experiment** | One change tried against every set and target: `judy experiment start`, change, `check`, then `adopt` or `reject`. The journal keeps why. See [Experiment](../workflow/experiment.md). |
 | **Triage** | Sorting the queries that miss into causes: stale, pending review, unjudged above, not retrieved and ranked low. `judy triage` does it, with no model. See [Triage](../workflow/triage.md). |
 | **Stale query** | A query whose relevant pages are all missing from the index. No search can find them. |
 | **Unjudged result** | A returned page nobody has rated. Many of them make a miss suspect, because the page may be as good as the rated one. |
