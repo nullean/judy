@@ -5,6 +5,16 @@ a set you can grow. It takes a few model calls, which you can count before you s
 
 ## 1. Tell judy about your index
 
+Let judy read the mapping and write a starting point (it asks the cluster named by `ES_URL` and `ES_API_KEY`, and writes no secret):
+
+```sh
+judy init products
+```
+
+It writes `judy.yaml` and `queries/lexical.json` (and a semantic target when the index has a `semantic_text` field), and notes what
+it assumed: check them, because it guesses the title and id fields from their names. No cluster to hand? Save the response of
+`GET products/_mapping` and pass `--mapping-file`. To write it yourself instead, here is what it would write.
+
 Create `judy.yaml`. A **target** is whatever answers a query. Here it is a Query DSL template; `{{query}}` and `{{size}}` are
 filled in for every query.
 

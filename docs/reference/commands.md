@@ -113,6 +113,25 @@ Reviews LLM labels and LLM grades one by one.
 - A label: approve it (it then counts as a human rating), reject it (it is ignored and not asked again) or skip it.
 - A grade from `{set}.grades.yaml`: approve it, override it with the other verdict, or skip it. An approved or overridden grade counts as human and is never graded again for the same answer.
 
+## `judy init <index>`
+
+Reads an index's mapping and writes a starter `judy.yaml`, the query templates under `queries/`, and notes on what it assumed.
+It sends no model call and writes no queries or secrets. See [Get a first score from nothing](../howto/first-score.md).
+
+| Option | Meaning |
+|---|---|
+| `--url <value>` | the cluster URL, as `env:NAME` or a literal. Defaults to `env:ES_URL` |
+| `--api-key <value>` | the API key, as `env:NAME`. Defaults to `env:ES_API_KEY` |
+| `--cluster-name <name>` | the cluster's name in the configuration (default `live`) |
+| `--mapping-file <path>` | a saved response of `GET {index}/_mapping`, instead of asking the cluster |
+| `--directory <folder>` | where to write (default the current folder) |
+| `--force` | replace an existing `judy.yaml` |
+
+It picks the title from a text field named `title`, `name`, `headline`, `subject` or `product_name`, the id from a keyword field
+named like an id (else `_id`), and searches the title and up to three other text fields. A `semantic_text` field adds a
+`semantic` target. With a title field the lexical target has a `title_boost` parameter and `knobs:` for [tune](../workflow/tune.md).
+A mapping with no text field is refused with the fields it found.
+
 ## `judy improve [directory]`
 
 Reads the state of every set and target and prints the plan an expert would follow, in order, with what each step costs. It runs

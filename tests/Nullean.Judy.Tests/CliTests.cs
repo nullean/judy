@@ -377,6 +377,60 @@ public class CliTests
 		Directory.Exists(Path.Combine(s.Dir, ".judy")).Should().BeFalse();
 	}
 
+	private const string ProductMapping =
+		"""
+		{"products": {"mappings": {"properties": {
+		  "sku": {"type": "keyword"},
+		  "name": {"type": "text"},
+		  "description": {"type": "text"},
+		  "category": {"type": "keyword"},
+		  "description_semantic": {"type": "semantic_text"}
+		}}}}
+		""";
+
+	[Test]
+	public async Task Init_writes_a_config_that_loads_and_a_template_that_renders_from_a_mapping()
+	{
+		using var s = new Scratch();
+		var dir = Path.Combine(s.Dir, "fresh");
+		File.WriteAllText(Path.Combine(s.Dir, "mapping.json"), ProductMapping);
+
+		var code = await s.Cli().InitAsync("products", null, null, "live", "mapping.json", "fresh", false, CancellationToken.None);
+
+		code.Should().Be(ExitCode.Ok);
+		var config = Nullean.Judy.Configuration.JudyConfig.Load(Path.Combine(dir, "judy.yaml"));
+		config.Targets.Keys.Should().BeEquivalentTo(["lexical", "semantic"]);
+		config.Targets["lexical"].Params["title_boost"].Should().Be("3");
+		config.Targets["lexical"].Knobs["title_boost"].Should().Contain("5");
+		config.Docs.Id.Should().Be("sku");
+		config.Docs.Title.Should().Be("name");
+		var template = Nullean
+			.Judy
+			.Targets
+			.JsonTemplate
+			.Render(
+				JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")))!,
+				new Nullean.Judy.Running.SearchRequest("red shoes", 10, new Dictionary<string, string> { ["title_boost"] = "3" })
+			);
+		template["query"]!["multi_match"]!["query"]!.GetValue<string>().Should().Be("red shoes");
+		template["query"]!["multi_match"]!["fields"]!.AsArray().Select(f => f!.GetValue<string>()).Should().Equal("name^3", "description");
+		s.Out.ToString().Should().Contain("next:").And.Contain("judy synthesize");
+		s.Out.ToString().Should().NotContain("api_key: sk").And.NotContain("Bearer");
+	}
+
+	[Test]
+	public async Task Init_refuses_to_replace_a_config_and_an_index_with_nothing_to_search()
+	{
+		using var s = new Scratch();
+		File.WriteAllText(Path.Combine(s.Dir, "mapping.json"), "{\"nums\": {\"mappings\": {\"properties\": {\"n\": {\"type\": \"long\"}}}}}");
+
+		(await s.Cli().InitAsync("nums", null, null, "live", "mapping.json", ".", false, CancellationToken.None)).Should().NotBe(ExitCode.Ok);
+		File.Delete(Path.Combine(s.Dir, "judy.yaml"));
+		(await s.Cli().InitAsync("nums", null, null, "live", "mapping.json", ".", false, CancellationToken.None)).Should().NotBe(ExitCode.Ok);
+
+		s.Err.ToString().Should().Contain("Pass --force").And.Contain("no text field to search");
+	}
+
 	[Test]
 	public async Task Status_keeps_going_when_one_target_fails_and_exits_with_an_error()
 	{
