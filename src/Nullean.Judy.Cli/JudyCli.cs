@@ -1491,6 +1491,70 @@ internal sealed class JudyCli(
 			return cells.Any(c => c.Error is not null) ? ExitCode.Io : ExitCode.Ok;
 		}).ConfigureAwait(false);
 
+	/// <summary>
+	/// Reads an index's mapping and writes a starter judy.yaml and query templates, with notes on what it assumed. The mapping comes from
+	/// the cluster, or from a saved response of GET {index}/_mapping. Sends no model call.
+	/// </summary>
+	public async Task<int> InitAsync(
+		string index,
+		string? url,
+		string? apiKey,
+		string clusterName,
+		string? mappingFile,
+		string? directory,
+		bool force,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			var folder = Resolve(directory ?? ".");
+			var configPath = Path.Combine(folder, "judy.yaml");
+			if (File.Exists(configPath) && !force)
+				throw new InvalidOperationException($"{Relative(configPath)} exists. Pass --force to replace it, or choose another --directory.");
+			JsonNode mapping;
+			if (mappingFile is not null)
+				mapping = JsonNode.Parse(File.ReadAllText(Resolve(mappingFile))) ?? throw new FormatException($"{mappingFile} is empty.");
+			else
+			{
+				using var client = new EsClient(
+					ConfigValue.Require(url ?? "env:ES_URL", "--url"),
+					ConfigValue.Resolve(apiKey ?? "env:ES_API_KEY", "--api-key"),
+					null,
+					null
+				);
+				var path = Uri.EscapeDataString(index).Replace("%2C", ",", StringComparison.Ordinal);
+				mapping = await client.GetAsync($"/{path}/_mapping", cancellationToken).ConfigureAwait(false);
+			}
+
+			var starter = StarterConfig.Propose(
+				mapping,
+				index,
+				clusterName,
+				url is { } u && u.StartsWith("env:", StringComparison.Ordinal) ? u : "env:ES_URL",
+				apiKey is { } k && k.StartsWith("env:", StringComparison.Ordinal) ? k : "env:ES_API_KEY"
+			);
+			Directory.CreateDirectory(folder);
+			Write(configPath, starter.ConfigYaml);
+			output.WriteLine($"wrote {Relative(configPath)}");
+			foreach (var (name, text) in starter.Templates)
+			{
+				var file = Path.Combine(folder, name);
+				Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+				Write(file, text);
+				output.WriteLine($"wrote {Relative(file)}");
+			}
+
+			output.WriteLine();
+			foreach (var note in starter.Notes)
+				output.WriteLine("note: " + note);
+			output.WriteLine();
+			output.WriteLine("The url and key are read from the environment (ES_URL, ES_API_KEY by default); nothing secret is written.");
+			Next(
+				"you have targets but no queries. Export a sample of your documents as ndjson, then judy synthesize <corpus> --id <id> --title <title> --text <text> --dry-run to count the model calls. See the first-score how-to."
+			);
+			return ExitCode.Ok;
+		}).ConfigureAwait(false);
+
 	private static List<string> SetFiles(string folder)
 	{
 		var files = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).ToList();

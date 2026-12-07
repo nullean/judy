@@ -314,6 +314,28 @@ namespace Nullean.Judy.Cli
 		) => await Cli().ImproveAsync(directory, target, config, format, concurrency, CancellationToken.None).ConfigureAwait(false);
 
 		/// <summary>
+		/// Start from an index: read its mapping and write a starter judy.yaml with a lexical target (and a semantic one when the index has
+		/// a semantic_text field), the query templates, and notes on what was assumed. It does not write queries: that needs your
+		/// documents (see judy synthesize). The url and key stay as env: references, so nothing secret is written.
+		/// </summary>
+		/// <param name="index">The index, alias or data stream to search.</param>
+		/// <param name="url">The cluster URL, as env:NAME or a literal. Defaults to env:ES_URL.</param>
+		/// <param name="apiKey">The API key, as env:NAME. Defaults to env:ES_API_KEY.</param>
+		/// <param name="clusterName">The name of the cluster in the configuration.</param>
+		/// <param name="mappingFile">A saved response of GET {index}/_mapping, instead of asking the cluster.</param>
+		/// <param name="directory">Where to write judy.yaml and queries/. Defaults to the current folder.</param>
+		/// <param name="force">Replace an existing judy.yaml.</param>
+		public static async Task<int> Init(
+			[Argument] string index,
+			string? url = null,
+			string? apiKey = null,
+			string clusterName = "live",
+			string? mappingFile = null,
+			string? directory = null,
+			bool force = false
+		) => await Cli().InitAsync(index, url, apiKey, clusterName, mappingFile, directory, force, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// The one way to try a change. start runs every set on every target and records it as the baseline; change the search; check
 		/// runs everything again, pairs each query with itself and says whether anything got significantly worse or a gate broke; adopt
 		/// keeps the change (the new results become the baselines) and reject drops it. Both write .judy/journal.md. No model call.
