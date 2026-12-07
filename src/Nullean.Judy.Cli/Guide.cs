@@ -1,0 +1,520 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Nullean.Judy.Advising;
+using Nullean.Judy.Cli.Ui;
+using Nullean.Judy.Configuration;
+using Nullean.Judy.Docs;
+using Nullean.Judy.Elasticsearch;
+using Nullean.Judy.Import;
+using Nullean.Judy.Judging;
+using Nullean.Judy.Model;
+
+namespace Nullean.Judy.Cli;
+
+internal sealed partial class JudyCli
+{
+	/// <summary>Reads the stage from the files in the folder. A state file is never trusted over them.</summary>
+	internal static GuideStage DetectStage(string folder)
+	{
+		if (!File.Exists(Path.Combine(folder, "judy.yaml")))
+			return GuideStage.SetUp;
+		var sets = Directory.GetFiles(folder, "*.judgements.yaml");
+		if (sets.Length == 0)
+			return GuideStage.Queries;
+		foreach (var file in sets)
+		{
+			var set = JudgementSet.Load(file);
+			var cache = JudgeCache.Load(JudgeCache.PathFor(file));
+			if (cache.Entries.Any(e => e.Status == LabelStatus.Pending))
+				return GuideStage.Judge;
+			var rated = cache.Entries.Where(e => e.Status == LabelStatus.Approved).Select(e => e.QueryId).ToHashSet(StringComparer.Ordinal);
+			if (set.Queries.Any(q => q.Answerable && q.Ratings.Count == 0 && !rated.Contains(q.Id)))
+				return GuideStage.Judge;
+		}
+
+		return GuideStage.Improve;
+	}
+
+	/// <summary>
+	/// Walks a person from an index to a search that is measured good, one stage at a time, and can be run again at any time: it reads
+	/// the files each run to see which stage is next. Asks before every step that costs a model call or leaves the machine.
+	/// </summary>
+	public async Task<int> GuideAsync(string? directory, IUi ui, IElasticDocs docs, TextReader input, CancellationToken cancellationToken) =>
+		await Guard(async () =>
+		{
+			var folder = Resolve(directory ?? ".");
+			Directory.CreateDirectory(folder);
+			ui.Heading("judy guide");
+			ui.Say(
+				"I walk you from an index to a search you can trust, one step at a time. Run me again whenever you want to improve it: I read your files to see where you are."
+			);
+			var state = GuideState.Load(folder);
+			for (var round = 0; round < 12; round++)
+			{
+				var stage = DetectStage(folder);
+				ui.Heading(StageTitle(stage));
+				state = GuideState.Load(folder);
+				var progressed = stage switch
+				{
+					GuideStage.SetUp => await GuideSetUpAsync(ui, docs, folder, state, cancellationToken).ConfigureAwait(false),
+					GuideStage.Queries => await GuideQueriesAsync(ui, folder, cancellationToken).ConfigureAwait(false),
+					GuideStage.Judge => await GuideJudgeAsync(ui, folder, input, cancellationToken).ConfigureAwait(false),
+					_ => await GuideImproveAsync(ui, folder, cancellationToken).ConfigureAwait(false),
+				};
+				if (!progressed)
+					break;
+				if (stage == GuideStage.Improve)
+					break;
+				if (!await ui.ConfirmAsync("Go on to the next step?", true, cancellationToken).ConfigureAwait(false))
+				{
+					ui.Hint("run judy guide again when you are ready.");
+					break;
+				}
+			}
+
+			return ExitCode.Ok;
+		}).ConfigureAwait(false);
+
+	private static string StageTitle(GuideStage stage) => stage switch
+	{
+		GuideStage.SetUp => "Step 1: set up (no judy.yaml yet)",
+		GuideStage.Queries => "Step 2: queries (nothing to measure yet)",
+		GuideStage.Judge => "Step 3: judge (some queries have no rated pages)",
+		_ => "Step 4: improve (your queries are rated)",
+	};
+
+	// ------------------------------------------------------------ set up
+
+	private async Task<bool> GuideSetUpAsync(IUi ui, IElasticDocs docs, string folder, GuideState state, CancellationToken cancellationToken)
+	{
+		var index = await ui.AskAsync("Which index, alias or data stream should I search?", state.Index, cancellationToken).ConfigureAwait(false);
+		if (string.IsNullOrWhiteSpace(index))
+		{
+			ui.Warn("I need an index name to go on.");
+			return false;
+		}
+
+		var urlVar = await ui.AskAsync("Which environment variable holds the cluster URL?", "ES_URL", cancellationToken).ConfigureAwait(false);
+		var keyVar = await ui.AskAsync("Which environment variable holds the API key?", "ES_API_KEY", cancellationToken).ConfigureAwait(false);
+		if (string.IsNullOrEmpty(environment(urlVar)))
+		{
+			ui.Warn($"{urlVar} is not set in this shell. Set it, then run judy guide again. Nothing was written.");
+			return false;
+		}
+
+		var mode = await ui.ChooseAsync(
+			"How does your search build its request?",
+			[
+				new Choice("static", "A Query DSL file that judy sends. Best when you have no search code yet, or the request is one JSON file."),
+				new Choice("builder", "A command prints the request your product sends (as essc does for docs-builder). judy measures the real thing."),
+			],
+			0,
+			cancellationToken
+		).ConfigureAwait(false);
+		var judge = await ChooseJudgeAsync(ui, cancellationToken).ConfigureAwait(false);
+
+		var code = mode == 0
+			? await InitAsync(index, "env:" + urlVar, "env:" + keyVar, "live", null, folder, false, cancellationToken).ConfigureAwait(false)
+			: await WriteBuilderConfigAsync(ui, folder, index, urlVar, keyVar, cancellationToken).ConfigureAwait(false);
+		if (code != ExitCode.Ok)
+			return false;
+		var inference = judge == 0 ? await FindChatEndpointAsync(ui, urlVar, keyVar, cancellationToken).ConfigureAwait(false) : null;
+		if (judge == 0 && inference is null)
+		{
+			ui.Warn("I found no chat endpoint on the cluster, so the judge is Anthropic. Set ANTHROPIC_API_KEY before you judge.");
+			judge = 1;
+		}
+
+		SetJudgeLine(
+			folder,
+			judge == 0 ? $"judge: {{provider: eis, cluster: live, inference_id: \"{inference}\"}}" : "judge: {provider: anthropic, model: claude-haiku-5-5}"
+		);
+		state = state with { Index = index, Mode = mode == 0 ? "static" : "builder", Judge = judge == 0 ? "eis" : "anthropic" };
+		state.Save(folder);
+		ui.Say("judy.yaml is written. The URL and key stay as env: references, so nothing secret is on disk.");
+
+		state = await GuideBriefAsync(ui, folder, state, cancellationToken).ConfigureAwait(false);
+		if (mode == 0)
+			await GuideDocsRequestAsync(ui, docs, folder, state, cancellationToken).ConfigureAwait(false);
+		return true;
+	}
+
+	private async Task<int> ChooseJudgeAsync(IUi ui, CancellationToken cancellationToken)
+	{
+		var haveAnthropic = !string.IsNullOrEmpty(environment("ANTHROPIC_API_KEY"));
+		return await ui.ChooseAsync(
+			"Which model rates the pages your search returns (the judge)?",
+			[
+				new Choice("EIS", "A chat model on your Elasticsearch cluster. No extra key. Needs a chat_completion endpoint."),
+				new Choice(
+					"Anthropic",
+					haveAnthropic
+						? "Claude through the Anthropic API. Your ANTHROPIC_API_KEY is set."
+						: "Claude through the Anthropic API. Needs ANTHROPIC_API_KEY, which is not set."
+				),
+			],
+			haveAnthropic ? 1 : 0,
+			cancellationToken
+		).ConfigureAwait(false);
+	}
+
+	/// <summary>Finds a chat-completion inference endpoint on the cluster, preferring a Haiku model for its price. Null when there is none.</summary>
+	private static async Task<string?> FindChatEndpointAsync(IUi ui, string urlVar, string keyVar, CancellationToken cancellationToken)
+	{
+		try
+		{
+			using var client = new EsClient(ConfigValue.Require("env:" + urlVar, "url"), ConfigValue.Resolve("env:" + keyVar, "api key"), null, null);
+			var response = await ui.WorkAsync(
+				"Looking for chat endpoints on the cluster",
+				() => client.GetAsync("/_inference/_all", cancellationToken)
+			).ConfigureAwait(false);
+			var ids = (response["endpoints"] as JsonArray ?? [])
+				.Where(e => e?["task_type"]?.GetValue<string>() == "chat_completion")
+				.Select(e => e?["inference_id"]?.GetValue<string>())
+				.OfType<string>()
+				.ToList();
+			return ids.FirstOrDefault(i => i.Contains("haiku", StringComparison.OrdinalIgnoreCase)) ?? ids.FirstOrDefault();
+		}
+		catch (Exception e) when (e is HttpRequestException or InvalidOperationException or FormatException or IOException or TaskCanceledException)
+		{
+			ui.Warn("I could not list the endpoints: " + e.Message);
+			return null;
+		}
+	}
+
+	/// <summary>Replaces the <c>judge:</c> line of the starter configuration.</summary>
+	private static void SetJudgeLine(string folder, string line)
+	{
+		var path = Path.Combine(folder, "judy.yaml");
+		var lines = File.ReadAllLines(path).Where(l => !l.StartsWith("judge:", StringComparison.Ordinal)).ToList();
+		lines.Add(line);
+		File.WriteAllText(path, string.Join('\n', lines) + "\n");
+	}
+
+	private static async Task<int> WriteBuilderConfigAsync(
+		IUi ui,
+		string folder,
+		string index,
+		string urlVar,
+		string keyVar,
+		CancellationToken cancellationToken
+	)
+	{
+		ui.Say("Give the command that prints one request as JSON for the query on its input. It runs in this folder.");
+		var command = await ui.AskAsync("The command, for example: dotnet tools/essc.dll search build-request", null, cancellationToken).ConfigureAwait(false);
+		if (string.IsNullOrWhiteSpace(command))
+		{
+			ui.Warn("I need a command. Nothing was written.");
+			return ExitCode.Usage;
+		}
+
+		var id = await ui.AskAsync("Which field identifies a document?", "_id", cancellationToken).ConfigureAwait(false);
+		var title = await ui.AskAsync("Which field holds its title?", "title", cancellationToken).ConfigureAwait(false);
+		var text = await ui.AskAsync("Which fields hold its text? Comma separated.", "body", cancellationToken).ConfigureAwait(false);
+		var words = string.Join(", ", ShellWords.Split(command).Select(w => JsonSerializer.Serialize(w, GuideJson.Default.String)));
+		var yaml = $"clusters:\n  live: {{url: \"env:{urlVar}\", api_key: \"env:{keyVar}\"}}\n" +
+			$"docs: {{id: {id}, title: {title}, text: [{string.Join(", ", text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))}]}}\n" +
+			$"targets:\n  main:\n    builder: {{cluster: live, command: [{words}], lifetime: process}}\n";
+		Write(Path.Combine(folder, "judy.yaml"), yaml);
+		ui.Say($"I wrote judy.yaml with a builder target, main, for index {index}. Judy checks the request when it first runs a query.");
+		await Task.CompletedTask.ConfigureAwait(false);
+		return ExitCode.Ok;
+	}
+
+	// ------------------------------------------------------------ the brief
+
+	private async Task<GuideState> GuideBriefAsync(IUi ui, string folder, GuideState state, CancellationToken cancellationToken)
+	{
+		var words = await ui.AskAsync("In a sentence or two: who searches this index, and what do they want to find?", null, cancellationToken).ConfigureAwait(
+			false
+		);
+		if (string.IsNullOrWhiteSpace(words))
+		{
+			ui.Hint("no brief yet. Run judy guide again to write one.");
+			return state;
+		}
+
+		var brief = words.Trim();
+		try
+		{
+			var config = JudyConfig.Load(Path.Combine(folder, "judy.yaml"));
+			var chat = _createChat(config, null, null, 1024);
+			var written = await ui.WorkAsync(
+				"Writing the brief",
+				() => chat.CompleteAsync(BriefSystem, "What the person said:\n" + words, cancellationToken)
+			).ConfigureAwait(false);
+			if (!string.IsNullOrWhiteSpace(written))
+				brief = written.Trim();
+		}
+		catch (Exception e) when (e is FormatException or HttpRequestException or InvalidOperationException or JudgeTruncatedException)
+		{
+			ui.Warn("The judge model is not ready yet (" + e.Message + "), so I keep your own words as the brief.");
+		}
+
+		ui.Say("This brief steers how queries are written and pages are judged. It never changes the search itself:");
+		ui.Say(brief);
+		var edited = await ui.AskAsync("Press Enter to keep it, or type a replacement.", brief, cancellationToken).ConfigureAwait(false);
+		state = state with { Brief = edited };
+		state.Save(folder);
+		return state;
+	}
+
+	internal const string BriefSystem =
+		"You write a short brief for people who tune a search. From the person's words, write one paragraph of at most four sentences: who searches, what they look for, what a good result is, and what a bad one is. Use plain words. Add nothing the person did not say. Reply with the paragraph only.";
+
+	// ------------------------------------------------------------ the first request, from the docs
+
+	/// <summary>The questions judy may send to the Elastic docs. They are general: never an index name, a field, a query or a URL.</summary>
+	internal static readonly string[] DocsQuestions =
+	[
+		"How do I write a good Elasticsearch search request over a text index with a title field and body fields? Which query types, fields and boosts should I start with?",
+	];
+
+	internal async Task GuideDocsRequestAsync(IUi ui, IElasticDocs docs, string folder, GuideState state, CancellationToken cancellationToken)
+	{
+		if (state.DocsAllowed is false)
+			return;
+		ui.Say(
+			"I can ask the Elastic documentation how to write a good first request. This sends it only the question below, nothing about your index, data or cluster:"
+		);
+		foreach (var q in DocsQuestions)
+			ui.Say("  " + q);
+		if (!await ui.ConfirmAsync("Ask the Elastic docs?", true, cancellationToken).ConfigureAwait(false))
+		{
+			(state with { DocsAllowed = false }).Save(folder);
+			ui.Hint("I keep the starter request. Run judy guide again if you change your mind: delete the docs line in .judy/guide.yaml.");
+			return;
+		}
+
+		state = state with { DocsAllowed = true };
+		state.Save(folder);
+		var answer = await ui.WorkAsync("Asking the Elastic docs", () => docs.AskAsync(DocsQuestions[0], cancellationToken)).ConfigureAwait(false);
+		if (!answer.Available || string.IsNullOrWhiteSpace(answer.Value))
+		{
+			ui.Warn($"The Elastic docs did not answer ({answer.Unavailable ?? "empty answer"}). I keep the starter request; it works without them.");
+			return;
+		}
+
+		if (answer.Partial)
+			ui.Warn("The answer was cut short. I use what arrived.");
+		var templatePath = Path.Combine(folder, "queries", "lexical.json");
+		if (!File.Exists(templatePath))
+			return;
+		var current = File.ReadAllText(templatePath);
+		var config = JudyConfig.Load(Path.Combine(folder, "judy.yaml"));
+		string reply;
+		try
+		{
+			var chat = _createChat(config, null, null, 4096);
+			reply = await ui.WorkAsync(
+				"Drafting a request from the docs",
+				() => chat.CompleteAsync(DraftSystem, DraftPrompt(state.Brief, current, answer.Value), cancellationToken)
+			).ConfigureAwait(false);
+		}
+		catch (Exception e) when (e is FormatException or HttpRequestException or InvalidOperationException or JudgeTruncatedException)
+		{
+			ui.Warn("The judge model could not draft a request (" + e.Message + "). I keep the starter request.");
+			return;
+		}
+
+		var draft = ExtractJson(reply);
+		var problem = draft is null ? "the answer holds no JSON object" : Suggester.Check("dsl", draft);
+		if (problem is not null)
+		{
+			ui.Warn("The drafted request cannot run (" + problem + "), so I keep the starter request.");
+			return;
+		}
+
+		ui.Say("The draft, written from the Elastic docs answer and your brief:");
+		ui.Say(draft!);
+		if (
+			!await ui.ConfirmAsync(
+				"Use it as your first request? The starter is kept as queries/lexical.starter.json.",
+				true,
+				cancellationToken
+			).ConfigureAwait(false)
+		)
+			return;
+		File.Copy(templatePath, Path.Combine(folder, "queries", "lexical.starter.json"), true);
+		Write(templatePath, draft! + "\n");
+		ui.Say("queries/lexical.json now holds the draft. Judging later tells you whether it beats the starter.");
+	}
+
+	internal const string DraftSystem =
+		"You write Elasticsearch search request bodies as Query DSL JSON. Keep the placeholders {{query}} and {{size}} and any {{params.NAME}} exactly as in the current request. Change the query, the fields and the boosts, not the placeholders. Reply with one JSON object only, no prose.";
+
+	internal static string DraftPrompt(string? brief, string current, string docsAnswer) =>
+		"What the search is for:\n" + (brief ?? "(not given)") + "\n\nThe current request:\n" + current +
+			"\n\nWhat the Elastic docs say about a good first request:\n" + docsAnswer + "\n\nWrite an improved request that uses the same fields.";
+
+	/// <summary>The first JSON object in a model's text, which may sit in a code fence.</summary>
+	internal static string? ExtractJson(string text)
+	{
+		var start = text.IndexOf('{', StringComparison.Ordinal);
+		var end = text.LastIndexOf('}');
+		if (start < 0 || end <= start)
+			return null;
+		try
+		{
+			return JsonNode.Parse(text[start..(end + 1)])?.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+		}
+		catch (JsonException)
+		{
+			return null;
+		}
+	}
+
+	// ------------------------------------------------------------ queries
+
+	private async Task<bool> GuideQueriesAsync(IUi ui, string folder, CancellationToken cancellationToken)
+	{
+		var state = GuideState.Load(folder);
+		ui.Say("A query is something a person types. I need some, so I can tell whether a change helps.");
+		var pick = await ui.ChooseAsync(
+			"Where do the first queries come from?",
+			[
+				new Choice(
+					"a model writes them",
+					"The judge model writes queries from a sample of your documents. Fast, a little artificial. I show the cost first."
+				),
+				new Choice("my search log", "Real queries from a file, one per line or a CSV. The best source."),
+				new Choice("I type them", "You enter a few. Slow, and exactly what you care about."),
+			],
+			0,
+			cancellationToken
+		).ConfigureAwait(false);
+		var set = state.Index is { Length: > 0 } i ? Importers.FileStem(i) : "queries";
+		switch (pick)
+		{
+			case 0:
+				{
+					var index = state.Index ?? await ui.AskAsync("Which index?", null, cancellationToken).ConfigureAwait(false);
+					await SynthesizeAsync(
+						null,
+						"_id",
+						null,
+						null,
+						2,
+						15,
+						set,
+						Path.Combine(folder, set + ".judgements.yaml"),
+						null,
+						null,
+						Path.Combine(folder, "judy.yaml"),
+						10,
+						true,
+						4,
+						cancellationToken,
+						index,
+						"live"
+					).ConfigureAwait(false);
+					if (!await ui.ConfirmAsync("Send those model calls?", false, cancellationToken).ConfigureAwait(false))
+						return false;
+					return await SynthesizeAsync(
+						null,
+						"_id",
+						null,
+						null,
+						2,
+						15,
+						set,
+						Path.Combine(folder, set + ".judgements.yaml"),
+						null,
+						null,
+						Path.Combine(folder, "judy.yaml"),
+						10,
+						false,
+						4,
+						cancellationToken,
+						index,
+						"live"
+					).ConfigureAwait(false) == ExitCode.Ok;
+				}
+			case 1:
+				{
+					var log = await ui.AskAsync("The path of your search log:", null, cancellationToken).ConfigureAwait(false);
+					return !string.IsNullOrWhiteSpace(log) && ImportQueries(
+						log,
+						set,
+						Path.Combine(folder, set + ".judgements.yaml"),
+						200,
+						1,
+						10,
+						false
+					) == ExitCode.Ok;
+				}
+			default:
+				{
+					var path = Path.Combine(folder, set + ".judgements.yaml");
+					if (!File.Exists(path))
+						Write(path, new JudgementSet { Name = set, K = 10, Queries = [] }.ToYaml());
+					var added = 0;
+					while (true)
+					{
+						var q = await ui.AskAsync(
+							added == 0 ? "A query, as a user types it:" : "Another query, or press Enter to stop:",
+							"",
+							cancellationToken
+						).ConfigureAwait(false);
+						if (string.IsNullOrWhiteSpace(q))
+							break;
+						if (
+							await AddAsync(q, path, null, null, Path.Combine(folder, "judy.yaml"), null, 5, false, cancellationToken).ConfigureAwait(
+								false
+							) == ExitCode.Ok
+						)
+							added++;
+					}
+
+					return added > 0;
+				}
+		}
+	}
+
+	// ------------------------------------------------------------ judge and review
+
+	private async Task<bool> GuideJudgeAsync(IUi ui, string folder, TextReader input, CancellationToken cancellationToken)
+	{
+		var config = Path.Combine(folder, "judy.yaml");
+		foreach (var file in Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal))
+		{
+			var cache = JudgeCache.Load(JudgeCache.PathFor(file));
+			var pending = cache.Entries.Count(e => e.Status == LabelStatus.Pending);
+			if (pending == 0)
+			{
+				ui.Say(
+					$"{Relative(file)} has queries with no rated pages. The judge model rates the pages your search returns, 0 (not relevant) to 3 (a perfect answer). Grades belong to the set, so every target shares them."
+				);
+				await JudgePooledAsync(file, [], config, null, null, 500, true, 4, cancellationToken).ConfigureAwait(false);
+				if (!await ui.ConfirmAsync("Send those model calls?", false, cancellationToken).ConfigureAwait(false))
+					return false;
+				if (await JudgePooledAsync(file, [], config, null, null, 500, false, 4, cancellationToken).ConfigureAwait(false) != ExitCode.Ok)
+					return false;
+				pending = JudgeCache.Load(JudgeCache.PathFor(file)).Entries.Count(e => e.Status == LabelStatus.Pending);
+			}
+
+			if (pending > 0)
+			{
+				ui.Say($"{pending} grades wait for you. You decide: the model only proposes. I show each one; a approves, r rejects, s skips, q stops.");
+				if (!await ui.ConfirmAsync("Review them now?", true, cancellationToken).ConfigureAwait(false))
+					return false;
+				Review(file, config, input);
+			}
+		}
+
+		return true;
+	}
+
+	// ------------------------------------------------------------ improve
+
+	private async Task<bool> GuideImproveAsync(IUi ui, string folder, CancellationToken cancellationToken)
+	{
+		ui.Say("Your queries are rated. Here is the score and the one thing to try next:");
+		var code = await ImproveAsync(folder, null, Path.Combine(folder, "judy.yaml"), "text", 4, cancellationToken, true).ConfigureAwait(false);
+		ui.Hint("run judy guide again after each change: it measures the new state from the files.");
+		return code == ExitCode.Ok;
+	}
+
+	internal static string Percent(double value) => value.ToString("0.000", CultureInfo.InvariantCulture);
+}

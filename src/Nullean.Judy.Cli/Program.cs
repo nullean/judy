@@ -356,6 +356,27 @@ namespace Nullean.Judy.Cli
 		) => await Cli().AddAsync(query, set, match, id, config, target, pool, noCheck, CancellationToken.None).ConfigureAwait(false);
 
 		/// <summary>
+		/// Walk from an index to a search you can trust, one step at a time: set up, write queries, have a model rate the pages and approve
+		/// them, then improve. Run it again at any time: it reads your files to see where you are, so it also works on a project that is
+		/// already set up. It asks before every model call and before it asks the Elastic docs anything.
+		/// </summary>
+		/// <param name="directory">The project folder. Defaults to the current folder.</param>
+		/// <param name="plain">Plain text, one question per line, even at a terminal.</param>
+		public static async Task<int> Guide([Argument] string? directory = null, bool plain = false)
+		{
+			using var http = new HttpClient();
+			return await Cli()
+				.GuideAsync(
+					directory,
+					Nullean.Judy.Cli.Ui.UiDetector.Create(plain, Environment.GetEnvironmentVariable),
+					new Nullean.Judy.Docs.ElasticDocs(http),
+					Console.In,
+					CancellationToken.None
+				)
+				.ConfigureAwait(false);
+		}
+
+		/// <summary>
 		/// Start from an index: read its mapping and write a starter judy.yaml with a lexical target (and a semantic one when the index has
 		/// a semantic_text field), the query templates, and notes on what was assumed. With --queries it also turns a search log into the first set; otherwise see
 		/// judy synthesize --index. The url and key stay as env: references, so nothing secret is written.

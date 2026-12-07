@@ -1,0 +1,153 @@
+using AwesomeAssertions;
+using Nullean.Judy.Cli;
+using Nullean.Judy.Cli.Ui;
+using Nullean.Judy.Docs;
+using Nullean.Judy.Judging;
+
+namespace Nullean.Judy.Tests;
+
+/// <summary>judy guide reads its stage from the files, keeps the person's answers, and asks the Elastic docs only with consent.</summary>
+public class GuideTests
+{
+	private const string Starter = "{\n  \"size\": \"{{size}}\",\n  \"query\": {\"multi_match\": {\"query\": \"{{query}}\", \"fields\": [\"title\"]}}\n}\n";
+	private const string Draft =
+		"{\"size\": \"{{size}}\", \"query\": {\"multi_match\": {\"query\": \"{{query}}\", \"type\": \"best_fields\", \"fields\": [\"title^3\", \"body\"]}}}";
+
+	private static string Project()
+	{
+		var dir = Path.Combine(Path.GetTempPath(), "judy-guide-" + Guid.NewGuid().ToString("N")[..8]);
+		Directory.CreateDirectory(Path.Combine(dir, "queries"));
+		File.WriteAllText(
+			Path.Combine(dir, "judy.yaml"),
+			"clusters:\n  live: {url: \"env:ES_URL\"}\ntargets:\n  lexical:\n    dsl: {cluster: live, index: docs, file: queries/lexical.json}\ndocs: {id: _id, title: title, text: [body]}\njudge: {provider: anthropic}\n"
+		);
+		File.WriteAllText(Path.Combine(dir, "queries", "lexical.json"), Starter);
+		return dir;
+	}
+
+	private sealed class Docs(DocsOutcome<string> answer) : IElasticDocs
+	{
+		public List<string> Asked { get; } = [];
+
+		public Task<DocsOutcome<string>> AskAsync(string question, CancellationToken cancellationToken)
+		{
+			Asked.Add(question);
+			return Task.FromResult(answer);
+		}
+
+		public Task<DocsOutcome<IReadOnlyList<DocsPage>>> SearchAsync(string query, int size, CancellationToken cancellationToken) =>
+			Task.FromResult(DocsOutcome.Down<IReadOnlyList<DocsPage>>("not used"));
+
+		public Task<DocsOutcome<string>> ReadAsync(string path, CancellationToken cancellationToken) => Task.FromResult(DocsOutcome.Down<string>("not used"));
+	}
+
+	private sealed class Chat(string answer) : IChatClient
+	{
+		public string Model => "fake";
+
+		public Task<string> CompleteAsync(string system, string user, CancellationToken cancellationToken) => Task.FromResult(answer);
+	}
+
+	private static (JudyCli Cli, StringWriter Out) Cli(string dir, string chatAnswer)
+	{
+		var output = new StringWriter();
+		return (new JudyCli(output, new StringWriter(), dir, _ => null, createChat: (_, _, _, _) => new Chat(chatAnswer)), output);
+	}
+
+	[Test]
+	public void The_stage_is_read_from_the_files_in_order()
+	{
+		var empty = Path.Combine(Path.GetTempPath(), "judy-guide-" + Guid.NewGuid().ToString("N")[..8]);
+		Directory.CreateDirectory(empty);
+		JudyCli.DetectStage(empty).Should().Be(GuideStage.SetUp);
+
+		var dir = Project();
+		JudyCli.DetectStage(dir).Should().Be(GuideStage.Queries);
+
+		File.WriteAllText(Path.Combine(dir, "docs.judgements.yaml"), "name: docs\nk: 10\nqueries:\n  - {id: a, q: shoes}\n");
+		JudyCli.DetectStage(dir).Should().Be(GuideStage.Judge);
+
+		File.WriteAllText(Path.Combine(dir, "docs.judgements.yaml"), "name: docs\nk: 10\nqueries:\n  - {id: a, q: shoes, ratings: {p1: 3}}\n");
+		JudyCli.DetectStage(dir).Should().Be(GuideStage.Improve);
+	}
+
+	[Test]
+	public void The_answers_survive_a_round_trip_and_a_missing_file_is_an_empty_state()
+	{
+		var dir = Project();
+		GuideState.Load(dir).Should().Be(new GuideState());
+
+		new GuideState("For shoppers: \"find\" shoes\nfast.", "docs", "static", "eis", false).Save(dir);
+
+		GuideState.Load(dir).Should().Be(new GuideState("For shoppers: \"find\" shoes\nfast.", "docs", "static", "eis", false));
+	}
+
+	[Test]
+	public async Task A_person_who_says_no_sends_nothing_to_the_Elastic_docs()
+	{
+		var dir = Project();
+		var docs = new Docs(DocsOutcome.Ok("use multi_match"));
+		var (cli, _) = Cli(dir, Draft);
+		var ui = new PlainUi(new StringWriter(), new StringReader("n\n"));
+
+		await cli.GuideDocsRequestAsync(ui, docs, dir, new GuideState("brief"), CancellationToken.None);
+
+		docs.Asked.Should().BeEmpty();
+		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Be(Starter);
+		GuideState.Load(dir).DocsAllowed.Should().BeFalse();
+	}
+
+	[Test]
+	public async Task The_person_sees_the_question_before_it_is_sent_and_it_names_no_index_or_field()
+	{
+		var dir = Project();
+		var docs = new Docs(DocsOutcome.Ok("use multi_match"));
+		var (cli, _) = Cli(dir, Draft);
+		var shown = new StringWriter();
+		var ui = new PlainUi(shown, new StringReader("y\ny\n"));
+
+		await cli.GuideDocsRequestAsync(ui, docs, dir, new GuideState("brief", "secret-index"), CancellationToken.None);
+
+		shown.ToString().Should().Contain(JudyCli.DocsQuestions[0]);
+		docs.Asked.Should().Equal(JudyCli.DocsQuestions[0]);
+		docs.Asked[0].Should().NotContain("secret-index").And.NotContain("brief");
+	}
+
+	[Test]
+	public async Task A_draft_that_cannot_run_or_docs_that_are_down_keep_the_starter_request()
+	{
+		var dir = Project();
+		var down = new Docs(DocsOutcome.Down<string>("timed out"));
+		var (cli, output) = Cli(dir, Draft);
+		var ui = new PlainUi(output, new StringReader("y\n"));
+		await cli.GuideDocsRequestAsync(ui, down, dir, new GuideState("brief"), CancellationToken.None);
+		output.ToString().Should().Contain("did not answer (timed out)");
+		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Be(Starter);
+
+		// a draft that drops {{query}} cannot run
+		var bad = "{\"query\": {\"match_all\": {}}}";
+		var (cli2, output2) = Cli(dir, bad);
+		await cli2.GuideDocsRequestAsync(
+			new PlainUi(output2, new StringReader("y\n")),
+			new Docs(DocsOutcome.Ok("x")),
+			dir,
+			new GuideState("brief"),
+			CancellationToken.None
+		);
+		output2.ToString().Should().Contain("cannot run").And.Contain("never uses {{query}}");
+		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Be(Starter);
+	}
+
+	[Test]
+	public async Task A_good_draft_replaces_the_request_after_a_yes_and_the_starter_is_kept()
+	{
+		var dir = Project();
+		var (cli, output) = Cli(dir, "Here you go:\n```json\n" + Draft + "\n```");
+		var ui = new PlainUi(output, new StringReader("y\ny\n"));
+
+		await cli.GuideDocsRequestAsync(ui, new Docs(DocsOutcome.Ok("use multi_match")), dir, new GuideState("brief"), CancellationToken.None);
+
+		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Contain("title^3");
+		File.ReadAllText(Path.Combine(dir, "queries", "lexical.starter.json")).Should().Be(Starter);
+	}
+}
