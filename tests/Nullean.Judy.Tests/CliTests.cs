@@ -528,6 +528,33 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Init_turns_a_query_log_into_the_first_set_and_points_at_improve()
+	{
+		using var s = new Scratch();
+		File.WriteAllText(Path.Combine(s.Dir, "mapping.json"), ProductMapping);
+		File.WriteAllText(Path.Combine(s.Dir, "log.txt"), "red shoes\t5\nblue hat\t2\n");
+
+		var code = await s.Cli().InitAsync("products", null, null, "live", "mapping.json", "fresh", false, CancellationToken.None, "log.txt");
+
+		code.Should().Be(ExitCode.Ok);
+		var set = Nullean.Judy.Model.JudgementSet.Load(Path.Combine(s.Dir, "fresh", "products.judgements.yaml"));
+		set.Queries.Select(q => q.Q).Should().Equal("red shoes", "blue hat");
+		s.Out.ToString().Should().Contain("judy improve").And.Contain("--run");
+	}
+
+	[Test]
+	public async Task Init_with_a_missing_query_log_writes_nothing()
+	{
+		using var s = new Scratch();
+		File.WriteAllText(Path.Combine(s.Dir, "mapping.json"), ProductMapping);
+
+		var code = await s.Cli().InitAsync("products", null, null, "live", "mapping.json", "fresh", false, CancellationToken.None, "nope.txt");
+
+		code.Should().NotBe(ExitCode.Ok);
+		File.Exists(Path.Combine(s.Dir, "fresh", "judy.yaml")).Should().BeFalse();
+	}
+
+	[Test]
 	public async Task Init_searches_the_fields_named_like_content_before_other_text_fields()
 	{
 		using var s = new Scratch();
