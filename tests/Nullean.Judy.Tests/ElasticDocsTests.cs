@@ -32,6 +32,26 @@ public class ElasticDocsTests
 		"data: {\"type\":\"message_complete\"}\n\n";
 
 	[Test]
+	public async Task Every_call_names_the_tool_because_the_service_refuses_a_request_with_no_user_agent()
+	{
+		List<string> agents = [];
+		var handler = new Handler((r, _) =>
+		{
+			agents.Add(r.Headers.UserAgent.ToString());
+			return Task.FromResult(
+				Text(r.Method == HttpMethod.Post ? Complete : "{\"results\":[]}", type: r.Method == HttpMethod.Post ? "text/event-stream" : "application/json")
+			);
+		});
+		var docs = Docs(handler);
+
+		await docs.AskAsync("q", CancellationToken.None);
+		await docs.SearchAsync("q", 3, CancellationToken.None);
+		await docs.ReadAsync("/docs/x", CancellationToken.None);
+
+		agents.Should().HaveCount(3).And.OnlyContain(a => a == "judy");
+	}
+
+	[Test]
 	public async Task The_answer_is_the_chunks_up_to_the_terminal_event()
 	{
 		var handler = new Handler((_, _) => Task.FromResult(Text(Complete, type: "text/event-stream")));

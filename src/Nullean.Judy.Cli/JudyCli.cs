@@ -1896,7 +1896,8 @@ internal sealed partial class JudyCli(
 		string? directory,
 		bool force,
 		CancellationToken cancellationToken,
-		string? queries = null
+		string? queries = null,
+		bool guided = false
 	) =>
 		await Guard(async () =>
 		{
@@ -1958,6 +1959,9 @@ internal sealed partial class JudyCli(
 				return ExitCode.Ok;
 			}
 
+			// the guide chooses the judge and says what is next itself
+			if (guided)
+				return ExitCode.Ok;
 			if (string.IsNullOrEmpty(environment("ANTHROPIC_API_KEY")))
 				output.WriteLine(
 					"note: judy.yaml names Anthropic as the judge, and ANTHROPIC_API_KEY is not set here. If your cluster serves a chat model through EIS, judy guide sets that up, or see docs/llm/providers.md."
