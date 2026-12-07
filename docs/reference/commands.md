@@ -155,7 +155,7 @@ judy add "bulk api" --set contributed-queries --match /docs/api/bulk            
 | `--config <file>` | the configuration file |
 
 **The page is known.** `--match` writes the query with its page rated 3. The check needs a target that can look a page up by id
-(a `dsl` target can); `--no-check` skips it.
+(a `dsl` target, or a `builder` target whose builder names an index); `--no-check` skips it.
 
 **The page is unknown.** Without `--match`, judy writes the query with no rated page, searches every target for it and lists the
 pooled results with each target's rank, such as `[lexical:#2 semantic:#1]`. Pick the right page and run `judy add` again with

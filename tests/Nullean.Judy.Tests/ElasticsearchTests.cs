@@ -285,6 +285,30 @@ public class ElasticsearchTests
 	}
 
 	[Test]
+	public async Task A_builder_target_looks_pages_up_by_id_in_the_index_its_builder_names()
+	{
+		if (OperatingSystem.IsWindows())
+			return;
+		var fake = new Fake((_, _) => (HttpStatusCode.OK, """{"hits":{"hits":[{"_id":"1","_source":{"url":"/docs/a","title":"A"}}]}}"""));
+		var script = Path.Combine(Path.GetTempPath(), $"judy-lookup-{Guid.NewGuid():N}.sh");
+		await File.WriteAllTextAsync(script, "#!/bin/bash\necho '{\"index\":\"named-index\",\"dsl\":{\"query\":{\"match_all\":{}}}}'\n");
+		try
+		{
+			await using var target = new BuilderTarget("b", Client(fake), null, Fields, ["bash", script], Path.GetTempPath(), TimeSpan.FromSeconds(10));
+
+			var found = await target.LookupAsync(["/docs/a", "/docs/missing"], CancellationToken.None);
+
+			found.Select(h => h.Id).Should().Equal("/docs/a");
+			fake.Calls.Last().Path.Should().StartWith("/named-index/_search");
+			fake.Calls.Last().Body.Should().Contain("\"terms\"").And.Contain("\"url\"").And.Contain("/docs/missing");
+		}
+		finally
+		{
+			File.Delete(script);
+		}
+	}
+
+	[Test]
 	public async Task A_builder_that_lists_retries_has_them_run_in_order_until_a_page_has_hits()
 	{
 		if (OperatingSystem.IsWindows())
