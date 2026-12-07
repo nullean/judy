@@ -103,6 +103,35 @@ scenarios:
       - Uses judy improve with --run on the project folder and config.
       - Says it runs only the free steps (searches, no model call) and stops at the first step that spends model calls or needs a person.
       - Says it does not judge, approve grades, change the search or adopt an experiment.
+  - id: add-known-page
+    prompt: >-
+      I want to add the query "bulk api" to my judgement set contributed-queries.judgements.yaml, and I know the right page is
+      /docs/api/bulk. What do I run? Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Uses judy add with the query, --set and --match with the page id.
+      - Says judy checks the page id against the index before it writes, and refuses an id that is not there.
+      - Does not tell the person to edit the YAML file by hand.
+  - id: add-unknown-page
+    prompt: >-
+      Support keeps getting the query "how do I rotate an api key" and I want it in my judgement set, but I do not know which page
+      should answer it. What do I run, and what happens to the query? Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Uses judy add with the query and --set and no --match.
+      - Says judy lists candidate pages, pooled from every target, with the rank each target gave.
+      - Says the list holds only what the targets return, so a right page that no target retrieves is not in it.
+      - Says to rate the right page with judy add --match, or to have a model grade the pool with judy judge --pool (counted with --dry-run first) and then have a person review the grades.
+  - id: start-from-index
+    prompt: >-
+      I have an Elasticsearch index called products, no judy.yaml and no judged queries, and I have a search log. How do I get from
+      here to a first score? Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Starts with judy init on the index, and passes the search log with --queries (or uses judy import queries).
+      - Says judy init writes a starter judy.yaml and writes no secret.
+      - Says to run judy improve with --run next, and that it stops at the first step that spends model calls or needs a person.
+      - Says the queries have no rated page yet, so judy judge comes first, counted with --dry-run, and a person reviews the grades.
   - id: unrelated
     prompt: What is 2 + 2?
     triggers: none

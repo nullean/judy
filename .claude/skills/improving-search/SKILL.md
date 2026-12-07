@@ -1,6 +1,6 @@
 ---
 name: improving-search
-description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (init, import queries, status, improve, issues, run, triage, judge, review, diagnose, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
+description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (init, import queries, add, synthesize, status, improve, issues, run, triage, judge, review, diagnose, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
 ---
 
 # Improve a search with judy
@@ -8,8 +8,12 @@ description: Improve an Elasticsearch search with judy. Use when the user has a 
 Start with the scope. **One set, one target:** the loop below. **A whole project (many sets or targets) or you do not know where to
 start:** `judy improve DIR --config judy.yaml` prints the steps in order (it runs none of them), then work through them. `--run` runs the free steps at the start of the plan
 (searches only) and stops at the first model or person step; it never judges, approves or changes anything.
-**No judy.yaml yet:** `judy init INDEX` writes a starter from the mapping. **A search log but no queries:** `judy import queries LOG --name N`
-writes a set with no judgements; it scores nothing until `judy judge` (with `--dry-run` first) and `judy review` have rated pages.
+**No judy.yaml yet:** `judy init INDEX` writes a starter from the mapping, and with `--queries LOG` it turns a search log into the first set.
+**A search log but no queries:** `judy import queries LOG --name N` writes a set with no judgements; it scores nothing until `judy judge`
+(with `--dry-run` first) and `judy review` have rated pages. **No log:** `judy synthesize --index INDEX --dry-run` counts the model calls to
+write queries from a sample of the documents (it needs the `judge:` section). After either, `judy improve --run` prints the score and says
+what is next; on a set with no rated page it says to judge first.
+**From an index to a first score, in order:** `judy init INDEX --queries LOG` (it writes a starter `judy.yaml` and no secret: the url and key stay `env:` references), then `judy improve --run` (it prints the score, runs the free steps, and stops at the first step that spends model calls or needs a person), then `judy judge SET --target T --dry-run`, and the person runs `judy review SET`.
 
 judy measures a search against judged queries and shows what to fix. Follow the loop in this order. The reasons are in
 `docs/workflow/improving-search.md`; read it if the situation is not covered here.
@@ -30,6 +34,18 @@ judy measures a search against judged queries and shows what to fix. Follow the 
    `--dry-run`. The report is a lead. Check each claim against the request and the code before acting on it.
 6. **Change one thing**, then `judy compare BASELINE.results.yaml T --set SET`. Read better/same/worse, `most regressed`, and `p`.
    Repeat on every other set and path. If `judged@k` fell, judge and compare again.
+
+## Add a query
+
+`judy add "QUERY" --set SET` adds one query and extends the file as text, so comments stay. Never edit the set's YAML by hand for this.
+
+- **The page is known:** add `--match PAGE_ID` (repeatable). judy looks the id up in the index first and refuses one that is not there, so
+  nothing is written for a typo. The page is rated 3.
+- **The page is unknown:** leave `--match` out. judy writes the query with no rated page, searches every target and lists the pooled
+  results with each target's rank. Say that the list holds only what the targets return: a right page that none retrieves is not in it.
+  Rate the right page with `judy add "QUERY" --set SET --match ID`, or have a model grade the pool with `judy judge SET --pool --query ID
+  --dry-run` and then have the person run `judy review SET`.
+- A query the set already has is refused. A new query changes the score of the set, so run `judy run` or `judy compare` afterwards.
 
 ## Across a project
 

@@ -36,23 +36,40 @@ judge: {provider: anthropic, model: claude-haiku-5-5}
 
 ## 2. Write a first set of queries
 
-Export a sample of your documents, one JSON object per line (for example with a `_search` over a few hundred documents, or a
-scroll, written out with `jq -c '.hits.hits[]._source'`), and let a model write queries for them. This step calls a model, so it
-needs the provider's key in the environment (`ANTHROPIC_API_KEY` for the default provider; others in
-[Providers](../llm/providers.md)). Steps 1 and 3 need only the Elasticsearch key (`ES_API_KEY`), which needs read access to the index (`init` also reads its mapping). `--dry-run` prints the number of model calls, not dollars: multiply it by your provider's price for one call (see [Controlling cost](../llm/trust.md#controlling-cost)):
+A first set needs queries. Pick the case that fits.
+
+**You have a search log.** Real queries are worth more than any synthetic one. Hand the log to `init` in step 1 (`judy init products
+--queries log.txt`), or run `judy import queries` later (see [Start from your query log](query-log.md)). The set has the queries and
+no rated page yet.
+
+**You have no log.** Let a model write queries from a sample of the documents in your index. judy reads the documents through the
+`docs:` mapping of `judy.yaml`, so you export nothing. This step calls a model, so it needs the provider's key in the environment
+(`ANTHROPIC_API_KEY` for the default provider; others in [Providers](../llm/providers.md)) and a `judge:` section in `judy.yaml`.
+`--dry-run` prints the number of model calls, not dollars. Multiply it by your provider's price for one call (see
+[Controlling cost](../llm/trust.md#controlling-cost)):
 
 ```sh
-judy synthesize corpus.ndjson --id sku --title name --text description --max-docs 50 --name products \
-  --output products.judgements.yaml --dry-run          # counts the calls, sends nothing
-judy synthesize corpus.ndjson --id sku --title name --text description --max-docs 50 --name products \
-  --output products.judgements.yaml
+judy synthesize --index products --max-docs 50 --name products --dry-run     # counts the calls, sends nothing
+judy synthesize --index products --max-docs 50 --name products
 ```
 
-Each document is the right answer to the queries written for it. That flatters the search, because the queries use the
-document's own words, so treat the numbers as a smoke test. If you have a query log, start from it instead with `judy import queries` (see [Start from your query log](query-log.md)):
-real queries are worth more than any synthetic one.
+Each document is the right answer to the queries written for it. That flatters the search, because the queries use the document's
+own words. Treat the numbers as a smoke test. A file of documents works too: `judy synthesize corpus.ndjson --id sku --title name --text
+description`.
 
-## 3. Measure
+## 3. Measure, and see what comes next
+
+```sh
+judy improve --run
+```
+
+`improve` runs every set on every target, prints a `score:` line for each, and then prints the plan: the commands to run, in order,
+with what each costs. `--run` also runs the free steps at the start of the plan. It stops at the first step that calls a model or needs
+a person, and says so. Run it again after each step: it rebuilds the plan from the new state.
+
+A set whose queries have no rated page cannot be scored yet. `improve` says that, and its first step is `judy judge ... --dry-run`.
+
+To measure one set on one target, without the plan:
 
 ```sh
 judy run products.judgements.yaml --target lexical
@@ -83,4 +100,4 @@ After review, the misses that remain are real. See [A query ranks the right page
 
 - a target, a set and a baseline;
 - a way to say whether a change helped: [Did my change help?](did-my-change-help.md);
-- a loop you can repeat. Add real queries as you meet them.
+- a loop you can repeat. Add real queries as you meet them with [`judy add`](add-a-query.md).

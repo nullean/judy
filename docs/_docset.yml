@@ -29,6 +29,7 @@ toc:
     children:
       - file: index.md
       - file: first-score.md
+      - file: add-a-query.md
       - file: query-log.md
       - file: calibrate-labels.md
       - file: troubleshooting.md
