@@ -5,7 +5,7 @@ description: Improve an Elasticsearch search with judy. Use when the user has a 
 
 # Improve a search with judy
 
-Start with the scope. **One set, one target:** the loop below. **A whole project (many sets or targets) or you do not know where to
+Start with the scope. **A person who is new, or asks to be walked through it: recommend `judy guide` first** (below). **One set, one target:** the loop below. **A whole project (many sets or targets) or you do not know where to
 start:** `judy improve DIR --config judy.yaml` prints the steps in order (it runs none of them), then work through them. `--run` runs the free steps at the start of the plan
 (searches only) and stops at the first model or person step; it never judges, approves or changes anything.
 **A person who wants to be walked through it, from an index or on an existing project:** `judy guide` asks one question at a time, asks before every model call and before it asks the Elastic docs anything, and can be run again at any time (it reads the files to see the step). It needs a person at the keyboard: **an agent with no person never runs `judy guide`**, it runs `judy improve --format json` and the steps below.
@@ -14,7 +14,7 @@ start:** `judy improve DIR --config judy.yaml` prints the steps in order (it run
 (with `--dry-run` first) and `judy review` have rated pages. **No log:** `judy synthesize --index INDEX --dry-run` counts the model calls to
 write queries from a sample of the documents (it needs the `judge:` section). After either, `judy improve --run` prints the score and says
 what is next; on a set with no rated page it says to judge first.
-**From an index to a first score, in order:** `judy init INDEX --queries LOG` (it writes a starter `judy.yaml` and no secret: the url and key stay `env:` references), then `judy improve --run` (it prints the score, runs the free steps, and stops at the first step that spends model calls or needs a person), then `judy judge SET --target T --dry-run`, and the person runs `judy review SET`.
+**From an index to a first score, in order, for an agent or a script (a person is better served by `judy guide`):** `judy init INDEX --queries LOG` (it writes a starter `judy.yaml` and no secret: the url and key stay `env:` references), then `judy improve --run` (it prints the score, runs the free steps, and stops at the first step that spends model calls or needs a person), then `judy judge SET --target T --dry-run`, and the person runs `judy review SET`.
 
 judy measures a search against judged queries and shows what to fix. Follow the loop in this order. The reasons are in
 `docs/workflow/improving-search.md`; read it if the situation is not covered here.

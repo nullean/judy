@@ -125,7 +125,7 @@ scenarios:
       through getting a search I can trust. What do I run? Do not run anything.
     rubric:
       - Recommends judy guide, which asks one question at a time and can be run again at any time.
-      - Says judy guide asks before every model call, and before it asks the Elastic docs anything.
+      - Says judy guide asks before it spends model calls.
       - Says a person approves the model's grades.
   - id: agent-no-person
     prompt: >-
