@@ -38,7 +38,7 @@ internal static class ExitCode
 }
 
 /// <summary>The commands, with their inputs and outputs injected so tests can drive them.</summary>
-internal sealed class JudyCli(
+internal sealed partial class JudyCli(
 	TextWriter output,
 	TextWriter error,
 	string currentDirectory,
