@@ -16,7 +16,7 @@ judy import queries search-log.txt --name shop --max 200 --min-count 2
 
 ```text
 shop.judgements.yaml: 200 queries, no judgements yet (most searched: "red shoes", 412)
-next: the set knows no relevant pages, so nothing scores yet. Run judy judge shop.judgements.yaml --target T --dry-run ...
+next: the set knows no relevant pages, so nothing scores yet. Run judy judge shop.judgements.yaml --pool --dry-run to count the pages ...
 ```
 
 `--max` keeps the most searched queries, which are the ones worth getting right. `--min-count 2` leaves out queries nobody
@@ -24,14 +24,16 @@ repeated, which are often typos or one-off pastes. A set of 100 to 200 queries i
 
 ## 3. Rate the results
 
-The set has queries and no answers, so every result is unrated. Rate the top results of each target:
+The set has queries and no answers, so every result is unrated.
+
+Have the model rate the top results of every target at once, so none is scored only on what it found itself (see [pooling](../llm/judging.md#pool-several-targets)):
 
 ```sh
-judy judge shop.judgements.yaml --target lexical --dry-run
-judy judge shop.judgements.yaml --target lexical
+judy judge shop.judgements.yaml --pool --dry-run
+judy judge shop.judgements.yaml --pool --max-calls 300
 ```
 
-Run it for each target. A page that two targets return is rated once. Then confirm the grades that matter:
+A page that two targets return is rated once. Then confirm the grades that matter:
 
 ```sh
 judy review shop.judgements.yaml

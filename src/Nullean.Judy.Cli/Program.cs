@@ -187,7 +187,8 @@ namespace Nullean.Judy.Cli
 		/// query, the intent and the document text, never the search request, scores or ranks.
 		/// </summary>
 		/// <param name="set">The judgement set.</param>
-		/// <param name="target">The target to search with.</param>
+		/// <param name="target">The target to search with. Repeat it to pool several targets: the model labels the union of their results, once.</param>
+		/// <param name="pool">Pool every target in the configuration (those with a name, not a pattern).</param>
 		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
 		/// <param name="provider">anthropic, openai or eis, overriding the configuration.</param>
 		/// <param name="model">The model, overriding the configuration.</param>
@@ -199,7 +200,8 @@ namespace Nullean.Judy.Cli
 		/// <param name="failed">Only judge the queries that failed in this results file.</param>
 		public static async Task<int> Judge(
 			[Argument] string set,
-			string target,
+			string[]? target = null,
+			bool pool = false,
 			string? config = null,
 			string? provider = null,
 			string? model = null,
@@ -211,7 +213,20 @@ namespace Nullean.Judy.Cli
 			string? failed = null
 		) =>
 			await Cli()
-				.JudgeAsync(set, target, config, provider, model, maxCalls, dryRun, concurrency, CancellationToken.None, tag, query, failed)
+				.JudgePooledAsync(
+					set,
+					pool ? [] : target ?? throw new FormatException("--target is required, or pass --pool."),
+					config,
+					provider,
+					model,
+					maxCalls,
+					dryRun,
+					concurrency,
+					CancellationToken.None,
+					tag,
+					query,
+					failed
+				)
 				.ConfigureAwait(false);
 
 		/// <summary>
