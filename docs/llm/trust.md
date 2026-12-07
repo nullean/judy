@@ -29,6 +29,9 @@ Suppose a query or a document text must not leave your network. Use a model that
 
 ## Controlling cost
 
+- **Estimate the money.** `--dry-run` prints the number of calls, not dollars. Each call carries a query and a handful of
+  results, so it is small. Multiply the calls by your provider's price for one such request, and set `--max-calls` to the most you
+  are willing to spend. The first run on a project is the costly one: later runs only rate pages nobody rated before.
 - **Count first.** `--dry-run` runs your target, counts what needs a label or a diagnosis, and says how many model calls that is.
   Nothing is sent.
 - **Cap it.** `judy judge --max-calls 200` (the default) stops at that many calls. `diagnose` and `suggest` send a few of the worst

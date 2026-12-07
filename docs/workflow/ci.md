@@ -3,6 +3,16 @@
 judy is built to fail a build for the right reason. A gate names a number that must hold. `--max-regression` names a drop you will not accept. Exit codes say which kind of
 failure happened.
 
+## Gate a whole project
+
+For many sets, run `judy experiment check` in the job: it compares every set on every target with the baseline you adopted, exits
+1 when a result is significantly worse (paired test, p < 0.05) or a gate breaks, and exits 3 when a cell could not run. Commit
+`.judy/experiment/` from `experiment start` on the main branch as the baseline. `judy status` is a report, not a gate: it exits 0
+even when a gate fails, and 3 only when a cell could not run.
+
+`--max-regression` on `judy compare` is different: it fails on any drop in the mean beyond the number you give, with no
+significance test, so a small value can fail on noise. Use it for one set, and `experiment check` for a project.
+
 ## Exit codes
 
 | Code | Meaning |

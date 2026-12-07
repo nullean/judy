@@ -8,7 +8,7 @@ Each guide starts from a situation and ends with something you can check. If you
 | You have | Read |
 |---|---|
 | an index and no queries | [Get a first score from nothing](first-score.md) |
-| a score and no idea what it means | [Reading output](../concepts/reading-output.md), then [what a good score is](../concepts/metrics.md) |
+| a score and no idea what it means | [Reading output](../concepts/reading-output.md), then [what a good score is](../concepts/metrics.md#what-a-good-score-is) |
 | a search that "feels wrong" | [Find out what is wrong](find-what-is-wrong.md) |
 
 ## By situation
@@ -42,3 +42,6 @@ Each guide starts from a situation and ends with something you can check. If you
 | a better version of the request | `judy suggest` | yes |
 | whether a change helped | `judy compare` | no |
 | a first set for an area with none | `judy synthesize` | yes |
+| the score of recorded chat or RAG answers | `judy grade` | no |
+| which mode (lexical, semantic, hybrid) fits each query | `judy modes` | no |
+| judgements converted from, or exported to, another tool | `judy import`, `judy export` | no |
