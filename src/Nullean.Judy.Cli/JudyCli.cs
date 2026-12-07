@@ -925,7 +925,7 @@ internal sealed class JudyCli(
 
 	/// <summary>Has an LLM write search queries for documents in a corpus file, and builds a judgement set where each document is the perfect answer to its queries.</summary>
 	public async Task<int> SynthesizeAsync(
-		string corpusPath,
+		string? corpusPath,
 		string idField,
 		string? titleField,
 		string[]? textFields,
@@ -939,14 +939,35 @@ internal sealed class JudyCli(
 		int k,
 		bool dryRun,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		string? index = null,
+		string? clusterName = null
 	) =>
 		await Guard(async () =>
 		{
+			if ((index is not null) == (corpusPath is not null))
+				throw new FormatException("Give a corpus file, or --index to read the documents from the cluster, and not both.");
+			if (index is not null)
+				return await SynthesizeFromIndexAsync(
+					index,
+					clusterName,
+					maxDocs,
+					perDoc,
+					name,
+					outputPath,
+					provider,
+					model,
+					configPath,
+					k,
+					dryRun,
+					concurrency,
+					cancellationToken
+				).ConfigureAwait(false);
+			var corpus = corpusPath!;
 			var fields = new DocFields(idField, titleField, textFields is { Length: > 0 } ? textFields : []);
 			List<Hit> docs = [];
 			var lineNumber = 0;
-			foreach (var line in File.ReadLines(Resolve(corpusPath)))
+			foreach (var line in File.ReadLines(Resolve(corpus)))
 			{
 				lineNumber++;
 				if (string.IsNullOrWhiteSpace(line))
@@ -958,7 +979,7 @@ internal sealed class JudyCli(
 				}
 				catch (JsonException e)
 				{
-					throw new FormatException($"{corpusPath} line {lineNumber} is not JSON: {e.Message}");
+					throw new FormatException($"{corpus} line {lineNumber} is not JSON: {e.Message}");
 				}
 
 				// Elasticsearch bulk files interleave action lines, which have no document fields
@@ -967,33 +988,130 @@ internal sealed class JudyCli(
 			}
 
 			if (docs.Count == 0)
-				throw new FormatException($"{corpusPath} holds no documents with an '{idField}' field. Pass --id, --title and --text for your fields.");
+				throw new FormatException($"{corpus} holds no documents with an '{idField}' field. Pass --id, --title and --text for your fields.");
 			var sample = Synthesizer.Sample(docs, maxDocs);
-			if (dryRun)
-			{
-				output.WriteLine(
-					$"would ask the model about {sample.Count} of {docs.Count} documents ({sample.Count} calls) for about {sample.Count * perDoc} queries. Nothing was sent."
-				);
-				return ExitCode.Ok;
-			}
-
-			var config = File.Exists(Resolve(configPath ?? "judy.yaml"))
-				? JudyConfig.Load(Resolve(configPath ?? "judy.yaml"))
-				: JudyConfig.Parse("", currentDirectory);
-			var chat = _createChat(config, provider, model, 2048);
-			List<string> failures = [];
-			var setName = name ?? Path.GetFileNameWithoutExtension(corpusPath);
-			var set = await Synthesizer.BuildAsync(chat, sample, setName, perDoc, k, concurrency, failures, cancellationToken).ConfigureAwait(false);
-			foreach (var failure in failures)
-				error.WriteLine("failed: " + failure);
-			if (set.Queries.Count == 0)
-				throw new InvalidOperationException("The model wrote no usable queries.");
-			var path = Resolve(outputPath ?? (Importers.FileStem(set.Name) + ".judgements.yaml"));
-			Write(path, set.ToYaml());
-			output.WriteLine($"{Relative(path)}: {set.Queries.Count} queries from {sample.Count - failures.Count} documents, written by {chat.Model}");
-			output.WriteLine("Each query's source document is its only judged answer; run 'judy judge' to have other relevant results labelled.");
-			return failures.Count > 0 ? ExitCode.Io : ExitCode.Ok;
+			return await SynthesizeSampleAsync(
+				sample,
+				docs.Count,
+				Path.GetFileNameWithoutExtension(corpus),
+				perDoc,
+				name,
+				outputPath,
+				provider,
+				model,
+				configPath,
+				k,
+				dryRun,
+				concurrency,
+				cancellationToken
+			).ConfigureAwait(false);
 		}).ConfigureAwait(false);
+
+	private async Task<int> SynthesizeSampleAsync(
+		IReadOnlyList<Hit> sample,
+		int total,
+		string defaultName,
+		int perDoc,
+		string? name,
+		string? outputPath,
+		string? provider,
+		string? model,
+		string? configPath,
+		int k,
+		bool dryRun,
+		int concurrency,
+		CancellationToken cancellationToken
+	)
+	{
+		if (dryRun)
+		{
+			output.WriteLine(
+				$"would ask the model about {sample.Count} of {total} documents ({sample.Count} calls) for about {sample.Count * perDoc} queries. Nothing was sent."
+			);
+			return ExitCode.Ok;
+		}
+
+		var config = File.Exists(Resolve(configPath ?? "judy.yaml"))
+			? JudyConfig.Load(Resolve(configPath ?? "judy.yaml"))
+			: JudyConfig.Parse("", currentDirectory);
+		var chat = _createChat(config, provider, model, 2048);
+		List<string> failures = [];
+		var setName = name ?? defaultName;
+		var set = await Synthesizer.BuildAsync(chat, sample, setName, perDoc, k, concurrency, failures, cancellationToken).ConfigureAwait(false);
+		foreach (var failure in failures)
+			error.WriteLine("failed: " + failure);
+		if (set.Queries.Count == 0)
+			throw new InvalidOperationException("The model wrote no usable queries.");
+		var path = Resolve(outputPath ?? (Importers.FileStem(set.Name) + ".judgements.yaml"));
+		Write(path, set.ToYaml());
+		output.WriteLine($"{Relative(path)}: {set.Queries.Count} queries from {sample.Count - failures.Count} documents, written by {chat.Model}");
+		output.WriteLine("Each query's source document is its only judged answer; run 'judy judge' to have other relevant results labelled.");
+		return failures.Count > 0 ? ExitCode.Io : ExitCode.Ok;
+	}
+
+	/// <summary>Reads a random sample of documents from the cluster, through the docs: mapping of judy.yaml, and asks the model for queries about them.</summary>
+	private async Task<int> SynthesizeFromIndexAsync(
+		string index,
+		string? clusterName,
+		int maxDocs,
+		int perDoc,
+		string? name,
+		string? outputPath,
+		string? provider,
+		string? model,
+		string? configPath,
+		int k,
+		bool dryRun,
+		int concurrency,
+		CancellationToken cancellationToken
+	)
+	{
+		var configFile = Resolve(configPath ?? "judy.yaml");
+		if (!File.Exists(configFile))
+			throw new FormatException($"No configuration at {Relative(configFile)}. Run judy init first, or pass --config.");
+		var config = JudyConfig.Load(configFile);
+		if (config.Docs.Text.Count == 0 && config.Docs.Title is null)
+			throw new FormatException("judy.yaml has no docs: mapping with a title or text, so there is nothing to write queries from.");
+		var cluster = clusterName ?? (config.Clusters.Count == 1 ? config.Clusters.Keys.First() : null);
+		using var client = Factories.CreateClient(config.Cluster(cluster, "--cluster"), $"clusters.{cluster}", TimeSpan.FromMinutes(2));
+		var path = Uri.EscapeDataString(index).Replace("%2C", ",", StringComparison.Ordinal);
+		var count = (await client.GetAsync($"/{path}/_count", cancellationToken).ConfigureAwait(false))["count"]?.GetValue<long>() ?? 0;
+		if (count == 0)
+			throw new FormatException($"{index} has no documents.");
+		// a fixed seed, so the same index gives the same sample
+		var body = new JsonObject
+		{
+			["size"] = maxDocs,
+			["query"] = new JsonObject
+			{
+				["function_score"] = new JsonObject
+				{
+					["query"] = new JsonObject { ["exists"] = new JsonObject { ["field"] = config.Docs.Id } },
+					["random_score"] = new JsonObject { ["seed"] = 42, ["field"] = "_seq_no" },
+				},
+			},
+		};
+		var outcome = await EsExecutor.RunDslAsync(client, index, body, maxDocs, config.Docs, cancellationToken).ConfigureAwait(false);
+		var docs = outcome.Hits.Where(h => !string.IsNullOrWhiteSpace(h.Text) || !string.IsNullOrWhiteSpace(h.Title)).ToList();
+		if (docs.Count == 0)
+			throw new FormatException($"No document of {index} has the fields {config.Docs.Id} and the title or text of the docs: mapping.");
+		var sample = Synthesizer.Sample(docs, maxDocs);
+		return await SynthesizeSampleAsync(
+			sample,
+			(int)Math.Min(count, int.MaxValue),
+			index,
+			perDoc,
+			name,
+			outputPath,
+			provider,
+			model,
+			configPath,
+			k,
+			dryRun,
+			concurrency,
+			cancellationToken
+		).ConfigureAwait(false);
+	}
 
 	/// <summary>Converts a folder of docs-builder relevance sets (<c>*.json</c>) into judgement sets.</summary>
 	public int ImportDocsBuilder(string directory, string? outputDirectory) =>
@@ -1737,12 +1855,15 @@ internal sealed class JudyCli(
 		string? mappingFile,
 		string? directory,
 		bool force,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		string? queries = null
 	) =>
 		await Guard(async () =>
 		{
 			var folder = Resolve(directory ?? ".");
 			var configPath = Path.Combine(folder, "judy.yaml");
+			if (queries is not null && !File.Exists(Resolve(queries)))
+				throw new FormatException($"No query log at {Relative(Resolve(queries))}.");
 			if (File.Exists(configPath) && !force)
 				throw new InvalidOperationException($"{Relative(configPath)} exists. Pass --force to replace it, or choose another --directory.");
 			JsonNode mapping;
@@ -1783,8 +1904,22 @@ internal sealed class JudyCli(
 				output.WriteLine("note: " + note);
 			output.WriteLine();
 			output.WriteLine("The url and key are written as env: references and read from the environment when judy runs; nothing secret is written.");
+			var common = directory is null ? "" : " " + ShellWords.Quote(directory);
+			if (queries is not null)
+			{
+				var setName = Importers.FileStem(index);
+				var setPath = Path.Combine(folder, setName + ".judgements.yaml");
+				var imported = ImportQueries(queries, setName, setPath, 200, 1, 10, force);
+				if (imported != ExitCode.Ok)
+					return imported;
+				Next(
+					$"set ES_URL and ES_API_KEY, then run judy improve{common} --run. It scores the queries and says what to do first: they have no rated pages yet, so it starts with judy judge --dry-run."
+				);
+				return ExitCode.Ok;
+			}
+
 			Next(
-				"you have targets but no queries. With a search log, run judy import queries <log> --name <set>. Without one, export a sample of your documents as ndjson, then judy synthesize <corpus> --id <id> --title <title> --text <text> --dry-run to count the model calls. See the first-score how-to."
+				$"you have targets but no queries. With a search log, run judy init again with --queries <log>, or judy import queries <log> --name <set>. Without one, judy synthesize --index {ShellWords.Quote(index)} --dry-run counts the model calls to write queries from a sample of your documents (it needs a judge: section in judy.yaml)."
 			);
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);

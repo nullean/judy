@@ -332,8 +332,8 @@ namespace Nullean.Judy.Cli
 
 		/// <summary>
 		/// Start from an index: read its mapping and write a starter judy.yaml with a lexical target (and a semantic one when the index has
-		/// a semantic_text field), the query templates, and notes on what was assumed. It does not write queries: that needs your
-		/// documents (see judy synthesize). The url and key stay as env: references, so nothing secret is written.
+		/// a semantic_text field), the query templates, and notes on what was assumed. With --queries it also turns a search log into the first set; otherwise see
+		/// judy synthesize --index. The url and key stay as env: references, so nothing secret is written.
 		/// </summary>
 		/// <param name="index">The index, alias or data stream to search.</param>
 		/// <param name="url">The cluster URL, as env:NAME or a literal. Defaults to env:ES_URL.</param>
@@ -342,6 +342,7 @@ namespace Nullean.Judy.Cli
 		/// <param name="mappingFile">A saved response of GET {index}/_mapping, instead of asking the cluster.</param>
 		/// <param name="directory">Where to write judy.yaml and queries/. Defaults to the current folder.</param>
 		/// <param name="force">Replace an existing judy.yaml.</param>
+		/// <param name="queries">A search log (see judy import queries) to turn into the first judgement set, named after the index.</param>
 		public static async Task<int> Init(
 			[Argument] string index,
 			string? url = null,
@@ -349,8 +350,9 @@ namespace Nullean.Judy.Cli
 			string clusterName = "live",
 			string? mappingFile = null,
 			string? directory = null,
-			bool force = false
-		) => await Cli().InitAsync(index, url, apiKey, clusterName, mappingFile, directory, force, CancellationToken.None).ConfigureAwait(false);
+			bool force = false,
+			string? queries = null
+		) => await Cli().InitAsync(index, url, apiKey, clusterName, mappingFile, directory, force, CancellationToken.None, queries).ConfigureAwait(false);
 
 		/// <summary>
 		/// The one way to try a change. start runs every set on every target and records it as the baseline; change the search; check
@@ -479,9 +481,12 @@ namespace Nullean.Judy.Cli
 		/// <summary>
 		/// Have an LLM write search queries for the documents in a corpus file (JSON lines, or an Elasticsearch bulk file), and
 		/// build a judgement set in which each document is the perfect answer to its own queries. Good for a first look at a
-		/// corpus; the other relevant documents stay unjudged until you run judge.
+		/// corpus; the other relevant documents stay unjudged until you run judge. With --index the documents come from the cluster, through
+		/// the docs: mapping of judy.yaml, so no export is needed.
 		/// </summary>
-		/// <param name="corpus">A JSON-lines file of documents.</param>
+		/// <param name="corpus">A JSON-lines file of documents. Leave it out with --index.</param>
+		/// <param name="index">Read a random sample of documents from this index instead of a file, with the id, title and text fields of the docs: mapping in judy.yaml.</param>
+		/// <param name="cluster">With --index: the cluster of judy.yaml to read from. Defaults to the only one.</param>
 		/// <param name="id">The field holding the document id.</param>
 		/// <param name="title">The field holding the title.</param>
 		/// <param name="text">The fields holding the text (repeatable).</param>
@@ -496,7 +501,9 @@ namespace Nullean.Judy.Cli
 		/// <param name="dryRun">Say how many calls it would make, and send nothing.</param>
 		/// <param name="concurrency">How many documents are asked about at once.</param>
 		public static async Task<int> Synthesize(
-			[Argument] string corpus,
+			[Argument] string? corpus = null,
+			string? index = null,
+			string? cluster = null,
 			string id = "id",
 			string? title = null,
 			string[]? text = null,
@@ -527,7 +534,9 @@ namespace Nullean.Judy.Cli
 					k,
 					dryRun,
 					concurrency,
-					CancellationToken.None
+					CancellationToken.None,
+					index,
+					cluster
 				)
 				.ConfigureAwait(false);
 

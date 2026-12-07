@@ -194,4 +194,144 @@ public class SynthesisTests
 			Directory.Delete(dir, true);
 		}
 	}
+
+	private static readonly string[] IndexDocs =
+	[
+		"""{"_id":"p1","_source":{"product_id":"p1","product_name":"Alpha chair","product_description":"a comfy chair"}}""",
+		"""{"_id":"p2","_source":{"product_id":"p2","product_name":"Beta table","product_description":"a sturdy table"}}""",
+		"""{"_id":"p3","_source":{"product_id":"p3"}}""",
+	];
+
+	[Test]
+	public async Task The_documents_can_come_from_the_index_through_the_docs_mapping()
+	{
+		var dir = Directory.CreateTempSubdirectory("judy-syn-").FullName;
+		using var listener = new System.Net.HttpListener();
+		var port = System.Net.Sockets.TcpListener.Create(0);
+		port.Start();
+		var number = ((System.Net.IPEndPoint)port.LocalEndpoint).Port;
+		port.Stop();
+		listener.Prefixes.Add($"http://localhost:{number}/");
+		listener.Start();
+		var seen = new List<string>();
+		var serving = Task.Run(async () =>
+		{
+			while (listener.IsListening)
+			{
+				System.Net.HttpListenerContext context;
+				try
+				{
+					context = await listener.GetContextAsync();
+				}
+				catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException)
+				{
+					return;
+				}
+
+				var path = context.Request.Url!.AbsolutePath;
+				seen.Add(path);
+				var body = path.EndsWith("/_count", StringComparison.Ordinal)
+					? """{"count":3}"""
+					: "{\"hits\":{\"hits\":[" + string.Join(",", IndexDocs) + "]}}";
+				context.Response.ContentType = "application/json";
+				await context.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(body));
+				context.Response.Close();
+			}
+		});
+		try
+		{
+			File.WriteAllText(
+				Path.Combine(dir, "judy.yaml"),
+				$$"""
+				clusters:
+				  live: { url: "http://localhost:{{number}}" }
+				targets:
+				  lexical:
+				    cluster: live
+				    dsl:
+				      index: products
+				      query: { match_all: {} }
+				docs: { id: product_id, title: product_name, text: [product_description] }
+				"""
+			);
+			var chat = new Chat(
+				prompt => prompt.Contains("Title: Alpha chair") ? """[{"q":"comfy chair","style":"keyword"}]""" : """[{"q":"sturdy table","style":"keyword"}]"""
+			);
+			var output = new StringWriter();
+			var cli = new JudyCli(output, new StringWriter(), dir, _ => null, null, null, (_, _, _, _) => chat);
+
+			var code = await cli.SynthesizeAsync(
+				null,
+				"id",
+				null,
+				null,
+				1,
+				10,
+				"fromindex",
+				null,
+				null,
+				null,
+				null,
+				10,
+				false,
+				2,
+				CancellationToken.None,
+				"products",
+				null
+			);
+
+			code.Should().Be(ExitCode.Ok);
+			var set = Nullean.Judy.Model.JudgementSet.Parse(File.ReadAllText(Path.Combine(dir, "fromindex.judgements.yaml")));
+			set.Queries.Should().HaveCount(2);
+			set.Queries.Single(q => q.Q == "comfy chair").Ratings.Select(r => r.Key).Should().Equal("p1");
+			// p3 has neither title nor text, so the model is not asked about it
+			chat.Prompts.Should().HaveCount(2);
+			seen.Should().Contain("/products/_search");
+		}
+		finally
+		{
+			listener.Stop();
+			await serving;
+			Directory.Delete(dir, true);
+		}
+	}
+
+	[Test]
+	[Arguments(true, true)]
+	[Arguments(false, false)]
+	public async Task A_corpus_file_or_an_index_is_needed_and_not_both(bool corpus, bool index)
+	{
+		var dir = Directory.CreateTempSubdirectory("judy-syn-").FullName;
+		try
+		{
+			var error = new StringWriter();
+
+			var code = await new JudyCli(new StringWriter(), error, dir, _ => null).SynthesizeAsync(
+				corpus ? "c.ndjson" : null,
+				"id",
+				null,
+				null,
+				1,
+				5,
+				null,
+				null,
+				null,
+				null,
+				null,
+				10,
+				false,
+				1,
+				CancellationToken.None,
+				index ? "products" : null,
+				null
+			);
+
+			code.Should().Be(ExitCode.Usage);
+			error.ToString().Should().Contain("--index");
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
 }

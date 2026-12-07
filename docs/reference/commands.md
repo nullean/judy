@@ -137,7 +137,7 @@ See [Trust the model's labels in bulk](../howto/calibrate-labels.md).
 ## `judy init <index>`
 
 Reads an index's mapping and writes a starter `judy.yaml`, the query templates under `queries/`, and notes on what it assumed.
-It sends no model call and writes no queries or secrets. See [Get a first score from nothing](../howto/first-score.md).
+It sends no model call and writes no secrets. It writes queries only when you pass `--queries`. See [Get a first score from nothing](../howto/first-score.md).
 
 | Option | Meaning |
 |---|---|
@@ -147,6 +147,9 @@ It sends no model call and writes no queries or secrets. See [Get a first score 
 | `--mapping-file <path>` | a saved response of `GET {index}/_mapping`, instead of asking the cluster |
 | `--directory <folder>` | where to write (default the current folder) |
 | `--force` | replace an existing `judy.yaml` |
+| `--queries <log>` | turn a search log into the first judgement set, named after the index (as [`judy import queries`](#judy-import-queries) does, up to 200 queries). The log must exist before `init` writes anything |
+
+Without `--queries`, `init` ends by pointing at `judy synthesize --index`. With it, `init` ends by pointing at `judy improve --run`.
 
 It picks the title from a text field named `title`, `name`, `headline`, `subject` or `product_name`, the id from a keyword field
 named like an id (else `_id`), and searches the title and up to three other text fields. A `semantic_text` field adds a
@@ -281,13 +284,16 @@ current one. It tests on the queries the model saw and on a held-out share.
 
 ## `judy synthesize <corpus>`
 
-An LLM writes search queries for the documents of a corpus file (JSON lines, or an Elasticsearch bulk file). judy builds a
+An LLM writes search queries for the documents of a corpus file (JSON lines, or an Elasticsearch bulk file), or, with `--index`,
+for a sample of the documents in your index. judy builds a
 set in which each document is the perfect answer to its own queries. Each query is tagged `style:keyword` or
 `style:question`.
 
 | Option | Meaning |
 |---|---|
-| `--id <field>` | the field holding the document id (default `id`) |
+| `--index <name>` | read a random sample of documents from this index instead of a file, through the `docs:` mapping of `judy.yaml`. Give a corpus file or `--index`, not both. The sample uses a fixed seed, so the same index gives the same documents. A document with no title and no text is left out |
+| `--cluster <name>` | with `--index`: the cluster of `judy.yaml` to read from. Defaults to the only one |
+| `--id <field>` | the field holding the document id (default `id`). With `--index` the `docs:` mapping decides |
 | `--title <field>` | the field holding the title |
 | `--text <field>` | **repeatable.** The fields holding the text |
 | `--per-doc <n>` | how many queries per document (default 2) |
