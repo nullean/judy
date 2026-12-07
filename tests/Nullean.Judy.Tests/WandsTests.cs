@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Nullean.Judy.Cli;
+using Nullean.Judy.Configuration;
 using Nullean.Judy.Import;
 using Nullean.Judy.Model;
 
@@ -112,6 +113,97 @@ public class WandsTests
 				.GetAwaiter()
 				.GetResult();
 			missing.Should().Be(ExitCode.Usage);
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
+
+	[Test]
+	[Arguments(true, new[] { "lexical", "semantic", "hybrid" })]
+	[Arguments(false, new[] { "lexical" })]
+	public void The_starter_files_are_a_config_judy_loads_and_a_request_per_target(bool semantic, string[] targets)
+	{
+		var dir = Directory.CreateTempSubdirectory("judy-wands-config-").FullName;
+		try
+		{
+			var files = Wands.StarterFiles("my-wands", semantic);
+			foreach (var (path, content) in files)
+			{
+				Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, path))!);
+				File.WriteAllText(Path.Combine(dir, path), content);
+			}
+
+			var config = JudyConfig.Load(Path.Combine(dir, "judy.yaml"));
+
+			config.Targets.Keys.Should().BeEquivalentTo(targets);
+			files.Select(f => f.Path).Should().BeEquivalentTo(["judy.yaml", .. targets.Select(t => $"queries/{t}.json")]);
+			foreach (var (path, content) in files.Where(f => f.Path.EndsWith(".json", StringComparison.Ordinal)))
+			{
+				var request = JsonNode.Parse(content)!;
+				content.Should().Contain("{{query}}").And.Contain("{{size}}", path);
+				request["_source"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Contain("product_id");
+			}
+
+			files.Single(f => f.Path == "judy.yaml").Content.Should().Contain("index: my-wands").And.Contain("env:ES_URL").And.Contain("env:ES_API_KEY");
+		}
+		finally
+		{
+			Directory.Delete(dir, true);
+		}
+	}
+
+	[Test]
+	public void The_starter_requests_are_the_ones_the_wands_validation_runs()
+	{
+		var root = new DirectoryInfo(AppContext.BaseDirectory);
+		while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "validation", "wands", "queries")))
+			root = root.Parent;
+		root.Should().NotBeNull("the test reads validation/wands/queries from the repository");
+
+		foreach (var (path, content) in Wands.StarterFiles("judy-wands", semantic: true).Where(f => f.Path.EndsWith(".json", StringComparison.Ordinal)))
+		{
+			var validated = JsonNode.Parse(File.ReadAllText(Path.Combine(root!.FullName, "validation", "wands", path)));
+			JsonNode.DeepEquals(JsonNode.Parse(content), validated).Should().BeTrue(path);
+		}
+	}
+
+	[Test]
+	public void The_import_command_writes_a_config_that_runs_and_leaves_one_that_exists_alone()
+	{
+		var dir = Directory.CreateTempSubdirectory("judy-wands-cmd-").FullName;
+		try
+		{
+			File.WriteAllText(Path.Combine(dir, "query.csv"), Queries);
+			File.WriteAllText(Path.Combine(dir, "label.csv"), Labels);
+			File.WriteAllText(
+				Path.Combine(dir, "product.csv"),
+				"product_id\tproduct_name\tproduct_class\tcategory hierarchy\tproduct_description\tproduct_features\trating_count\taverage_rating\treview_count\n7\tchair\tChairs\t\t\t\t1\t2\t3\n"
+			);
+			var output = new StringWriter();
+
+			int Import(string outDirectory, bool noSemantic = false) =>
+				new JudyCli(output, new StringWriter(), dir, _ => null)
+					.ImportWandsAsync(".", outDirectory, null, null, null, null, null, "judy-wands", noSemantic, null, false, CancellationToken.None)
+					.GetAwaiter()
+					.GetResult();
+
+			Import("fresh").Should().Be(ExitCode.Ok);
+			JudyConfig.Load(Path.Combine(dir, "fresh", "judy.yaml")).Targets.Keys.Should().BeEquivalentTo("lexical", "semantic", "hybrid");
+			File.Exists(Path.Combine(dir, "fresh", "queries", "hybrid.json")).Should().BeTrue();
+			output.ToString().Should().Contain("targets lexical, semantic and hybrid").And.Contain("judy improve --run");
+
+			Import("lexical-only", noSemantic: true).Should().Be(ExitCode.Ok);
+			JudyConfig.Load(Path.Combine(dir, "lexical-only", "judy.yaml")).Targets.Keys.Should().BeEquivalentTo("lexical");
+			File.Exists(Path.Combine(dir, "lexical-only", "queries", "semantic.json")).Should().BeFalse();
+
+			Directory.CreateDirectory(Path.Combine(dir, "mine"));
+			File.WriteAllText(Path.Combine(dir, "mine", "judy.yaml"), "# mine\nclusters: {}\ntargets: {}\n");
+			Import("mine").Should().Be(ExitCode.Ok);
+			File.ReadAllText(Path.Combine(dir, "mine", "judy.yaml")).Should().Be("# mine\nclusters: {}\ntargets: {}\n");
+			Directory.Exists(Path.Combine(dir, "mine", "queries")).Should().BeFalse();
+			output.ToString().Should().Contain("already exists, so it is left as it is");
 		}
 		finally
 		{

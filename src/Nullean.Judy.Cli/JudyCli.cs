@@ -1082,6 +1082,8 @@ internal sealed class JudyCli(
 					$"{duplicates} products were labelled twice for the same query ({conflicts} with different labels; the higher grade was kept)"
 				);
 
+			WriteWandsConfig(target, index, !noSemantic);
+
 			var lines = Wands.ToBulk(source.Products).ToList();
 			var products = lines.Count / 2;
 			if (clusterName is null && url is null)
@@ -1133,6 +1135,31 @@ internal sealed class JudyCli(
 			output.WriteLine($"{index}: {loaded} products");
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	/// <summary>
+	/// Writes the <c>judy.yaml</c> and the requests that run the WANDS example, so the scorecard is one command away. A <c>judy.yaml</c> that is
+	/// already there is left alone, since it may hold other clusters and targets.
+	/// </summary>
+	private void WriteWandsConfig(string directory, string index, bool semantic)
+	{
+		var configPath = Path.Combine(directory, "judy.yaml");
+		if (File.Exists(configPath))
+		{
+			output.WriteLine($"{Relative(configPath)} already exists, so it is left as it is. The WANDS targets are in the docs (Getting started, WANDS).");
+			return;
+		}
+
+		foreach (var (path, content) in Wands.StarterFiles(index, semantic))
+		{
+			var full = Path.Combine(directory, path);
+			Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+			Write(full, content);
+		}
+
+		output.WriteLine(
+			$"{Relative(configPath)}: {(semantic ? "targets lexical, semantic and hybrid" : "target lexical")} on {index}. Set ES_URL and ES_API_KEY, then: judy improve --run"
+		);
+	}
 
 	/// <summary>Converts TREC topics and qrels into a judgement set.</summary>
 	public int ImportTrec(string topicsPath, string qrelsPath, string? outputPath, string? name, int k) =>

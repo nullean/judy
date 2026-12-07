@@ -302,7 +302,7 @@ set in which each document is the perfect answer to its own queries. Each query 
 
 | Command | Converts |
 |---|---|
-| `judy import wands` | the WANDS example dataset: downloads it, writes `wands.judgements.yaml`, and with `--cluster` or `--url` creates an index and loads the products. See [below](#judy-import-wands) |
+| `judy import wands` | the WANDS example dataset: downloads it, writes `wands.judgements.yaml` and a `judy.yaml` with its targets, and with `--cluster` or `--url` creates an index and loads the products. See [below](#judy-import-wands) |
 | `judy import queries` | a query log into a set of queries with no judgements yet. See [below](#judy-import-queries) |
 | `judy import trec` | TREC topics and qrels into a judgement set |
 | `judy import docs-builder` | a folder of docs-builder relevance sets (`*.json`) into judgement sets; a floor becomes gates |
@@ -355,7 +355,7 @@ Partial 1, Irrelevant 0). When you name a cluster, judy creates the index and bu
 |---|---|
 | `<directory>` | a folder that already holds `query.csv`, `label.csv` and `product.csv`, instead of downloading |
 | `--commit <ref>` | a commit, tag or branch of `wayfair/WANDS` to download (default: the one judy was built against) |
-| `--output <folder>` | where to write `wands.judgements.yaml` (default: the current folder) |
+| `--output <folder>` | where to write `wands.judgements.yaml`, `judy.yaml` and `queries/` (default: the current folder). A `judy.yaml` that is already there is left as it is |
 | `--cluster <name>` | a cluster from `judy.yaml` to load the products into |
 | `--url <url>`, `--api-key <key>` | a cluster without a configuration file. Both accept `env:NAME` |
 | `--config <file>` | the configuration file for `--cluster` |
@@ -364,4 +364,6 @@ Partial 1, Irrelevant 0). When you name a cluster, judy creates the index and bu
 | `--inference-id <id>` | the inference endpoint for the `semantic_text` field (default: the cluster's default) |
 | `--recreate` | delete the index first when it exists. Without it an existing index is an error and nothing is changed |
 
-Without `--cluster` or `--url` judy writes the products to `wands.products.ndjson` instead, for you to load yourself.
+Without `--cluster` or `--url` judy writes the products to `wands.products.ndjson` instead, for you to load yourself. The `judy.yaml` it writes has a lexical target, and a semantic and a hybrid target unless you pass `--no-semantic`; it reads `ES_URL` and `ES_API_KEY` from the environment.
+
+Your numbers will differ a little from the ones on the getting-started page: the number of shards changes the term statistics BM25 scores with. On a single node the lexical target scored success@1 0.806 and ndcg@10 0.592.

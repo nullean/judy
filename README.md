@@ -101,14 +101,15 @@ loading 42994 products into judy-wands with a semantic_text field, which runs in
 judy-wands: 42994 products
 ```
 
-That took 2 minutes 45 seconds here.
+It also wrote `judy.yaml` (a lexical, a semantic and a hybrid target) and the request of each in `queries/`. Set `ES_URL` and
+`ES_API_KEY`, and one command scores it and lists what to fix first: `judy improve --run`. Loading took 2 minutes 45 seconds here.
 
 Options: `--cluster live` uses a cluster from `judy.yaml`. `--no-semantic` leaves out the `semantic_text` field and its inference
 cost. `--index` names the index, and `--commit` picks another revision. `--recreate` replaces an existing index. Without it,
-judy refuses to touch one. Run `judy import wands` without `--url` or `--cluster` to write the judgement set
-only.
+judy refuses to touch one. Run `judy import wands` without `--url` or `--cluster` to write the judgement set, the config and the
+products file, and load nothing. A `judy.yaml` that is already there is left as it is.
 
-Then describe the search. Write `queries/lexical.json`:
+This is what it wrote for the lexical target, if you want to write your own (or let `judy init <index>` do it from the mapping):
 
 ```sh
 mkdir queries && cat > queries/lexical.json <<'EOF'
