@@ -1621,6 +1621,8 @@ internal sealed class JudyCli(
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
 
+	private static readonly string[] ScoreMetrics = ["success@1", "ndcg@10"];
+
 	/// <summary>
 	/// Reads the state of every set and target and prints the steps an expert would take, in order, with what each costs. It runs
 	/// searches to know the state, runs none of the steps and calls no model.
@@ -1649,6 +1651,17 @@ internal sealed class JudyCli(
 			).ToList();
 			var knobs = config.Targets.Values.Where(t => t.Knobs.Count > 0).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
 			var steps = ImprovePlan.Build(cells, knobs, directory, configPath);
+			if (run)
+				foreach (var cell in cells.Where(c => c.Error is null && c.Metrics.Count > 0))
+				{
+					var score = string.Join(
+						", ",
+						ScoreMetrics.Where(cell.Metrics.ContainsKey).Select(m => string.Create(CultureInfo.InvariantCulture, $"{m} {cell.Metrics[m]:0.000}"))
+					);
+					if (score.Length > 0)
+						output.WriteLine($"score: {cell.Set} on {cell.Target}: {score} ({cell.Queries} queries)");
+				}
+
 			output.Write(format == "json" ? ImprovePlan.Json(steps).ToJsonString(Indented) + "\n" : ImprovePlan.Text(steps));
 			var code = cells.Any(c => c.Error is not null) ? ExitCode.Io : ExitCode.Ok;
 			return run ? await RunStepsAsync(steps, code, cancellationToken).ConfigureAwait(false) : code;

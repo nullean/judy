@@ -53,7 +53,9 @@ public static class ImprovePlan
 				new PlanStep(
 					h.Command,
 					$"{h.Set} on {h.Target}: {h.Problem}",
-					h.Command.StartsWith("judy review", StringComparison.Ordinal) ? StepCost.Person : StepCost.Free
+					h.Command.StartsWith("judy review", StringComparison.Ordinal) || h.Command.StartsWith("judy import", StringComparison.Ordinal)
+						? StepCost.Person
+						: StepCost.Free
 				)
 			);
 		foreach (var h in judges.Take(MaxSettleSteps))
