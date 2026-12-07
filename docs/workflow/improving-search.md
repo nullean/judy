@@ -23,6 +23,19 @@ flowchart LR
 Every command ends with a line that starts with `next:`. It says which command to run after this one. If you only remember one
 rule, follow those lines.
 
+## 0. Start, and keep asking what is next
+
+Nothing here needs a perfect setup. `judy init INDEX` writes a `judy.yaml` from your index's mapping, and `--queries LOG` turns a
+search log into the first set. With no log, `judy synthesize --index INDEX` has a model write queries from your documents. See
+[Get a first score from nothing](../howto/first-score.md).
+
+After that, one command tells you what to do next: `judy improve --run`. It prints the score of every set, then the steps in order,
+and it runs the free ones. It stops where a model call or a person is needed. You do not have to remember the order below. This
+page explains why the order is what it is.
+
+When a user's query goes wrong, add it to the set with [`judy add`](../howto/add-a-query.md). You can do this with or without knowing
+the page that should answer it.
+
 ## 1. Measure
 
 A **judgement set** is a list of queries with the pages that answer each. `judy run` asks your search every query and scores

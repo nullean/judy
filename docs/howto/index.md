@@ -21,6 +21,7 @@ Each guide starts from a situation and ends with something you can check. If you
 | The search got worse and you have no judgements | [Search got worse and you have no judgements](worse-without-judgements.md) |
 | An error, or a number that looks wrong | [Errors and surprising numbers](troubleshooting.md) |
 | You have a search log | [Start from your query log](query-log.md) |
+| A user's query went wrong and you want it in the set | [Add a query to a set](add-a-query.md) |
 | The score says the search failed, but the results look fine | [The score looks wrong](score-looks-wrong.md) |
 | You changed the search and want to know if it helped | [Did my change help?](did-my-change-help.md) |
 | You build the request in code | [Tune a search that builds its request in code](tune-in-code.md) |
@@ -33,7 +34,8 @@ Each guide starts from a situation and ends with something you can check. If you
 |---|---|---|
 | how good is the search | `judy run` | no |
 | a starting config from an index's mapping | `judy init` | no |
-| a set of queries from a search log | `judy import queries` | no |
+| a set of queries from a search log | `judy import queries`, or `judy init --queries` | no |
+| one more query in a set, with the page checked or candidates listed | `judy add` | no |
 | what to do next, in order, on a project | `judy improve` | no |
 | which set needs attention first | `judy status` | no |
 | which kinds of query fail most, across all sets | `judy issues` | no |
@@ -45,7 +47,7 @@ Each guide starts from a situation and ends with something you can check. If you
 | why one query misses | `judy diagnose` | yes |
 | a better version of the request | `judy suggest` | yes |
 | whether a change helped | `judy compare` | no |
-| a first set for an area with none | `judy synthesize` | yes |
+| a first set for an area with none, written from your documents | `judy synthesize --index` | yes |
 | the score of recorded chat or RAG answers | `judy grade` | no |
 | which mode (lexical, semantic, hybrid) fits each query | `judy modes` | no |
 | judgements converted from, or exported to, another tool | `judy import`, `judy export` | no |

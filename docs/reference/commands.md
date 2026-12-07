@@ -191,7 +191,7 @@ A mapping with no text field is refused with the fields it found.
 ## `judy improve [directory]`
 
 Reads the state of every set and target and prints the plan an expert would follow, in order, with what each step costs. It runs
-the sets to know the state. It runs none of the steps and calls no model. See [Improve: the plan](../workflow/improve.md).
+the sets to know the state. It runs none of the steps and calls no model. With `--run` it prints a `score:` line (success@1 and ndcg@10) for each set and target first. A set with no queries, or none with a rated page, gets its own first step: import queries, or `judy judge --dry-run`. See [Improve: the plan](../workflow/improve.md).
 
 | Option | Meaning |
 |---|---|

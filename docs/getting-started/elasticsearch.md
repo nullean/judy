@@ -41,14 +41,34 @@ seconds here.
 Without `--url` or `--cluster` the command writes the judgement set, the config and `wands.products.ndjson`, and loads nothing. A
 `judy.yaml` that is already in the folder is left as it is.
 
-You can stop here and score it. This is the whole path from nothing to a scorecard and a first list of problems:
+You can stop here: this is the whole path from nothing to a scorecard and a first list of problems:
 
 ```sh
 judy improve --run
 ```
 
-It runs every target, groups the misses that are real, and prints the next step, stopping where a model call or a person is
-needed. The rest of this page shows what it did, one command at a time.
+It runs every target, prints a score for each, groups the misses that are real, and stops where a model call or a person is
+needed. On a single node, with only the lexical target, it ends like this (the numbers differ a little with the shard count):
+
+```text
+ran 480 queries against lexical in 2.0s
+score: wands on lexical: success@1 0.806, ndcg@10 0.592 (480 queries)
+plan: nothing below has run. Steps marked [model] spend money, so each starts with a count; [person] needs a decision.
+1. judy issues
+     6 groups of real misses. The first (18 queries, impact 46) is the one to work on
+2. [model] judy diagnose wands.judgements.yaml --target lexical --query 6 --query 27 --query 88 --query 90 --query 93 --dry-run
+     a model reads the group's queries together with the request and says what decides the order. …
+…
+--run step 1: judy issues
+issues: 37 real misses in 6 groups, costliest first (impact = ranks from the top, summed)
+1. ranked low (ranking), two or three words: 18 queries in 1 cells, impact 46
+     e.g. "rose gold lounge"
+     …
+--run ran 1 free steps and stopped before step 2, which spends model calls: judy diagnose …
+```
+
+WANDS has human judgements, so nothing here needed a model or a review. The first step that spends money is step 2, and it
+starts with `--dry-run`, which counts the calls. The rest of this page shows what `improve` did, one command at a time.
 
 ## 2. What judy wrote for you
 
@@ -145,6 +165,37 @@ What one command gives you:
 `judged@10  0.865` says 86.5% of what the search returned in the top ten has a judgement. The rest counts as not relevant, so
 keep an eye on it, especially for semantic search, which surfaces documents nobody labelled. The [judge](../llm/judging.md)
 fills those gaps.
+
+## 4. Add a query of your own
+
+A shopper typed "comfy armchair" and the results looked wrong. Add the query to the set. You do not know which product should
+answer it, so leave `--match` out:
+
+```sh
+judy add "comfy armchair" --set wands --target lexical
+```
+
+```text
+wands.judgements.yaml: added "comfy armchair", with no rated page yet
+
+candidates (the top 5 of each of lexical):
+  23203  comfy chaise  [lexical:#1]
+  22630  comfy 71 gallon resin deck box  [lexical:#2]
+  40484  broughton very soft and comfy plush faux throw pillow  [lexical:#3]
+  29626  armchair  [lexical:#4]
+  1850  newry armchair  [lexical:#5]
+
+This lists only what the targets return. A right page that none of them retrieves is not here: a semantic target or a larger --pool may find it.
+```
+
+The list shows a weak search: "comfy" wins over "armchair". If product 1850 is a right answer, rate it. The query is already in the file:
+
+```sh
+judy add "comfy armchair" --set wands --match 1850
+```
+
+judy looks product 1850 up in the index before it writes. An id that does not exist stops the command and writes nothing. See
+[Add a query to a set](../howto/add-a-query.md) for the whole guide.
 
 ## Next
 
