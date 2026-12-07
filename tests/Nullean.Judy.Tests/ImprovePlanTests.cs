@@ -32,11 +32,11 @@ public class ImprovePlanTests
 		var steps = ImprovePlan.Build(cells, new HashSet<string>(), null, "judy.yaml");
 		var commands = steps.Select(s => s.Command.Split(' ').Take(2).Aggregate((x, y) => x + " " + y)).ToList();
 
-		commands.Should().StartWith(["judy judge", "judy judge", "judy review"]);
-		steps[0].Command.Should().EndWith("--dry-run");
-		steps[0].Cost.Should().Be(StepCost.Model);
-		steps[1].Command.Should().Contain("--max-calls N");
-		steps[2].Cost.Should().Be(StepCost.Person);
+		commands.Should().StartWith(["judy review", "judy judge", "judy judge"]);
+		steps[0].Cost.Should().Be(StepCost.Person);
+		steps[1].Command.Should().EndWith("--dry-run");
+		steps[1].Cost.Should().Be(StepCost.Model);
+		steps[2].Command.Should().Contain("--max-calls N");
 		commands.IndexOf("judy issues").Should().BeGreaterThan(commands.IndexOf("judy review"));
 	}
 
@@ -73,5 +73,25 @@ public class ImprovePlanTests
 
 		steps.Should().ContainSingle().Which.Command.Should().Be("judy status");
 		ImprovePlan.Text(steps).Should().Contain("nothing below has run");
+	}
+
+	[Test]
+	public async Task A_project_with_many_problems_gets_a_short_plan_that_starts_with_the_worst_and_points_to_status()
+	{
+		await Task.CompletedTask;
+		var cells = Enumerable
+			.Range(0, 8)
+			.Select(i => Cell("s" + i, "full", Enumerable.Range(0, i + 1).Select(n => Q("q" + n, MissKind.UnjudgedAbove)).ToList(), 9, 10))
+			.ToList();
+
+		var steps = ImprovePlan.Build(cells, new HashSet<string>(), null, null);
+
+		steps
+			.Where(s => s.Command.StartsWith("judy judge", StringComparison.Ordinal) && s.Command.EndsWith("--dry-run", StringComparison.Ordinal))
+			.Should()
+			.HaveCount(ImprovePlan.MaxSettleSteps);
+		steps[0].Command.Should().Contain("s7.judgements.yaml");
+		steps.Should().Contain(s => s.Command == "judy status" && s.Why.Contains("5 more problems"));
+		steps.Count.Should().BeLessThan(12);
 	}
 }
