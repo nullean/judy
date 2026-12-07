@@ -270,7 +270,7 @@ internal sealed partial class JudyCli
 	/// <summary>The questions judy may send to the Elastic docs. They are general: never an index name, a field, a query or a URL.</summary>
 	internal static readonly string[] DocsQuestions =
 	[
-		"How do I write a good Elasticsearch search request over a text index with a title field and body fields? Which query types, fields and boosts should I start with?",
+		"How do I boost a title field over body fields in a multi_match query, and when should I use best_fields or cross_fields?",
 	];
 
 	internal async Task GuideDocsRequestAsync(IUi ui, IElasticDocs docs, string folder, GuideState state, CancellationToken cancellationToken)
@@ -521,7 +521,7 @@ internal sealed partial class JudyCli
 
 	/// <summary>The general question behind the alternatives. Like the first one, it names nothing of the person's project.</summary>
 	internal const string AlternativeQuestion =
-		"How can I improve relevance for natural-language queries over text documents in Elasticsearch? When do hybrid search, semantic_text and field boosts help? Give example search requests.";
+		"How do I combine lexical and semantic_text retrieval in one Elasticsearch search request, and when does it help?";
 
 	internal const string AlternativesSystem =
 		"You write alternative Elasticsearch search request bodies as Query DSL JSON. Keep the placeholders {{query}} and {{size}} and any {{params.NAME}} as in the current request. Use only fields the current request already uses or the person's brief names. Reply with a JSON array of at most three objects {\"name\": a short slug, \"rationale\": one sentence, \"template\": the request as a JSON object}. No prose.";

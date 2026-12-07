@@ -110,6 +110,9 @@ public sealed partial class ElasticDocs(HttpClient http, ElasticDocsOptions? opt
 					await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
 					using var reader = new StreamReader(stream, Encoding.UTF8);
 					var result = await AskEvents.ReadAsync(reader, timeout.Token).ConfigureAwait(false);
+					// the assistant sometimes ends the stream after its search with no text (seen on 2026-12-07, for a question that it answers on the next try)
+					if (result.Text.Length == 0 && attempt == 0)
+						continue;
 					if (result.Text.Length == 0)
 						return DocsOutcome.Down<string>("the docs assistant sent no answer");
 					return DocsOutcome.Ok<string>(result.Text, !result.Complete);

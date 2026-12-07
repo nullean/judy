@@ -59,6 +59,25 @@ public class ElasticDocsTests
 	}
 
 	[Test]
+	public async Task An_answer_with_no_text_is_asked_once_more_and_then_reported()
+	{
+		var calls = 0;
+		var handler = new Handler(
+			(_, _) => Task.FromResult(Text(++calls == 1 ? "data: {\"type\":\"search_tool_call\"}\n\n" : Complete, type: "text/event-stream"))
+		);
+
+		var answer = await Docs(handler).AskAsync("q", CancellationToken.None);
+
+		answer.Value.Should().Be("Use a multi_match.");
+		calls.Should().Be(2);
+
+		var empty = new Handler((_, _) => Task.FromResult(Text("data: {\"type\":\"search_tool_call\"}\n\n", type: "text/event-stream")));
+		var none = await Docs(empty).AskAsync("q", CancellationToken.None);
+		none.Available.Should().BeFalse();
+		empty.Seen.Should().HaveCount(2);
+	}
+
+	[Test]
 	public async Task A_connection_that_breaks_in_the_middle_gives_the_text_so_far_as_a_partial_answer_not_a_crash()
 	{
 		var handler = new Handler(
