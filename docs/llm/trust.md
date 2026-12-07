@@ -46,6 +46,7 @@ Suppose a query or a document text must not leave your network. Use a model that
 
 - LLM labels are **kept apart** from your judgements, in `{set}.llm.yaml`, with the model that wrote them.
 - `--labels human` scores with human ratings only, so you can always see both numbers.
+- `judy review --calibrate` measures where the model is right, so you can approve a whole grade in bulk. See [Trust the model's labels in bulk](../howto/calibrate-labels.md).
 - `judy review` lets you approve or reject labels. An approved label becomes a human rating.
 - `judy review` also lets you approve or override the grades of answers. An approved or overridden grade counts as human.
 - `diagnose` and `suggest` produce **hypotheses**. `suggest` measures each on queries the model never saw, and says "no gain" or

@@ -113,6 +113,15 @@ Reviews LLM labels and LLM grades one by one.
 - A label: approve it (it then counts as a human rating), reject it (it is ignored and not asked again) or skip it.
 - A grade from `{set}.grades.yaml`: approve it, override it with the other verdict, or skip it. An approved or overridden grade counts as human and is never graded again for the same answer.
 
+| Option | Meaning |
+|---|---|
+| `--calibrate` | review a stratified sample of the labels nobody has looked at (taking turns between grades), then report how often you agreed with the model per grade |
+| `--sample <n>` | with `--calibrate`: how many labels to review (default 30) |
+| `--approve-grade <g>` | approve every unreviewed label of grade `g`. Refused unless at least 10 labels of that grade are reviewed with 95% agreement |
+| `--force` | with `--approve-grade`: approve without that agreement |
+
+See [Trust the model's labels in bulk](../howto/calibrate-labels.md).
+
 ## `judy init <index>`
 
 Reads an index's mapping and writes a starter `judy.yaml`, the query templates under `queries/`, and notes on what it assumed.
