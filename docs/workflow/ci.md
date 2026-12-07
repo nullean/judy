@@ -5,6 +5,8 @@ failure happened.
 
 ## Gate a whole project
 
+This page also has [a GitHub Actions job](#a-github-actions-job) and [how to keep a baseline](#keeping-a-baseline) for one set.
+
 For many sets, run `judy experiment check` in the job. It compares every set on every target with the baseline recorded by
 `judy experiment start` in `.judy/experiment/`, and exits 1 when a result is significantly worse (paired test, p < 0.05), a gate
 that held now breaks, or a cell could not run. The baseline is not committed: [experiment](experiment.md#the-journal) keeps

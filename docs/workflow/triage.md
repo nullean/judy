@@ -25,7 +25,7 @@ grade) is first. judy puts each miss in the first bucket that fits:
 
 | Bucket | What it means | What to do |
 |---|---|---|
-| **stale** | every relevant page of the query is missing from the index | fix the set or the content. No tuning can help |
+| **stale** | every relevant page of the query is missing from the index (judy can tell when the target looks pages up by id) | fix the set or the content. No tuning can help |
 | **pending review** | a model grade nobody reviewed marks a relevant page above the first rated one | `judy review`. It is free, and it may turn the miss into a hit |
 | **unjudged above** | pages nobody rated rank above the first relevant one | `judy judge`, then `judy review`. The miss may be false |
 | **not retrieved** | no relevant page is in the top results | a **matching** problem: fields, analysis, synonyms. `judy diagnose` |

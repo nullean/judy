@@ -22,7 +22,7 @@ Each term has one meaning in judy. Other pages link here the first time they use
 | **Triage** | Sorting the queries that miss into causes: stale, pending review, unjudged above, not retrieved and ranked low. `judy triage` does it, with no model. See [Triage](../workflow/triage.md). |
 | **Stale query** | A query whose relevant pages are all missing from the index. No search can find them. |
 | **Unjudged result** | A returned page nobody has rated. Many of them make a miss suspect, because the page may be as good as the rated one. |
-| **Pending grade** | A grade the model wrote that nobody has reviewed. It counts only with `--labels all`, and never over a person's rating. |
+| **Pending grade** | A grade the model wrote that nobody has reviewed. It counts provisionally under the default `--labels all`, not at all under `--labels human`, and never over a person's rating. |
 | **Baseline** | The results of today's search, kept as a file so a later change can be compared with it. `judy run` writes it. |
 | **Matching problem** | A relevant page is not in the top results. It is about fields, analysis and synonyms. |
 | **Ranking problem** | A relevant page is returned, but not first. It is about weights, boosts and fusion. |

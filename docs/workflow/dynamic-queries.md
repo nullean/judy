@@ -1,5 +1,7 @@
 # Dynamic query building
 
+To run a set against builder code from a .NET test, with no `judy.yaml`, see [Use judy from .NET tests](dotnet-tests.md).
+
 Most real search is not one static template. The application looks at the query and decides. A short query goes lexical, and a long one goes semantic. A filter depends on
 the region, and a boost depends on the tenant. A static template cannot measure
 that, and a copy of the logic in a test drifts from production.

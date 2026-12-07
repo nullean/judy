@@ -47,7 +47,7 @@ When no real misses are left, the plan says to run `status` again and to add que
 |---|---|
 | none | searches only |
 | `[model]` | calls a model. The command given is a `--dry-run` that counts the calls. The step after it is the real run, with `--max-calls N` for you to size |
-| `[person]` | needs a decision: approving grades (a model's grade counts for nothing until a person approves it), making the change, adopting it |
+| `[person]` | needs a decision: approving grades (a model's grade is only provisional until a person approves it: it counts under the default `--labels all` and not under `--labels human`), making the change, adopting it |
 
 An agent can follow the plan to the first `[person]` step and stop there. That is the rule the [agent guide](../howto/agents.md)
 gives: never approve grades, never adopt without a `check`.

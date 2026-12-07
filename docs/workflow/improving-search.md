@@ -58,7 +58,7 @@ the set.
 `judy judge` has a model grade each unrated page from 0 to 3 and say why. Grades go to a file next to the set. Each model call
 costs money, so count first with `--dry-run` and cap the spend with `--max-calls`.
 
-Then a person decides what counts, with `judy review`. **A model grade does not count until it is approved.** The model is
+Then a person decides what counts, with `judy review`. **A model grade is only provisional until it is approved**: it counts under the default `--labels all`, not under `--labels human`, and a person's rating always wins. The model is
 wrong in useful ways: it gave a 2 to another product's bulk API for the query `bulk`, and a 3 to the wrong ML API. Read each
 reason against what the set is for. Then triage again. The unrated misses move into other buckets, and what is left is real.
 
