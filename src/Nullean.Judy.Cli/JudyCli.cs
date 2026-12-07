@@ -1951,6 +1951,127 @@ internal sealed class JudyCli(
 			return ExitCode.Ok;
 		});
 
+	/// <summary>
+	/// Adds one query to a judgement set. With pages named (<paramref name="match"/>), it checks each id against the index first and
+	/// writes the query with those pages rated 3. Without, it writes the query unrated, searches every target for it and lists the pooled
+	/// results with each target's rank, so a person can pick the right page. Sends no model call.
+	/// </summary>
+	public async Task<int> AddAsync(
+		string query,
+		string setPath,
+		string[]? match,
+		string? id,
+		string? configPath,
+		string[]? targets,
+		int pool,
+		bool noCheck,
+		CancellationToken cancellationToken
+	) =>
+		await Guard(async () =>
+		{
+			var text = string.Join(' ', query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+			if (text.Length is 0 or > QueryLog.MaxLength)
+				throw new FormatException($"A query is 1 to {QueryLog.MaxLength} characters.");
+			var file = Resolve(setPath.EndsWith(".yaml", StringComparison.Ordinal) ? setPath : setPath + ".judgements.yaml");
+			if (!File.Exists(file))
+				throw new FormatException($"No set at {Relative(file)}.");
+			var set = JudgementSet.Load(file);
+			var configFile = Resolve(configPath ?? "judy.yaml");
+			if (!File.Exists(configFile))
+				throw new FormatException($"No configuration at {Relative(configFile)}. Create one (see the README) or pass --config.");
+			var config = JudyConfig.Load(configFile);
+			var ids = (match ?? []).Select(m => config.Normalizer.Normalize(m.Trim())).Where(m => m.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+			var specs = TargetsFor(config, set, targets).ToList();
+
+			// page known: the id must exist, or the query would only ever show up later as a stale one
+			if (ids.Count > 0 && !noCheck)
+			{
+				IReadOnlyList<Hit>? found = null;
+				foreach (var spec in specs)
+				{
+					await using var target = _createTarget(config, config.Target(spec));
+					if (target is not IDocLookup lookup)
+						continue;
+					found = await lookup.LookupAsync(ids, cancellationToken).ConfigureAwait(false);
+					break;
+				}
+
+				if (found is null)
+					throw new FormatException(
+						"None of the targets can look a page up by id, so the pages cannot be checked. Pass --no-check to add them anyway."
+					);
+				var present = found.Select(h => config.Normalizer.Normalize(h.Id)).ToHashSet(StringComparer.Ordinal);
+				var missing = ids.Where(i => !present.Contains(i)).ToList();
+				if (missing.Count > 0)
+					throw new FormatException(
+						$"Not in the index: {string.Join(", ", missing)}. Nothing was written. Check the id (the {config.Docs.Id} field), or pass --no-check."
+					);
+			}
+
+			var added = new JudgedQuery { Id = id ?? text, Q = text, Ratings = [.. ids.Select(i => new KeyValuePair<string, int>(i, 3))], };
+			// the query is already there with no rated page, as a first `add` without --match leaves it: --match now rates it
+			var existing = set.Queries.FirstOrDefault(q => string.Equals(q.Q, text, StringComparison.OrdinalIgnoreCase) && q.Ratings.Count == 0);
+			if (existing is not null && ids.Count == 0)
+				throw new FormatException($"The set already has \"{text}\" with no rated page. Name the page with --match <id>, or run judy judge on it.");
+			var updated = existing is not null ? SetAppender.Rate(File.ReadAllText(file), existing.Id, ids) : SetAppender.Append(File.ReadAllText(file), added);
+			Write(file, updated);
+			output.WriteLine(
+				$"{Relative(file)}: " + (existing is not null ? "rated" : "added") + $" \"{text}\"" +
+					(ids.Count > 0 ? $" with {string.Join(", ", ids)} rated 3" : ", with no rated page yet")
+			);
+
+			if (ids.Count > 0)
+			{
+				Next($"judy run {ShellWords.Quote(Relative(file))}{ConfigArgument(configPath)} shows where the page ranks.");
+				return ExitCode.Ok;
+			}
+
+			// page unknown: what the targets return is the pool a person looks through
+			var rows = new Dictionary<string, (Hit Hit, Dictionary<string, int> Ranks)>(StringComparer.Ordinal);
+			foreach (var spec in specs)
+			{
+				await using var target = _createTarget(config, config.Target(spec));
+				SearchOutcome outcome;
+				try
+				{
+					outcome = await target.SearchAsync(new SearchRequest(text, pool, config.Target(spec).Params), cancellationToken).ConfigureAwait(false);
+				}
+				catch (Exception e) when (e is not OperationCanceledException)
+				{
+					error.WriteLine($"{spec}: the search failed: {e.Message}");
+					continue;
+				}
+
+				for (var rank = 0; rank < outcome.Hits.Count; rank++)
+				{
+					var hit = outcome.Hits[rank];
+					var key = config.Normalizer.Normalize(hit.Id);
+					if (!rows.TryGetValue(key, out var row))
+						rows[key] = row = (hit, []);
+					row.Ranks[spec] = rank + 1;
+				}
+			}
+
+			output.WriteLine();
+			if (rows.Count == 0)
+				output.WriteLine("No target returned a page, so there are no candidates.");
+			else
+			{
+				output.WriteLine($"candidates (the top {pool} of each of {string.Join(", ", specs)}):");
+				foreach (var (key, row) in rows.OrderBy(r => r.Value.Ranks.Min(x => x.Value)).ThenByDescending(r => r.Value.Ranks.Count))
+					output.WriteLine($"  {key}  {row.Hit.Title ?? ""}  [{string.Join(" ", row.Ranks.Select(r => $"{r.Key}:#{r.Value}"))}]");
+			}
+
+			output.WriteLine();
+			output.WriteLine(
+				"This lists only what the targets return. A right page that none of them retrieves is not here: a semantic target or a larger --pool may find it."
+			);
+			Next(
+				$"if one of these is right, run judy add {ShellWords.Quote(text)} --set {ShellWords.Quote(setPath)} --match <id> to rate it. Or have a model grade the pool: judy judge {ShellWords.Quote(Relative(file))} --pool --query {ShellWords.Quote(added.Id)} --dry-run, then judy review {ShellWords.Quote(Relative(file))} to approve the grades."
+			);
+			return ExitCode.Ok;
+		}).ConfigureAwait(false);
+
 	private static List<string> SetFiles(string folder)
 	{
 		var files = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).ToList();

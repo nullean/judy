@@ -114,7 +114,7 @@ public sealed record DerivedTemplate(string Index, string Template);
 /// <c>"retries":[{...}]</c>: the requests the search sends after the first when a page comes back empty. judy runs them in order
 /// until one returns hits, and scores and records the last one it ran.
 /// </summary>
-public sealed class BuilderTarget : ISearchTarget, IIndexInfo
+public sealed class BuilderTarget : ISearchTarget, IIndexInfo, IDocLookup
 {
 	private readonly string _name;
 	private readonly EsClient _client;
@@ -200,6 +200,23 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo
 		}
 
 		throw new InvalidOperationException("The query builder's answer has none of dsl, esql or error.");
+	}
+
+	/// <inheritdoc />
+	/// <remarks>The index is the one the builder names for a stand-in query, else the target's default. An ES|QL builder names none, so it has no lookup.</remarks>
+	public async Task<IReadOnlyList<Hit>> LookupAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken)
+	{
+		if (ids.Count == 0)
+			return [];
+		var answer = await AnswerAsync(new SearchRequest(StandInQuery, 1, new Dictionary<string, string>()), cancellationToken).ConfigureAwait(false);
+		var index = answer["index"]?.GetValue<string>() ?? _defaultIndex ??
+			throw new InvalidOperationException($"{_name} names no index, so a page cannot be looked up by id.");
+		var body = new JsonObject
+		{
+			["size"] = ids.Count,
+			["query"] = new JsonObject { ["terms"] = new JsonObject { [_fields.Id] = new JsonArray([.. ids.Select(i => (JsonNode?)JsonValue.Create(i))]) } },
+		};
+		return (await EsExecutor.RunDslAsync(_client, index, body, ids.Count, _fields, cancellationToken).ConfigureAwait(false)).Hits;
 	}
 
 	private async Task<JsonObject> AnswerAsync(SearchRequest request, CancellationToken cancellationToken)

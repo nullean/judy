@@ -134,6 +134,38 @@ Reviews LLM labels and LLM grades one by one.
 
 See [Trust the model's labels in bulk](../howto/calibrate-labels.md).
 
+## `judy add <query>`
+
+Adds one query to a [judgement set](../concepts/judgements.md). It extends the file as text, so the comments and the layout of
+the rest of the file stay as they are, and it parses the result before it writes. It sends no model call.
+
+```sh
+judy add "how do I rotate an api key" --set contributed-queries                  # you do not know the page
+judy add "bulk api" --set contributed-queries --match /docs/api/bulk             # you know the page
+```
+
+| Option | Meaning |
+|---|---|
+| `--set <file\|name>` | the set: a file, or its name without `.judgements.yaml` |
+| `--match <id>` | **repeatable.** The id of a page that answers the query. judy looks each id up in the index first and refuses a missing one, so a typo never shows up later as a stale query. The page is rated 3 |
+| `--id <id>` | the query's id (default the query text) |
+| `--target <name>` | **repeatable.** With no `--match`: the targets to search (default the ones the set's gates name, else all) |
+| `--pool <n>` | with no `--match`: how many results of each target to list (default 5) |
+| `--no-check` | add the ids without looking them up |
+| `--config <file>` | the configuration file |
+
+**The page is known.** `--match` writes the query with its page rated 3. The check needs a target that can look a page up by id
+(a `dsl` target, or a `builder` target whose builder names an index); `--no-check` skips it.
+
+**The page is unknown.** Without `--match`, judy writes the query with no rated page, searches every target for it and lists the
+pooled results with each target's rank, such as `[lexical:#2 semantic:#1]`. Pick the right page and run `judy add` again with
+`--match`: that rates the query judy already wrote. Or run `judy judge <set> --pool --query <id>` to have a model grade the pool,
+then `judy review`. The list holds only what the targets return, so a right page that none of them retrieves is not in it. A
+semantic target or a larger `--pool` can find it.
+
+judy refuses a query the set already has (the same id, or the same text in any case). It refuses to rewrite lines that are not
+laid out as judy writes them, and tells you to edit by hand.
+
 ## `judy init <index>`
 
 Reads an index's mapping and writes a starter `judy.yaml`, the query templates under `queries/`, and notes on what it assumed.

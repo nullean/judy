@@ -331,6 +331,31 @@ namespace Nullean.Judy.Cli
 		) => await Cli().ImproveAsync(directory, target, config, format, concurrency, CancellationToken.None, run).ConfigureAwait(false);
 
 		/// <summary>
+		/// Add one query to a judgement set. Name the right pages with --match and judy checks each id against the index, then writes the
+		/// query with those pages rated 3. Leave --match out when you do not know the page: judy writes the query unrated, searches every
+		/// target for it and lists the pooled results with each target's rank, to pick from or to have a model grade. The file is
+		/// extended as text, so its comments stay. No model call.
+		/// </summary>
+		/// <param name="query">The query, as a user types it.</param>
+		/// <param name="set">The judgement set: a file, or its name without .judgements.yaml.</param>
+		/// <param name="match">The id of a page that answers it (repeatable). Checked against the index before anything is written.</param>
+		/// <param name="id">The query's id. Defaults to the query text.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="target">With no --match: the targets to search (repeatable). Defaults to the ones the set's gates name, else all.</param>
+		/// <param name="pool">With no --match: how many results of each target to list.</param>
+		/// <param name="noCheck">Add the ids without looking them up.</param>
+		public static async Task<int> Add(
+			[Argument] string query,
+			string set,
+			string[]? match = null,
+			string? id = null,
+			string? config = null,
+			string[]? target = null,
+			int pool = 5,
+			bool noCheck = false
+		) => await Cli().AddAsync(query, set, match, id, config, target, pool, noCheck, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// Start from an index: read its mapping and write a starter judy.yaml with a lexical target (and a semantic one when the index has
 		/// a semantic_text field), the query templates, and notes on what was assumed. With --queries it also turns a search log into the first set; otherwise see
 		/// judy synthesize --index. The url and key stay as env: references, so nothing secret is written.
