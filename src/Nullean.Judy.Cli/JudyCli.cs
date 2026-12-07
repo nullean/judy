@@ -47,9 +47,11 @@ internal sealed class JudyCli(
 	Func<JudyConfig, string?, string?, LlmJudge>? createJudge = null,
 	Func<JudyConfig, string?, string?, int, IChatClient>? createChat = null,
 	Func<JudyConfig, TargetConfig, string, string, ISearchTarget>? createVariant = null,
-	Func<JudyConfig, string?, string?, IChatClient>? createGrader = null
+	Func<JudyConfig, string?, string?, IChatClient>? createGrader = null,
+	Func<IReadOnlyList<string>, CancellationToken, Task<int>>? runStep = null
 )
 {
+	private readonly Func<IReadOnlyList<string>, CancellationToken, Task<int>> _runStep = runStep ?? RunSelfAsync;
 	private readonly Func<JudyConfig, string?, string?, IChatClient> _createGrader = createGrader ?? Factories.CreateGrader;
 	private readonly Func<JudyConfig, TargetConfig, ISearchTarget> _createTarget = createTarget ?? Factories.CreateTarget;
 	private readonly Func<JudyConfig, string?, string?, LlmJudge> _createJudge = createJudge ?? Factories.CreateJudge;
@@ -1602,11 +1604,14 @@ internal sealed class JudyCli(
 		string? configPath,
 		string format,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool run = false
 	) =>
 		await Guard(async () =>
 		{
 			CheckFormat(format);
+			if (run && format == "json")
+				throw new FormatException("--run prints text: use --format text.");
 			var configFile = Resolve(configPath ?? "judy.yaml");
 			if (!File.Exists(configFile))
 				throw new FormatException($"No configuration at {Relative(configFile)}. Create one (see the README) or pass --config.");
@@ -1618,8 +1623,64 @@ internal sealed class JudyCli(
 			var knobs = config.Targets.Values.Where(t => t.Knobs.Count > 0).Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
 			var steps = ImprovePlan.Build(cells, knobs, directory, configPath);
 			output.Write(format == "json" ? ImprovePlan.Json(steps).ToJsonString(Indented) + "\n" : ImprovePlan.Text(steps));
-			return cells.Any(c => c.Error is not null) ? ExitCode.Io : ExitCode.Ok;
+			var code = cells.Any(c => c.Error is not null) ? ExitCode.Io : ExitCode.Ok;
+			return run ? await RunStepsAsync(steps, code, cancellationToken).ConfigureAwait(false) : code;
 		}).ConfigureAwait(false);
+
+	/// <summary>Runs the free steps at the start of the plan, in order, and stops at the first one that fails or is not free.</summary>
+	private async Task<int> RunStepsAsync(IReadOnlyList<PlanStep> steps, int planCode, CancellationToken cancellationToken)
+	{
+		var runnable = ImprovePlan.Runnable(steps);
+		output.WriteLine();
+		if (runnable.Count == 0)
+		{
+			output.WriteLine("--run: step 1 is not free (it spends money, needs a person, or has a placeholder), so nothing ran.");
+			return planCode;
+		}
+
+		var n = 0;
+		foreach (var step in runnable)
+		{
+			n++;
+			output.WriteLine($"--run step {n}: {step.Command}");
+			var code = await _runStep([.. ShellWords.Split(step.Command).Skip(1)], cancellationToken).ConfigureAwait(false);
+			if (code != ExitCode.Ok)
+			{
+				output.WriteLine($"--run stopped: step {n} exited with code {code}.");
+				return code;
+			}
+		}
+
+		if (runnable.Count < steps.Count)
+		{
+			var next = steps[runnable.Count];
+			var kind = next.Cost switch
+			{
+				StepCost.Model => "spends model calls",
+				StepCost.Person => "needs a person",
+				_ => "has a placeholder to fill in"
+			};
+			output.WriteLine($"--run ran {runnable.Count} free steps and stopped before step {runnable.Count + 1}, which {kind}: {next.Command}");
+		}
+
+		Next("run judy improve again: the plan is rebuilt from the new state.");
+		return planCode;
+	}
+
+	/// <summary>Runs judy again as a child process, with this process's output, and returns its exit code.</summary>
+	private static async Task<int> RunSelfAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+	{
+		var exe = Environment.ProcessPath ?? throw new InvalidOperationException("judy cannot find its own executable.");
+		var info = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false };
+		// started as `dotnet judy.dll`: the child needs the dll as its first argument
+		if (string.Equals(Path.GetFileNameWithoutExtension(exe), "dotnet", StringComparison.OrdinalIgnoreCase))
+			info.ArgumentList.Add(Environment.GetCommandLineArgs()[0]);
+		foreach (var argument in arguments)
+			info.ArgumentList.Add(argument);
+		using var process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException("The step could not be started.");
+		await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+		return process.ExitCode;
+	}
 
 	/// <summary>
 	/// Reads an index's mapping and writes a starter judy.yaml and query templates, with notes on what it assumed. The mapping comes from

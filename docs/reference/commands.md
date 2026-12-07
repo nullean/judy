@@ -162,8 +162,9 @@ the sets to know the state. It runs none of the steps and calls no model. See [I
 |---|---|
 | `directory`, `--target`, `--config`, `--concurrency` | as for `judy status` |
 | `--format <text\|json>` | text for a person (default), json for a program: each step with its `command`, `why` and `cost` (`free`, `model` or `person`) |
+| `--run` | after the plan, run the free steps at its start (searches only) and stop at the first step that spends model calls, needs a person or has a placeholder. See [Run the free steps](../workflow/improve.md#run-the-free-steps---run) |
 
-Exit codes: 0 ok, 3 when a cell did not run.
+Exit codes: 0 ok, 3 when a cell did not run; with `--run`, the exit code of a step that failed.
 
 ## `judy status [directory]`
 

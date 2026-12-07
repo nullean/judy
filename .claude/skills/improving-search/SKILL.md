@@ -6,7 +6,8 @@ description: Improve an Elasticsearch search with judy. Use when the user has a 
 # Improve a search with judy
 
 Start with the scope. **One set, one target:** the loop below. **A whole project (many sets or targets) or you do not know where to
-start:** `judy improve DIR --config judy.yaml` prints the steps in order (it runs none of them), then work through them.
+start:** `judy improve DIR --config judy.yaml` prints the steps in order (it runs none of them), then work through them. `--run` runs the free steps at the start of the plan
+(searches only) and stops at the first model or person step; it never judges, approves or changes anything.
 **No judy.yaml yet:** `judy init INDEX` writes a starter from the mapping. **A search log but no queries:** `judy import queries LOG --name N`
 writes a set with no judgements; it scores nothing until `judy judge` (with `--dry-run` first) and `judy review` have rated pages.
 
