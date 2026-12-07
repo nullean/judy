@@ -54,7 +54,7 @@ judge model is not ready when it writes the brief, judy keeps your own words as 
 
 ## Scripts and agents
 
-The guide asks questions, so it needs a person. A program or an agent runs the same loop without it:
+The guide asks questions, so it needs a person. A program or an agent that must not block runs `judy guide --no-input`: it never reads standard input, takes every question's default (so it never spends a model call and never asks the Elastic docs, which both default to no), and stops where a person is needed. Or it runs the same loop without the guide:
 
 ```sh
 judy improve --format json

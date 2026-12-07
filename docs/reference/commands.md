@@ -177,6 +177,7 @@ See [Your first search, with judy guide](../getting-started/guide.md).
 |---|---|
 | `[directory]` | the project folder. Defaults to the current folder |
 | `--plain` | plain text, one question per line, even at a terminal |
+| `--no-input` | never read standard input, for agents and scripts. Every question takes its default, and a step that needs a person stops with what to run |
 
 The rich form (colour, selection lists, a spinner) runs only at a terminal, with no `--plain`, no `NO_COLOR`, no `CI` and `TERM` not `dumb`.
 
