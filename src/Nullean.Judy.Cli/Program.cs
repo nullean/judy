@@ -586,7 +586,7 @@ namespace Nullean.Judy.Cli
 		/// or --url it also creates an index and loads the 42,994 products into it.
 		/// </summary>
 		/// <param name="directory">A folder already holding query.csv, label.csv and product.csv. Leave it out to download them.</param>
-		/// <param name="output">The folder to write wands.judgements.yaml to. Defaults to the current folder.</param>
+		/// <param name="output">The folder to write wands.judgements.yaml, judy.yaml and queries/ to. Defaults to the current folder. A judy.yaml already there is left as it is.</param>
 		/// <param name="commit">The commit, tag or branch of wayfair/WANDS to download. Defaults to the one judy was built against.</param>
 		/// <param name="cluster">A cluster in judy.yaml to load the products into.</param>
 		/// <param name="url">An Elasticsearch URL to load the products into, instead of --cluster. Accepts env:NAME.</param>

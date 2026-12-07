@@ -114,6 +114,52 @@ public static class Wands
 		};
 	}
 
+	private const string SourceFields = "[\"product_id\",\"product_name\",\"product_class\",\"product_description\"]";
+	private const string TextQuery =
+		"{\"multi_match\":{\"query\":\"{{query}}\",\"fields\":[\"product_name^3\",\"product_class^2\",\"category_hierarchy\",\"product_description\",\"product_features\"]}}";
+	private const string SemanticQuery = "{\"semantic\":{\"field\":\"product_semantic\",\"query\":\"{{query}}\"}}";
+
+	/// <summary>The files that let judy run the WANDS example the moment it is loaded: a <c>judy.yaml</c> and the request of each target.</summary>
+	/// <param name="index">The index the products are loaded into.</param>
+	/// <param name="semantic">Whether the index has the <c>product_semantic</c> field, which adds a semantic and a hybrid target.</param>
+	/// <returns>Each file's path, relative to the folder it is written to, and its content.</returns>
+	public static IReadOnlyList<(string Path, string Content)> StarterFiles(string index, bool semantic)
+	{
+		var yaml = new System.Text.StringBuilder();
+		yaml.AppendLine("# judy's configuration for the WANDS example (github.com/wayfair/WANDS, MIT), written by `judy import wands`.");
+		yaml.AppendLine("# Set ES_URL and ES_API_KEY to the cluster the products were loaded into, then run: judy improve --run");
+		yaml.AppendLine("clusters:");
+		yaml.AppendLine("  live: {url: \"env:ES_URL\", api_key: \"env:ES_API_KEY\"}");
+		yaml.AppendLine("targets:");
+		yaml.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  lexical: {{dsl: {{cluster: live, index: {index}, file: queries/lexical.json}}}}"));
+		if (semantic)
+		{
+			yaml.AppendLine(
+				string.Create(CultureInfo.InvariantCulture, $"  semantic: {{dsl: {{cluster: live, index: {index}, file: queries/semantic.json}}}}")
+			);
+			yaml.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  hybrid: {{dsl: {{cluster: live, index: {index}, file: queries/hybrid.json}}}}"));
+		}
+
+		yaml.AppendLine("docs: {id: product_id, title: product_name, text: [product_description]}");
+		if (semantic)
+			yaml.AppendLine("modes: {semantic_fields: [product_semantic]}");
+
+		List<(string, string)> files =
+		[
+			("judy.yaml", yaml.ToString()),
+			("queries/lexical.json", $"{{\"size\":\"{{{{size}}}}\",\"_source\":{SourceFields},\"query\":{TextQuery}}}\n"),
+		];
+		if (semantic)
+		{
+			files.Add(("queries/semantic.json", $"{{\"size\":\"{{{{size}}}}\",\"_source\":{SourceFields},\"query\":{SemanticQuery}}}\n"));
+			files.Add(
+				("queries/hybrid.json", $"{{\"size\":\"{{{{size}}}}\",\"_source\":{SourceFields},\"retriever\":{{\"rrf\":{{\"rank_window_size\":50,\"retrievers\":[{{\"standard\":{{\"query\":{TextQuery}}}}},{{\"standard\":{{\"query\":{SemanticQuery}}}}}]}}}}}}\n")
+			);
+		}
+
+		return files;
+	}
+
 	/// <summary>
 	/// Converts product.csv to the Elasticsearch bulk format, one <c>index</c> action per product with <c>_id</c> the product id.
 	/// Empty fields are left out and the numeric ones become numbers.

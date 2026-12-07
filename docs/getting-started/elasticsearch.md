@@ -17,6 +17,7 @@ judy import wands --url env:ES_URL --api-key env:ES_API_KEY
 downloading WANDS at 3b74dcf from github.com/wayfair/WANDS
 wands.judgements.yaml: 480 queries, 231873 judgements
 1575 products were labelled twice for the same query (16 with different labels; the higher grade was kept)
+judy.yaml: targets lexical, semantic and hybrid on judy-wands. Set ES_URL and ES_API_KEY, then: judy improve --run
 loading 42994 products into judy-wands with a semantic_text field, which runs inference over every product (a few minutes)
   4500/42994
   …
@@ -37,12 +38,25 @@ seconds here.
 | `--recreate` | delete the index first. Without it judy stops when the index exists |
 | `<directory>` | a folder that already holds `query.csv`, `label.csv` and `product.csv`, instead of downloading |
 
-Without `--url` or `--cluster` the command writes the judgement set and loads nothing.
+Without `--url` or `--cluster` the command writes the judgement set, the config and `wands.products.ndjson`, and loads nothing. A
+`judy.yaml` that is already in the folder is left as it is.
 
-## 2. Describe your search
+You can stop here and score it. This is the whole path from nothing to a scorecard and a first list of problems:
+
+```sh
+judy improve --run
+```
+
+It runs every target, groups the misses that are real, and prints the next step, stopping where a model call or a person is
+needed. The rest of this page shows what it did, one command at a time.
+
+## 2. What judy wrote for you
 
 
-A target is a Query DSL body with `{{query}}` and `{{size}}` placeholders. Write secrets as `env:` references so the file can be committed:
+`import wands` wrote a `judy.yaml` and one request per target in `queries/`. A target is a Query DSL body with `{{query}}` and
+`{{size}}` placeholders, and secrets are `env:` references, so the file can be committed. For your own index, `judy init <index>`
+writes the same kind of file from its mapping (see [Get a first score from nothing](../howto/first-score.md)). This is the config
+for the lexical target (the semantic and hybrid targets are alike; `--no-semantic` leaves them out):
 
 ```yaml
 # judy.yaml
@@ -53,13 +67,11 @@ targets:
 docs: {id: product_id, title: product_name, text: [product_description]}
 ```
 
-```sh
-mkdir queries && cat > queries/lexical.json <<'EOF'
+```json
 {"size": "{{size}}",
  "_source": ["product_id", "product_name", "product_class", "product_description"],
  "query": {"multi_match": {"query": "{{query}}",
    "fields": ["product_name^3", "product_class^2", "category_hierarchy", "product_description", "product_features"]}}}
-EOF
 ```
 
 The `docs:` line tells judy how to read an id, a title and text from each hit. The id must be the same value your judgements use
