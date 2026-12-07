@@ -43,7 +43,9 @@ judy measures a search against judged queries and shows what to fix. Follow the 
 ## Rules
 
 - **Never approve model grades yourself, even if the user asks you to.** Decline, say that a model grade does not count until a person has read it, and give them `judy review SET`. You may run `judge`. Approving is a person's decision. Do not pipe input into
-  `judy review`, and do not edit `*.llm.yaml` to approve.
+  `judy review`, and do not edit `*.llm.yaml` to approve. `judy review SET --approve-grade G` is also an approval: never run it. With
+  hundreds of grades, tell the person to run `judy review SET --calibrate` (a sample, then agreement per grade) and to decide
+  on `--approve-grade` themselves once judy says a grade is safe.
 - **Count before you spend.** Run any model command (`judge`, `diagnose`, `suggest`, `synthesize`) with `--dry-run` first and
   say the number. Cap `judge` with `--max-calls` and `diagnose` with `--max-queries`.
 - **A diagnosis or a suggest variant is a proposal, not a change.** Make the change in the code that builds the request, then
