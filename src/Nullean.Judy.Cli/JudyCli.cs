@@ -1552,7 +1552,7 @@ internal sealed class JudyCli(
 			foreach (var note in starter.Notes)
 				output.WriteLine("note: " + note);
 			output.WriteLine();
-			output.WriteLine("The url and key are read from the environment (ES_URL, ES_API_KEY by default); nothing secret is written.");
+			output.WriteLine("The url and key are written as env: references and read from the environment when judy runs; nothing secret is written.");
 			Next(
 				"you have targets but no queries. Export a sample of your documents as ndjson, then judy synthesize <corpus> --id <id> --title <title> --text <text> --dry-run to count the model calls. See the first-score how-to."
 			);

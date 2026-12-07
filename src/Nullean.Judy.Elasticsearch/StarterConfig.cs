@@ -13,6 +13,8 @@ public sealed record Starter(string ConfigYaml, IReadOnlyDictionary<string, stri
 public static class StarterConfig
 {
 	private static readonly string[] TitleNames = ["title", "name", "headline", "subject", "product_name"];
+	/// <summary>Fields that hold what a page says, best first. A field not named like one of these is searched only after them.</summary>
+	private static readonly string[] BodyNames = ["description", "summary", "abstract", "body", "content", "text"];
 	private static readonly string[] IdNames = ["id", "sku", "url", "slug", "path", "product_id"];
 
 	/// <summary>Proposes a configuration from a <c>_mapping</c> response (an object keyed by index name).</summary>
@@ -36,7 +38,7 @@ public static class StarterConfig
 			throw new FormatException($"'{index}' has no text field to search (fields: {string.Join(", ", fields.Select(f => f.Path + ":" + f.Type))}).");
 
 		var title = texts.FirstOrDefault(t => TitleNames.Contains(t, StringComparer.OrdinalIgnoreCase));
-		var body = texts.Where(t => t != title).Take(3).ToList();
+		var body = texts.Where(t => t != title).OrderBy(BodyRank).Take(3).ToList();
 		var idField = fields.FirstOrDefault(f => f.Type == "keyword" && IdNames.Contains(f.Path, StringComparer.OrdinalIgnoreCase)).Path;
 		if (title is null)
 			notes.Add(
@@ -93,6 +95,12 @@ public static class StarterConfig
 		config.Append(", text: [").Append(string.Join(", ", body.Count == 0 && title is not null ? [title] : body)).AppendLine("]}");
 		config.AppendLine("judge: {provider: anthropic, model: claude-haiku-5-5}");
 		return new Starter(config.ToString(), templates, notes);
+	}
+
+	private static int BodyRank(string field)
+	{
+		var index = Array.FindIndex(BodyNames, n => string.Equals(n, field, StringComparison.OrdinalIgnoreCase));
+		return index < 0 ? BodyNames.Length : index;
 	}
 
 	private static JsonArray FieldArray(IEnumerable<string> values)
