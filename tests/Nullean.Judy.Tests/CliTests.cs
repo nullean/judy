@@ -426,6 +426,66 @@ public class CliTests
 		Directory.Exists(Path.Combine(s.Dir, ".judy")).Should().BeFalse();
 	}
 
+	[Test]
+	public async Task Improve_run_runs_only_the_free_steps_at_the_start_and_says_where_it_stopped()
+	{
+		using var s = new Scratch();
+		List<string> ran = [];
+		var cli = new JudyCli(s.Out, s.Err, s.Dir, _ => null, runStep: (args, _) =>
+		{
+			ran.Add(string.Join(" ", args));
+			return Task.FromResult(0);
+		});
+
+		var code = await cli.ImproveAsync(null, ["baseline"], "judy.yaml", "text", 2, CancellationToken.None, run: true);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		ran.Should().Equal("run fruit.judgements.yaml --target baseline --config judy.yaml", "issues --config judy.yaml");
+		s.Out.ToString().Should().Contain("--run step 2: judy issues --config judy.yaml").And.Contain("stopped before step 3, which spends model calls");
+	}
+
+	[Test]
+	public async Task Improve_run_stops_at_a_step_that_fails_and_does_not_run_by_default()
+	{
+		using var s = new Scratch();
+		var calls = 0;
+
+		JudyCli Cli(int exit) =>
+			new(s.Out, s.Err, s.Dir, _ => null, runStep: (_, _) =>
+			{
+				calls++;
+				return Task.FromResult(exit);
+			});
+
+		await Cli(0).ImproveAsync(null, ["baseline"], "judy.yaml", "text", 2, CancellationToken.None);
+		calls.Should().Be(0);
+
+		var code = await Cli(3).ImproveAsync(null, ["baseline"], "judy.yaml", "text", 2, CancellationToken.None, run: true);
+
+		code.Should().Be(3);
+		calls.Should().Be(1);
+		s.Out.ToString().Should().Contain("--run stopped: step 1 exited with code 3");
+		(await Cli(0).ImproveAsync(null, ["baseline"], "judy.yaml", "json", 2, CancellationToken.None, run: true)).Should().Be(ExitCode.Usage);
+	}
+
+	[Test]
+	public async Task Improve_run_goes_on_after_a_step_that_reports_a_failed_gate()
+	{
+		using var s = new Scratch();
+		List<string> ran = [];
+		var cli = new JudyCli(s.Out, s.Err, s.Dir, _ => null, runStep: (args, _) =>
+		{
+			ran.Add(args[0]);
+			return Task.FromResult(ExitCode.Failed);
+		});
+
+		var code = await cli.ImproveAsync(null, ["baseline"], "judy.yaml", "text", 2, CancellationToken.None, run: true);
+
+		code.Should().Be(ExitCode.Ok);
+		ran.Should().Equal("run", "issues");
+		s.Out.ToString().Should().Contain("a gate or a comparison failed. That is its finding");
+	}
+
 	private const string ProductMapping =
 		"""
 		{"products": {"mappings": {"properties": {

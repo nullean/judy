@@ -94,4 +94,43 @@ public class ImprovePlanTests
 		steps.Should().Contain(s => s.Command == "judy status" && s.Why.Contains("5 more problems"));
 		steps.Count.Should().BeLessThan(12);
 	}
+
+	[Test]
+	public void Runnable_is_the_free_steps_up_to_the_first_one_that_is_not()
+	{
+		PlanStep Step(string command, StepCost cost) => new(command, "why", cost);
+
+		PlanStep[] steps =
+		[
+			Step("judy run a.yaml --target t", StepCost.Free),
+			Step("judy status", StepCost.Free),
+			Step("judy judge a.yaml --target t --dry-run", StepCost.Model),
+			Step("judy issues", StepCost.Free),
+		];
+
+		ImprovePlan.Runnable(steps).Select(s => s.Command).Should().Equal("judy run a.yaml --target t", "judy status");
+		ImprovePlan.Runnable([Step("judy experiment start \"what you change\"", StepCost.Free), Step("judy status", StepCost.Free)]).Should().BeEmpty();
+		ImprovePlan.Runnable([Step("(make the change)", StepCost.Free)]).Should().BeEmpty();
+	}
+
+	[Test]
+	public void Split_reads_what_Quote_writes_and_quoted_words()
+	{
+		string[] words = ["a b", "it's", "plain", ""];
+
+		ShellWords.Split(string.Join(" ", words.Select(ShellWords.Quote))).Should().Equal(words);
+		ShellWords.Split("judy tune 'my set.yaml' --note \"two words\"").Should().Equal("judy", "tune", "my set.yaml", "--note", "two words");
+		Action unclosed = () => ShellWords.Split("a 'b");
+		unclosed.Should().Throw<FormatException>();
+	}
+
+	[Test]
+	public void The_same_status_step_is_not_listed_twice_when_no_real_misses_are_left()
+	{
+		var cells = Enumerable.Range(0, ImprovePlan.MaxSettleSteps + 2).Select(n => Cell("set" + n, "t", [], 0, 10, pending: 1)).ToList();
+
+		var steps = ImprovePlan.Build(cells, new HashSet<string>(), null, null);
+
+		steps.Count(s => s.Command == "judy status").Should().Be(1);
+	}
 }

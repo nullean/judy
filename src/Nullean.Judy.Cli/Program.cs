@@ -320,13 +320,15 @@ namespace Nullean.Judy.Cli
 		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
 		/// <param name="format">text (the default) or json.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
+		/// <param name="run">After printing the plan, run the free steps at its start (searches only, no model call) and stop at the first step that spends money, needs a person or has a placeholder.</param>
 		public static async Task<int> Improve(
 			[Argument] string? directory = null,
 			string[]? target = null,
 			string? config = null,
 			string format = "text",
-			int concurrency = 4
-		) => await Cli().ImproveAsync(directory, target, config, format, concurrency, CancellationToken.None).ConfigureAwait(false);
+			int concurrency = 4,
+			bool run = false
+		) => await Cli().ImproveAsync(directory, target, config, format, concurrency, CancellationToken.None, run).ConfigureAwait(false);
 
 		/// <summary>
 		/// Start from an index: read its mapping and write a starter judy.yaml with a lexical target (and a semantic one when the index has

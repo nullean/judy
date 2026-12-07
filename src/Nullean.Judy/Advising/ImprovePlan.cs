@@ -85,6 +85,9 @@ public static class ImprovePlan
 		var issues = IssuesReport.Group(withIssues);
 		if (issues.Count == 0)
 		{
+			// a status step is already there when more problems were left over: the same command twice is noise
+			if (steps.Count > 0 && steps[^1].Command == $"judy status{common}")
+				return steps;
 			steps.Add(
 				new PlanStep(
 					$"judy status{common}",
@@ -143,6 +146,18 @@ public static class ImprovePlan
 		);
 		return steps;
 	}
+
+	/// <summary>
+	/// The steps <c>improve --run</c> may run: the free ones from the start of the plan, up to the first step that spends money, needs a
+	/// person, or holds a placeholder to fill in. Nothing after that step runs, because what follows depends on its outcome.
+	/// </summary>
+	public static IReadOnlyList<PlanStep> Runnable(IReadOnlyList<PlanStep> steps) =>
+		[
+			.. steps.TakeWhile(
+				s => s.Cost == StepCost.Free && s.Command.StartsWith("judy ", StringComparison.Ordinal) &&
+					!s.Command.Contains("what you change", StringComparison.Ordinal)
+			),
+		];
 
 	/// <summary>The plan as text.</summary>
 	public static string Text(IReadOnlyList<PlanStep> steps)

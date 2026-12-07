@@ -220,4 +220,55 @@ public static class ShellWords
 		value.Length > 0 && value.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.' or '/' or ':' or '=' or ',')
 			? value
 			: "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+
+	/// <summary>Splits a command line the way a shell would: spaces separate words, and single or double quotes keep one together.</summary>
+	/// <exception cref="FormatException">A quote is never closed.</exception>
+	public static IReadOnlyList<string> Split(string line)
+	{
+		List<string> words = [];
+		var word = new System.Text.StringBuilder();
+		var started = false;
+		char? quote = null;
+		for (var i = 0; i < line.Length; i++)
+		{
+			var c = line[i];
+			if (quote is { } q)
+			{
+				if (c == q)
+					quote = null;
+				else if (c == '\\' && q == '"' && i + 1 < line.Length && line[i + 1] is '"' or '\\')
+					word.Append(line[++i]);
+				else
+					word.Append(c);
+			}
+			else if (c == '\\' && i + 1 < line.Length)
+			{
+				word.Append(line[++i]);
+				started = true;
+			}
+			else if (c is '\'' or '"')
+			{
+				quote = c;
+				started = true;
+			}
+			else if (char.IsWhiteSpace(c))
+			{
+				if (started)
+					words.Add(word.ToString());
+				word.Clear();
+				started = false;
+			}
+			else
+			{
+				word.Append(c);
+				started = true;
+			}
+		}
+
+		if (quote is not null)
+			throw new FormatException("A quote is never closed.");
+		if (started)
+			words.Add(word.ToString());
+		return words;
+	}
 }
