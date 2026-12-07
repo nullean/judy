@@ -51,6 +51,8 @@ The numbers are illustrative.
 - **Coordinate ascent, one knob at a time.** For each knob it tries every listed value but the current one, with the other knobs
   at their current values. It takes the value with the best gain on the training queries **if** the verdict is *better on both*.
   Then it moves to the next knob with that value in place.
+- **Small sets are thin.** The holdout is about 30% of the queries, so a set of 100 queries holds out about 30. A verdict on that few is
+  weak: tune a set of at least 100 queries, and treat a holdout p-value above 0.2 as "no evidence either way".
 - **Noise is not taken.** A gain whose paired test gives p of 0.10 or more on the training queries is shown as *better on both, but
   could be noise* and is not taken. Across dozens of values on many knobs some win by luck, and on a real project most small gains
   are luck: an honest run often ends with *nothing to change*, which says the weights are about right.

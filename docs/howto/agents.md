@@ -46,9 +46,15 @@ command is written out and can be run as it stands.
 
 ## A skeleton for an agent
 
+For a whole project, start with `judy improve DIR --format json` (the ordered steps, each marked free, model or person) and
+`judy status DIR --format json` (the matrix and the health problems). `judy issues DIR --format json` groups the real misses. The
+steps marked person are yours to hand back: reviewing grades and adopting a change.
+
+For one set:
+
 1. `judy triage … --format json`. If `counts.stale > 0`, report them and stop: the set needs a person.
 2. Run the first command in `next`. If it is `judy judge`, run `--dry-run` first, then with `--max-calls`.
 3. If it is `judy review`, stop and ask a person.
 4. Triage again. When `not_retrieved` or `ranked_low` are non-zero, run `judy diagnose --query <id> …` for the worst three.
-5. Propose a change. After it is made, `judy compare` on every set. Report the mean, the count of worse queries and the
+5. Propose a change. After it is made, `judy experiment check` (every set, every target; exit 1 means blocked), or `judy compare` per set. Report the mean, the count of worse queries and the
    most regressed list. Do not decide for the person that a regression is acceptable.

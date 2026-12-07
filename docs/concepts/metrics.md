@@ -54,6 +54,17 @@ gives a value from 0 to 1 ([definition](https://en.wikipedia.org/wiki/Discounted
 rank 1, and it punishes a great result buried at rank 8. Compare it against a baseline, because the best value you can reach
 depends on your data.
 
+## What a good score is
+
+There is no absolute target. The best value you can reach depends on your data, so use three rules:
+
+- **Compare with yourself.** Today's score is the baseline. A good change raises it on the queries you care about and does not
+  lower it elsewhere. [Did my change help?](../howto/did-my-change-help.md) shows how.
+- **Unjudged results lower the score.** A page nobody rated counts as not relevant. A low score with many unjudged results says
+  "unrated", not "bad". Read `judged@k` first: see [Reading output](reading-output.md).
+- **Set gates a little under today's score.** A gate at the current value fails on noise; one far below never fires. See
+  [In CI](../workflow/ci.md).
+
 ## recall and precision
 
 `recall@k` is the share of the relevant results that the top k found. `precision@k` is the share of the top k that is relevant

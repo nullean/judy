@@ -3,6 +3,20 @@
 You changed how the search builds its request, or its weights, or the mapping. This guide tells you whether the change is real,
 whether it hurt something, and what to do with the answer. It calls no model.
 
+## The short way: one experiment
+
+If you have more than one set, or you want the reason kept, use [`judy experiment`](../workflow/experiment.md). It runs every set
+on every target, pairs each query with itself, blocks a change that is significantly worse or breaks a gate, and records why:
+
+```sh
+judy experiment start "title boost 3 to 4"
+# change the search
+judy experiment check
+judy experiment adopt --note "better on questions, no regression"    # or: reject --note "..."
+```
+
+The rest of this page does the same by hand for one set, which is also the way to look closer at a single comparison.
+
 ## Before the change: keep a baseline
 
 ```sh
