@@ -49,7 +49,20 @@ public static class AskEvents
 			return false;
 		}
 
-		while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+		// a connection that breaks in the middle (a bad chunk header, a reset) ends the stream: the text so far is the partial answer
+		async Task<string?> NextLineAsync()
+		{
+			try
+			{
+				return await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+			}
+			catch (IOException)
+			{
+				return null;
+			}
+		}
+
+		while (await NextLineAsync().ConfigureAwait(false) is { } line)
 		{
 			if (line.Length == 0)
 			{

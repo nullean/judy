@@ -31,6 +31,50 @@ public class ElasticDocsTests
 		"data: {\"type\":\"message_chunk\",\"content\":\"Use a \"}\n\n" + "data: {\"type\":\"message_chunk\",\"content\":\"multi_match.\"}\n\n" +
 		"data: {\"type\":\"message_complete\"}\n\n";
 
+	private sealed class BreakingStream(string head) : Stream
+	{
+		private int _sent;
+		private readonly byte[] _bytes = Encoding.UTF8.GetBytes(head);
+
+		public override bool CanRead => true;
+		public override bool CanSeek => false;
+		public override bool CanWrite => false;
+		public override long Length => throw new NotSupportedException();
+		public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+		public override void Flush()
+		{ }
+		public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+		public override void SetLength(long value) => throw new NotSupportedException();
+		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+		public override int Read(byte[] buffer, int offset, int count)
+		{
+			if (_sent >= _bytes.Length)
+				throw new IOException("Received chunk header length could not be parsed: ''.");
+			var n = Math.Min(count, _bytes.Length - _sent);
+			Array.Copy(_bytes, _sent, buffer, offset, n);
+			_sent += n;
+			return n;
+		}
+	}
+
+	[Test]
+	public async Task A_connection_that_breaks_in_the_middle_gives_the_text_so_far_as_a_partial_answer_not_a_crash()
+	{
+		var handler = new Handler(
+			(_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+			{
+				Content = new StreamContent(new BreakingStream("data: {\"type\":\"message_chunk\",\"content\":\"Use multi_match\"}\n\n"))
+			})
+		);
+
+		var answer = await Docs(handler).AskAsync("q", CancellationToken.None);
+
+		answer.Available.Should().BeTrue();
+		answer.Value.Should().Be("Use multi_match");
+		answer.Partial.Should().BeTrue();
+	}
+
 	[Test]
 	public async Task Every_call_names_the_tool_because_the_service_refuses_a_request_with_no_user_agent()
 	{
