@@ -1,9 +1,13 @@
 ---
 name: improving-search
-description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (run, triage, judge, review, diagnose, suggest, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
+description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (init, status, improve, issues, run, triage, judge, review, diagnose, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
 ---
 
 # Improve a search with judy
+
+Start with the scope. **One set, one target:** the loop below. **A whole project (many sets or targets) or you do not know where to
+start:** `judy improve DIR --config judy.yaml` prints the steps in order (it runs none of them), then work through them.
+**No judy.yaml yet:** `judy init INDEX` writes a starter from the mapping.
 
 judy measures a search against judged queries and shows what to fix. Follow the loop in this order. The reasons are in
 `docs/workflow/improving-search.md`; read it if the situation is not covered here.
@@ -23,6 +27,17 @@ judy measures a search against judged queries and shows what to fix. Follow the 
    `--dry-run`. The report is a lead. Check each claim against the request and the code before acting on it.
 6. **Change one thing**, then `judy compare BASELINE.results.yaml T --set SET`. Read better/same/worse, `most regressed`, and `p`.
    Repeat on every other set and path. If `judged@k` fell, judge and compare again.
+
+## Across a project
+
+- `judy status DIR` is a matrix of every set on every target, with health lines (what makes a number untrustworthy, and the command
+  that fixes it). `judy issues DIR` groups the real misses of all of them by cause and query shape, costliest first.
+- **Try a change with `judy experiment`**, not by hand: `start "title"`, change one thing, `check`, then `adopt --note "why"` or
+  `reject --note "why"`. `check` blocks on a significant drop or a gate that now fails. Never adopt without a `check`, and never
+  decide a drop is acceptable yourself: report it. The journal (`.judy/journal.md`) says what was tried before: read it first.
+- **Numbers (boosts, weights): `judy tune SET --target T`** tries the values the target lists under `knobs:` and proposes one only
+  when it is clearly better on queries it did not use. It changes nothing. Apply the proposal in the target's params or the
+  code, then `experiment start` and `experiment check`: it runs every set and path, which `compare` on one set does not. Say plainly when it finds nothing to change: that is a result.
 
 ## Rules
 
