@@ -40,6 +40,7 @@
 
   <ItemGroup>
     <PackageReference Include="Nullean.Argh" />
+    <PackageReference Include="Spectre.Console" />
     <ProjectReference Include="../Nullean.Judy/Nullean.Judy.csproj" />
     <ProjectReference Include="../Nullean.Judy.Elasticsearch/Nullean.Judy.Elasticsearch.csproj" />
   </ItemGroup>

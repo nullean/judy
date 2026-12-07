@@ -11,6 +11,8 @@
     <!-- Runtime dependencies. Each needs a justification here. -->
     <!-- The CLI's command parsing, source-generated and AOT-clean; the same parser as the nullean snap tool. -->
     <PackageVersion Include="Nullean.Argh" Version="0.30.1" />
+    <!-- Colour, tables, selection lists and a spinner for the guided commands on a terminal. Native AOT clean (published for osx-arm64 with no trim or AOT warning). Only the rich form of the UI uses it; piped output is plain text we write ourselves. -->
+    <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <!-- YAML 1.2 for judgement sets and results; AOT-safe. Used by Nullean.Judy from the core milestone on. -->
     <PackageVersion Include="SharpYaml" Version="3.18.0" />
     <!-- Elastic's own HTTP transport: node pooling, retries, authentication, request pipelining and diagnostics for every call judy

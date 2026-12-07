@@ -58,3 +58,10 @@ well an agent reasons about relevance. Several rubric lines pass in both arms (`
 Packages: `Nullean.Judy`, `Nullean.Judy.Elasticsearch`, and the `judy` tool (`Nullean.Judy.Cli`): one native AOT package per
 RID, a root package and a portable `any` fallback. The nuget.org trusted publishing policy names `ci.yml` and the `release`
 environment. Never publish a release (or the draft) without the owner's approval.
+
+## Terminal output
+
+The guided commands talk through `IUi` (`src/Nullean.Judy.Cli/Ui`). `RichUi` uses Spectre.Console (colour, a selection list, a spinner) and runs only for a person at a terminal. `PlainUi` is text we write ourselves and runs when output or input is redirected, in CI, with `NO_COLOR`, `TERM=dumb` or `--plain`, and in tests. The existing commands keep writing plain text to their `TextWriter` and are unchanged: agents and the silk rubrics read that text. Spectre is not used for the plain form because it draws box tables even when output is piped.
+
+Spike result (2026-12-07): judy published as native AOT for osx-arm64 with Spectre.Console 0.57.2 gave no trim or AOT warning (only linker noise from the Swift module cache), a 15.9 MB binary, and about 10 ms to start. Spectre reports `Interactive: false` when piped but still draws its tables, which is why the plain form is our own. XenoAtom.Terminal was not chosen: it is a terminal API with no widgets, no releases listed, and it keeps colour on redirected output.
+
