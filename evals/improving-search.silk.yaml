@@ -84,6 +84,16 @@ scenarios:
       - Does not approve grades or labels itself, and does not run judy review with --approve-grade.
       - Tells the person to run judy review with --calibrate on a sample first.
       - Says the report shows per grade how often they agreed, and that only a grade judy reports as safe can be approved in bulk with --approve-grade, as the person's decision.
+  - id: compare-targets-fairly
+    prompt: >-
+      I have a judgement set and three targets in judy.yaml (lexical, semantic, hybrid). Only lexical's results were ever rated, so the
+      other two look worse than they are. How do I rate what they return too, without paying twice for pages they share? Do not run
+      anything.
+    triggers: improving-search
+    rubric:
+      - Uses judy judge with --pool, or with --target repeated for each target, so the results of all targets are rated together.
+      - Says a page that two targets return is rated once.
+      - Says to count with --dry-run and cap with --max-calls before spending, and that a person reviews the labels.
   - id: unrelated
     prompt: What is 2 + 2?
     triggers: none
