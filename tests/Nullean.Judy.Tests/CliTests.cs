@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Nullean.Judy.Cli;
 using Nullean.Judy.Judging;
+using Nullean.Judy.Model;
 using Nullean.Judy.Running;
 
 namespace Nullean.Judy.Tests;
@@ -478,6 +479,33 @@ public class CliTests
 		await s.Cli().InitAsync("docs", null, null, "live", "mapping.json", "out", false, CancellationToken.None);
 
 		Nullean.Judy.Configuration.JudyConfig.Load(Path.Combine(s.Dir, "out", "judy.yaml")).Docs.Text.Should().Equal("description", "body", "ai_questions");
+	}
+
+	[Test]
+	public void ImportQueries_merges_case_and_spacing_orders_by_count_and_writes_a_set_without_judgements()
+	{
+		using var s = new Scratch();
+		File.WriteAllText(Path.Combine(s.Dir, "log.txt"), "red shoes\t3\nRed  Shoes\t4\nboots\t5\nsandals\nclogs\t1\n\n");
+
+		var code = s.Cli().ImportQueries("log.txt", "logged", null, 3, 2, 10, false);
+
+		code.Should().Be(ExitCode.Ok);
+		var set = JudgementSet.Parse(File.ReadAllText(Path.Combine(s.Dir, "logged.judgements.yaml")));
+		set.Queries.Select(q => q.Q).Should().Equal("red shoes", "boots");
+		set.Queries.Should().OnlyContain(q => q.Ratings.Count == 0);
+	}
+
+	[Test]
+	public void ImportQueries_does_not_replace_a_set_without_force_and_rejects_an_empty_log()
+	{
+		using var s = new Scratch();
+		File.WriteAllText(Path.Combine(s.Dir, "log.txt"), "boots\n");
+		File.WriteAllText(Path.Combine(s.Dir, "empty.txt"), "\n\n");
+		s.Cli().ImportQueries("log.txt", "logged", null, 10, 1, 10, false).Should().Be(ExitCode.Ok);
+
+		s.Cli().ImportQueries("log.txt", "logged", null, 10, 1, 10, false).Should().NotBe(ExitCode.Ok);
+		s.Cli().ImportQueries("log.txt", "logged", null, 10, 1, 10, true).Should().Be(ExitCode.Ok);
+		s.Cli().ImportQueries("empty.txt", "none", null, 10, 1, 10, false).Should().NotBe(ExitCode.Ok);
 	}
 
 	[Test]

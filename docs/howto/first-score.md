@@ -46,8 +46,8 @@ judy synthesize corpus.ndjson --id sku --title name --text description --max-doc
 ```
 
 Each document is the right answer to the queries written for it. That flatters the search, because the queries use the
-document's own words, so treat the numbers as a smoke test. If you have a query log, add real queries to the set by hand with
-the pages you know answer them: those are worth more than any synthetic query.
+document's own words, so treat the numbers as a smoke test. If you have a query log, start from it instead with `judy import queries` (see [Start from your query log](query-log.md)):
+real queries are worth more than any synthetic one.
 
 ## 3. Measure
 

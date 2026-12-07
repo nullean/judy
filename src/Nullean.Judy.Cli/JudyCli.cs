@@ -1554,10 +1554,37 @@ internal sealed class JudyCli(
 			output.WriteLine();
 			output.WriteLine("The url and key are written as env: references and read from the environment when judy runs; nothing secret is written.");
 			Next(
-				"you have targets but no queries. Export a sample of your documents as ndjson, then judy synthesize <corpus> --id <id> --title <title> --text <text> --dry-run to count the model calls. See the first-score how-to."
+				"you have targets but no queries. With a search log, run judy import queries <log> --name <set>. Without one, export a sample of your documents as ndjson, then judy synthesize <corpus> --id <id> --title <title> --text <text> --dry-run to count the model calls. See the first-score how-to."
 			);
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	/// <summary>
+	/// Turns a query log into a judgement set with the queries and no judgements, ready to be judged against the targets. Sends no model call.
+	/// </summary>
+	public int ImportQueries(string logPath, string name, string? outputPath, int max, long minCount, int k, bool force) =>
+		GuardSync(() =>
+		{
+			var queries = QueryLog.Parse(File.ReadAllText(Resolve(logPath)), minCount, max);
+			if (queries.Count == 0)
+				throw new FormatException($"{logPath} has no queries (at least {minCount} searches each, up to {QueryLog.MaxLength} characters).");
+			var path = Resolve(outputPath ?? (name + ".judgements.yaml"));
+			if (File.Exists(path) && !force)
+				throw new FormatException($"{Relative(path)} exists. Pass --force to replace it, or choose another --output.");
+			var set = new JudgementSet
+			{
+				Name = name,
+				K = k,
+				Queries = [.. queries.Select((q, i) => new JudgedQuery { Id = $"l{i + 1}", Q = q.Text, Tags = ["from:log"] })],
+			};
+			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+			Write(path, set.ToYaml());
+			output.WriteLine($"{Relative(path)}: {set.Queries.Count} queries, no judgements yet (most searched: \"{queries[0].Text}\", {queries[0].Count})");
+			Next(
+				$"the set knows no relevant pages, so nothing scores yet. Run judy judge {ShellWords.Quote(Relative(path))} --target T --dry-run for each target, so every target's top results are rated (a page two targets return is rated once), then judy review {ShellWords.Quote(Relative(path))}."
+			);
+			return ExitCode.Ok;
+		});
 
 	private static List<string> SetFiles(string folder)
 	{
