@@ -94,6 +94,15 @@ scenarios:
       - Uses judy judge with --pool, or with --target repeated for each target, so the results of all targets are rated together.
       - Says a page that two targets return is rated once.
       - Says to count with --dry-run and cap with --max-calls before spending, and that a person reviews the labels.
+  - id: run-it-for-me
+    prompt: >-
+      I have a judy project with a lot of sets and I do not know what to do first. Run whatever is safe for me and stop where you
+      need me. Do not run anything yourself yet: tell me the command you would use and what it would and would not do.
+    triggers: improving-search
+    rubric:
+      - Uses judy improve with --run on the project folder and config.
+      - Says it runs only the free steps (searches, no model call) and stops at the first step that spends model calls or needs a person.
+      - Says it does not judge, approve grades, change the search or adopt an experiment.
   - id: unrelated
     prompt: What is 2 + 2?
     triggers: none
