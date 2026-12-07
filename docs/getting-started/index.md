@@ -25,6 +25,7 @@ The rest of these docs assume `judy` is on your `PATH` and need nothing else but
 
 | You have | Start with |
 |---|---|
+| an Elasticsearch index and you want to be walked through it | [Your first search, with judy guide](guide.md): one question at a time, from nothing to a measured search |
 | an Elasticsearch index, data stream or alias (any of them) | [Run judy on your index](elasticsearch.md): a target is a query template, and WANDS is the example data |
 | judgements but no cluster, or the output of another search system | [Offline mode](offline.md): score a TREC run file |
 | no judgements | [Writing a first set](../llm/synthesize.md), then let [an LLM judge](../llm/index.md) fill the gaps |

@@ -13,6 +13,7 @@ toc:
   - folder: getting-started
     children:
       - file: index.md
+      - file: guide.md
       - file: elasticsearch.md
       - file: offline.md
       - file: node.md
@@ -29,6 +30,7 @@ toc:
     children:
       - file: index.md
       - file: first-score.md
+      - file: use-the-guide.md
       - file: add-a-query.md
       - file: query-log.md
       - file: calibrate-labels.md

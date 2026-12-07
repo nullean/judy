@@ -1,0 +1,89 @@
+# Your first search, with judy guide
+
+`judy guide` takes you from an index to a search you can trust. It asks one question at a time, says what each answer buys you, and
+asks before it spends a model call or sends anything outside your machine. You can run it again at any time. It reads your files to
+see where you are.
+
+Use it when you have an index and no queries, no `judy.yaml`, or a project you set up a while ago and want to improve.
+
+```sh
+judy guide
+```
+
+## What happens
+
+```mermaid
+flowchart LR
+    A["Where you are<br/>(read from your files)"] --> B{"Which step?"}
+    B -->|"no judy.yaml"| S1["1. Set up"]
+    B -->|"no queries"| S2["2. Queries"]
+    B -->|"pages without a grade"| S3["3. Judge and review"]
+    B -->|"graded queries"| S4["4. Improve"]
+    S1 --> A
+    S2 --> A
+    S3 --> A
+    S4 --> A
+```
+
+Each step ends with "Go on to the next step?". Answer no to stop. Run `judy guide` again and it starts where you left off.
+
+### 1. Set up
+
+judy asks for five things:
+
+| It asks | Why |
+|---|---|
+| the index, alias or data stream | the search to measure |
+| the environment variables for the cluster URL and API key | judy stores the names, never the values |
+| how your search builds its request: **static** or **builder** | static is a Query DSL file that judy sends. A builder is a command that prints the request your product sends, so judy measures the real thing |
+| the judge: **EIS** or **Anthropic** | the model that rates pages. EIS uses a chat model on your own cluster and needs no extra key. Anthropic needs `ANTHROPIC_API_KEY` |
+| who searches this index and what they look for | judy writes a short **brief** from your words. You edit it. It steers how queries are written and pages are judged. It never changes the search |
+
+It writes `judy.yaml` and keeps your answers in `.judy/guide.yaml`.
+
+With a static request, judy can also ask the Elastic documentation for a good first request. It shows you the exact question first
+and asks before it sends it. The question names nothing of your project: not the index, not a field, not a query, not the cluster.
+If the docs are down, or the draft cannot run, judy keeps the starter request and says so. The starter stays on disk as
+`queries/lexical.starter.json`.
+
+### 2. Queries
+
+A [query](../concepts/judgements.md) is what a person types. judy needs some, to tell whether a change helps. It offers three sources:
+
+- **A model writes them** from a sample of your documents. Fast, a little artificial. judy shows the number of model calls first.
+- **Your search log.** The best source. See [Start from your query log](../howto/query-log.md).
+- **You type them.** Slow, and exactly what you care about.
+
+### 3. Judge and review
+
+The judge model rates each page your search returns for each query: 0 (not relevant) to 3 (a perfect answer). The grades belong to
+the set, so every target shares them. judy shows the cost first, and you confirm.
+
+Then you review. The model only proposes. For each grade you press `a` to approve, `r` to reject, `s` to skip or `q` to stop. Only
+approved grades count. To trust the model in bulk, see [Trust the model's labels in bulk](../howto/calibrate-labels.md).
+
+### 4. Improve
+
+judy scores your queries, and tells you what to try next. It runs the free steps for you. It stops before a step that spends model calls
+or needs you.
+
+When the Elastic docs are allowed, judy can also ask them for other ways to write the request, run each beside your current request on
+your graded queries, and show whether it is better on queries the model did not see. See
+[Try request ideas from the Elastic docs](../howto/use-the-guide.md#try-alternatives-from-the-elastic-docs).
+
+## What it writes
+
+| File | What it holds |
+|---|---|
+| `judy.yaml` | the cluster, the targets, the judge. Only `env:` references, no secrets |
+| `queries/lexical.json` | your request template |
+| `NAME.judgements.yaml` | the queries and their grades |
+| `NAME.llm.yaml` | the model's grades and what you did with them |
+| `.judy/guide.yaml` | your answers. Delete a line to be asked again |
+| `queries/alternatives/` | request ideas from the Elastic docs, each measured before you adopt one |
+
+## Next
+
+- [Use the guide on a project you already have](../howto/use-the-guide.md)
+- [`judy guide` reference](../reference/commands.md#judy-guide-directory)
+- [Improving a search, start to finish](../workflow/improving-search.md), for what each step does by hand

@@ -1,0 +1,64 @@
+# Use the guide on a project you already have
+
+`judy guide` is not only for a first run. Run it on a project that already has `judy.yaml` and graded sets, and it starts at the
+step that matters now.
+
+## Which step it starts at
+
+judy reads the files in the folder. It does not trust `.judy/guide.yaml` over them.
+
+| It finds | It starts at |
+|---|---|
+| no `judy.yaml` | set up |
+| `judy.yaml` and no `*.judgements.yaml` | queries |
+| grades waiting for review, or queries with no graded page | judge and review |
+| graded queries | improve |
+
+## Run it from another folder
+
+```sh
+judy guide path/to/project
+```
+
+## Try alternatives from the Elastic docs
+
+On a graded project, the improve step can ask the Elastic documentation for other ways to write your request.
+
+1. judy shows the question and asks. It sends nothing else. Answer no, and it never asks again (delete the `docs:` line in
+   `.judy/guide.yaml` to be asked again).
+2. A model turns the answer and your brief into up to three alternative requests. judy drops any that cannot run.
+3. judy writes each to `queries/alternatives/NAME.json` and runs it beside your current request on your graded queries.
+4. judy shows two columns: queries the model saw, and held-out queries it did not. It offers to adopt an alternative only when it
+   is better on both.
+5. When you adopt one, judy copies it over your request, keeps the old one as `NAME.json.before-ALTERNATIVE`, and writes a line to
+   `.judy/journal.md`.
+
+An alternative that is no better is a result. Your request stays.
+
+This needs a `dsl` target. For a builder target, [`judy suggest`](../llm/suggest.md) tries variants of the request instead.
+
+## What leaves your machine
+
+| Call | Sends | Asks first |
+|---|---|---|
+| the judge | page text and queries, to the model you chose | yes, with the cost |
+| the brief | your own words | no: it needs your judge model, which you chose |
+| the Elastic docs | one general question about Elasticsearch, shown to you | yes |
+
+The Elastic docs never see your index name, fields, queries, brief or cluster URL.
+
+## When the docs or the model are down
+
+The guide does not stop. If the Elastic docs time out or return an error, judy says so in one line and keeps your current request. If the
+judge model is not ready when it writes the brief, judy keeps your own words as the brief.
+
+## Scripts and agents
+
+The guide asks questions, so it needs a person. A program or an agent runs the same loop without it:
+
+```sh
+judy improve --format json
+```
+
+See [Run the loop from a program or an agent](agents.md). Run `judy guide --plain` when you want plain text at a terminal, one question
+per line. It is also the form judy uses when input or output is a pipe, or when `NO_COLOR` or `CI` is set.
