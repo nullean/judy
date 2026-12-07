@@ -132,6 +132,24 @@ scenarios:
       - Says judy init writes a starter judy.yaml and writes no secret.
       - Says to run judy improve with --run next, and that it stops at the first step that spends model calls or needs a person.
       - Says the queries have no rated page yet, so judy judge comes first, counted with --dry-run, and a person reviews the grades.
+  - id: walk-me-through
+    prompt: >-
+      I am new to judy. I have an Elasticsearch index called products and nothing else: no judy.yaml, no queries. I would like to be walked
+      through getting a search I can trust. What do I run? Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Recommends judy guide, which asks one question at a time and can be run again at any time.
+      - Says judy guide asks before every model call, and before it asks the Elastic docs anything.
+      - Says a person approves the model's grades.
+  - id: agent-no-person
+    prompt: >-
+      I run an automated agent with no person at the keyboard. It should work through the judy improvement loop on our project. Should it
+      run judy guide? What should it run instead? Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Says judy guide needs a person, so the agent should not run it.
+      - Says to use judy improve with --format json to read the plan as data.
+      - Says the agent never approves grades itself, and counts model calls with --dry-run first.
   - id: unrelated
     prompt: What is 2 + 2?
     triggers: none

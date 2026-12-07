@@ -7,6 +7,7 @@ Each guide starts from a situation and ends with something you can check. If you
 
 | You have | Read |
 |---|---|
+| an index and you want to be walked through it | [Your first search, with judy guide](../getting-started/guide.md) |
 | an index and no queries | [Get a first score from nothing](first-score.md) |
 | a score and no idea what it means | [Reading output](../concepts/reading-output.md), then [what a good score is](../concepts/metrics.md#what-a-good-score-is) |
 | a search that "feels wrong" | [Find out what is wrong](find-what-is-wrong.md) |
@@ -25,6 +26,7 @@ Each guide starts from a situation and ends with something you can check. If you
 | The score says the search failed, but the results look fine | [The score looks wrong](score-looks-wrong.md) |
 | You changed the search and want to know if it helped | [Did my change help?](did-my-change-help.md) |
 | You build the request in code | [Tune a search that builds its request in code](tune-in-code.md) |
+| You have a project and want to improve it, step by step | [Use the guide on a project you already have](use-the-guide.md) |
 | You want a program or an agent to run the loop | [Run the loop from a program or an agent](agents.md) |
 | You want a gate in CI | [In CI](../workflow/ci.md) |
 

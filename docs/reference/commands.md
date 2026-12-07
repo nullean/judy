@@ -166,6 +166,25 @@ semantic target or a larger `--pool` can find it.
 judy refuses a query the set already has (the same id, or the same text in any case). It refuses to rewrite lines that are not
 laid out as judy writes them, and tells you to edit by hand.
 
+## `judy guide [directory]`
+
+Walks a person from an index to a search that is measured good, one step at a time, and can be run again at any time. It reads the
+files in the folder to find the step: set up, queries, judge and review, or improve. It asks one question at a time and asks before
+every model call. It needs a person at the keyboard: scripts and agents use [`judy improve --format json`](#judy-improve-directory).
+See [Your first search, with judy guide](../getting-started/guide.md).
+
+| Option | Meaning |
+|---|---|
+| `[directory]` | the project folder. Defaults to the current folder |
+| `--plain` | plain text, one question per line, even at a terminal |
+
+The rich form (colour, selection lists, a spinner) runs only at a terminal, with no `--plain`, no `NO_COLOR`, no `CI` and `TERM` not `dumb`.
+
+It writes `judy.yaml`, `queries/lexical.json`, a judgement set, and `.judy/guide.yaml` with your answers. With a static request and
+your consent, it asks the Elastic docs one general question, and the same for alternatives on a graded project. It sends nothing of your project. It writes
+alternatives to `queries/alternatives/`, and adopts one only after you say yes and only when it is better on queries the model did
+not see.
+
 ## `judy init <index>`
 
 Reads an index's mapping and writes a starter `judy.yaml`, the query templates under `queries/`, and notes on what it assumed.
@@ -181,7 +200,7 @@ It sends no model call and writes no secrets. It writes queries only when you pa
 | `--force` | replace an existing `judy.yaml` |
 | `--queries <log>` | turn a search log into the first judgement set, named after the index (as [`judy import queries`](#judy-import-queries) does, up to 200 queries). The log must exist before `init` writes anything |
 
-Without `--queries`, `init` ends by pointing at `judy synthesize --index`. With it, `init` ends by pointing at `judy improve --run`.
+`judy guide` asks the same questions and also picks the judge for you. Without `--queries`, `init` ends by pointing at `judy guide` and `judy synthesize --index`. With it, `init` ends by pointing at `judy improve --run`.
 
 It picks the title from a text field named `title`, `name`, `headline`, `subject` or `product_name`, the id from a keyword field
 named like an id (else `_id`), and searches the title and up to three other text fields. A `semantic_text` field adds a

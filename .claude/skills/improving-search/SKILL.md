@@ -1,6 +1,6 @@
 ---
 name: improving-search
-description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (init, import queries, add, synthesize, status, improve, issues, run, triage, judge, review, diagnose, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
+description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (guide, init, import queries, add, synthesize, status, improve, issues, run, triage, judge, review, diagnose, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
 ---
 
 # Improve a search with judy
@@ -8,6 +8,7 @@ description: Improve an Elasticsearch search with judy. Use when the user has a 
 Start with the scope. **One set, one target:** the loop below. **A whole project (many sets or targets) or you do not know where to
 start:** `judy improve DIR --config judy.yaml` prints the steps in order (it runs none of them), then work through them. `--run` runs the free steps at the start of the plan
 (searches only) and stops at the first model or person step; it never judges, approves or changes anything.
+**A person who wants to be walked through it, from an index or on an existing project:** `judy guide` asks one question at a time, asks before every model call and before it asks the Elastic docs anything, and can be run again at any time (it reads the files to see the step). It needs a person at the keyboard: **an agent with no person never runs `judy guide`**, it runs `judy improve --format json` and the steps below.
 **No judy.yaml yet:** `judy init INDEX` writes a starter from the mapping, and with `--queries LOG` it turns a search log into the first set.
 **A search log but no queries:** `judy import queries LOG --name N` writes a set with no judgements; it scores nothing until `judy judge`
 (with `--dry-run` first) and `judy review` have rated pages. **No log:** `judy synthesize --index INDEX --dry-run` counts the model calls to
