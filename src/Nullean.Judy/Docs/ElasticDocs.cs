@@ -21,6 +21,18 @@ public sealed record ElasticDocsOptions(string BaseUrl, TimeSpan ShortTimeout, T
 public sealed partial class ElasticDocs(HttpClient http, ElasticDocsOptions? options = null) : IElasticDocs
 {
 	private readonly ElasticDocsOptions _options = options ?? ElasticDocsOptions.Default;
+	private readonly HttpClient _http = WithUserAgent(http);
+
+	/// <summary>
+	/// The docs service answers 403 to a request with no User-Agent (seen on 2026-12-07), so the client names itself. It sends the name of the
+	/// tool and nothing about the person or the project.
+	/// </summary>
+	private static HttpClient WithUserAgent(HttpClient client)
+	{
+		if (client.DefaultRequestHeaders.UserAgent.Count == 0)
+			client.DefaultRequestHeaders.UserAgent.ParseAdd("judy");
+		return client;
+	}
 
 	/// <summary>The longest question the assistant is sent.</summary>
 	public const int MaxQuestionLength = 600;
@@ -92,7 +104,7 @@ public sealed partial class ElasticDocs(HttpClient http, ElasticDocsOptions? opt
 						),
 					};
 					request.Headers.Accept.ParseAdd("text/event-stream");
-					using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+					using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
 					if (!response.IsSuccessStatusCode)
 						return DocsOutcome.Down<string>($"the docs assistant answered {(int)response.StatusCode}");
 					await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
@@ -128,7 +140,7 @@ public sealed partial class ElasticDocs(HttpClient http, ElasticDocsOptions? opt
 			{
 				try
 				{
-					using var response = await http.GetAsync(url, timeout.Token).ConfigureAwait(false);
+					using var response = await _http.GetAsync(url, timeout.Token).ConfigureAwait(false);
 					if (response.StatusCode == HttpStatusCode.NotFound)
 						return DocsOutcome.Down<string>($"{what} not found ({url})");
 					if (!response.IsSuccessStatusCode)

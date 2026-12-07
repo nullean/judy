@@ -117,7 +117,7 @@ internal sealed partial class JudyCli
 		var judge = await ChooseJudgeAsync(ui, cancellationToken).ConfigureAwait(false);
 
 		var code = mode == 0
-			? await InitAsync(index, "env:" + urlVar, "env:" + keyVar, "live", null, folder, false, cancellationToken).ConfigureAwait(false)
+			? await InitAsync(index, "env:" + urlVar, "env:" + keyVar, "live", null, folder, false, cancellationToken, null, true).ConfigureAwait(false)
 			: await WriteBuilderConfigAsync(ui, folder, index, urlVar, keyVar, cancellationToken).ConfigureAwait(false);
 		if (code != ExitCode.Ok)
 			return false;

@@ -287,4 +287,28 @@ public class GuideTests
 		code.Should().Be(ExitCode.Ok);
 		output.ToString().Should().Contain("ANTHROPIC_API_KEY is not set").And.Contain("judy guide");
 	}
+
+	[Test]
+	public async Task Init_run_by_the_guide_leaves_the_judge_note_and_the_next_line_to_the_guide()
+	{
+		var dir = Path.Combine(Path.GetTempPath(), "judy-init-" + Guid.NewGuid().ToString("N")[..8]);
+		var mapping = Path.Combine(Path.GetTempPath(), "judy-map-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+		File.WriteAllText(mapping, "{\"docs\":{\"mappings\":{\"properties\":{\"title\":{\"type\":\"text\"}}}}}");
+		var output = new StringWriter();
+
+		await new JudyCli(output, new StringWriter(), dir, _ => null).InitAsync(
+			"docs",
+			null,
+			null,
+			"live",
+			mapping,
+			null,
+			false,
+			CancellationToken.None,
+			null,
+			true
+		);
+
+		output.ToString().Should().Contain("wrote ").And.NotContain("ANTHROPIC_API_KEY").And.NotContain("next:");
+	}
 }
