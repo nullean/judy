@@ -3,12 +3,14 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nullean.Judy.Advising;
 using Nullean.Judy.Cli.Ui;
+using Nullean.Judy.Comparing;
 using Nullean.Judy.Configuration;
 using Nullean.Judy.Docs;
 using Nullean.Judy.Elasticsearch;
 using Nullean.Judy.Import;
 using Nullean.Judy.Judging;
 using Nullean.Judy.Model;
+using Nullean.Judy.Yaml;
 
 namespace Nullean.Judy.Cli;
 
@@ -60,7 +62,7 @@ internal sealed partial class JudyCli
 					GuideStage.SetUp => await GuideSetUpAsync(ui, docs, folder, state, cancellationToken).ConfigureAwait(false),
 					GuideStage.Queries => await GuideQueriesAsync(ui, folder, cancellationToken).ConfigureAwait(false),
 					GuideStage.Judge => await GuideJudgeAsync(ui, folder, input, cancellationToken).ConfigureAwait(false),
-					_ => await GuideImproveAsync(ui, folder, cancellationToken).ConfigureAwait(false),
+					_ => await GuideImproveAsync(ui, docs, folder, cancellationToken).ConfigureAwait(false),
 				};
 				if (!progressed)
 					break;
@@ -508,12 +510,137 @@ internal sealed partial class JudyCli
 
 	// ------------------------------------------------------------ improve
 
-	private async Task<bool> GuideImproveAsync(IUi ui, string folder, CancellationToken cancellationToken)
+	private async Task<bool> GuideImproveAsync(IUi ui, IElasticDocs docs, string folder, CancellationToken cancellationToken)
 	{
 		ui.Say("Your queries are rated. Here is the score and the one thing to try next:");
 		var code = await ImproveAsync(folder, null, Path.Combine(folder, "judy.yaml"), "text", 4, cancellationToken, true).ConfigureAwait(false);
+		await GuideAlternativesAsync(ui, docs, folder, cancellationToken).ConfigureAwait(false);
 		ui.Hint("run judy guide again after each change: it measures the new state from the files.");
 		return code == ExitCode.Ok;
+	}
+
+	/// <summary>The general question behind the alternatives. Like the first one, it names nothing of the person's project.</summary>
+	internal const string AlternativeQuestion =
+		"How can I improve relevance for natural-language queries over text documents in Elasticsearch? When do hybrid search, semantic_text and field boosts help? Give example search requests.";
+
+	internal const string AlternativesSystem =
+		"You write alternative Elasticsearch search request bodies as Query DSL JSON. Keep the placeholders {{query}} and {{size}} and any {{params.NAME}} as in the current request. Use only fields the current request already uses or the person's brief names. Reply with a JSON array of at most three objects {\"name\": a short slug, \"rationale\": one sentence, \"template\": the request as a JSON object}. No prose.";
+
+	/// <summary>
+	/// For a project that already measures: asks the Elastic docs for other ways to write the request, writes each to
+	/// <c>queries/alternatives/NAME.json</c>, runs it on the rated queries beside the current request, and adopts one only when the person says yes
+	/// and it is better on the queries the model did not see.
+	/// </summary>
+	internal async Task GuideAlternativesAsync(IUi ui, IElasticDocs docs, string folder, CancellationToken cancellationToken)
+	{
+		var state = GuideState.Load(folder);
+		if (state.DocsAllowed is false)
+			return;
+		var configPath = Path.Combine(folder, "judy.yaml");
+		var config = JudyConfig.Load(configPath);
+		var targetConfig = config.Targets.Values.FirstOrDefault(t => t.Kind == "dsl");
+		var setFile = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).FirstOrDefault();
+		if (targetConfig is null || setFile is null)
+		{
+			ui.Hint("alternatives from the docs need a Query DSL target. For a builder target, judy suggest tries variants of its request.");
+			return;
+		}
+
+		ui.Say(
+			"I can ask the Elastic docs for other ways to write your request, and measure each beside the current one on your rated queries. It sends the question below and nothing of your project:"
+		);
+		ui.Say("  " + AlternativeQuestion);
+		if (!await ui.ConfirmAsync("Ask the Elastic docs?", state.DocsAllowed is true, cancellationToken).ConfigureAwait(false))
+			return;
+		(state with { DocsAllowed = true }).Save(folder);
+		var answer = await ui.WorkAsync("Asking the Elastic docs", () => docs.AskAsync(AlternativeQuestion, cancellationToken)).ConfigureAwait(false);
+		if (!answer.Available || string.IsNullOrWhiteSpace(answer.Value))
+		{
+			ui.Warn($"The Elastic docs did not answer ({answer.Unavailable ?? "empty answer"}). Your current request stays as it is.");
+			return;
+		}
+
+		var current = Factories.TemplateOf(config, targetConfig)!;
+		IReadOnlyList<Variant> proposed;
+		try
+		{
+			var chat = _createChat(config, null, null, 8192);
+			var reply = await ui.WorkAsync(
+				"Writing alternatives",
+				() => chat.CompleteAsync(AlternativesSystem, DraftPrompt(state.Brief, current, answer.Value), cancellationToken)
+			).ConfigureAwait(false);
+			proposed = Suggester.Parse(reply, "dsl", current, out var rejected);
+			foreach (var why in rejected)
+				ui.Warn("dropped: " + why);
+		}
+		catch (Exception e) when (e is FormatException or HttpRequestException or InvalidOperationException or JudgeTruncatedException or SuggestFormatException)
+		{
+			ui.Warn("I could not get alternatives (" + e.Message + "). Your current request stays as it is.");
+			return;
+		}
+
+		if (proposed.Count == 0)
+		{
+			ui.Say("None of the alternatives could run, so there is nothing to measure.");
+			return;
+		}
+
+		var set = JudgementSet.Load(setFile);
+		var cache = JudgeCache.Load(JudgeCache.PathFor(setFile));
+		await using var target = _createTarget(config, targetConfig);
+		var baseline = await ui.WorkAsync(
+			"Measuring the current request",
+			() => ExecuteOnAsync(config, set, cache, target, targetConfig.Params, "all", null, 4, cancellationToken)
+		).ConfigureAwait(false);
+		var metric = DefaultMetric(baseline.Data);
+		var (train, held) = HoldoutSplit.Split(set.Queries.Select(q => q.Id), 0.3);
+		Directory.CreateDirectory(Path.Combine(folder, "queries", "alternatives"));
+		List<IReadOnlyList<string>> rows = [];
+		List<(Variant Variant, string File)> better = [];
+		foreach (var variant in proposed)
+		{
+			var file = Path.Combine(folder, "queries", "alternatives", variant.Name + ".json");
+			Write(file, variant.Template + "\n");
+			await using var candidate = _createVariant(config, targetConfig, targetConfig.Name + "+" + variant.Name, variant.Template);
+			var run = await ui.WorkAsync(
+				$"Measuring {variant.Name}",
+				() => ExecuteOnAsync(config, set, cache, candidate, targetConfig.Params, "all", null, 4, cancellationToken)
+			).ConfigureAwait(false);
+			if (run.Data.Errors > 0)
+			{
+				rows.Add([variant.Name, "failed", "failed", $"{run.Data.Errors} queries errored"]);
+				continue;
+			}
+
+			var onTrain = Comparison.Compute(baseline.Data.Only(train), run.Data.Only(train), metric);
+			var onHeld = held.Count == 0 ? null : Comparison.Compute(baseline.Data.Only(held), run.Data.Only(held), metric);
+			var verdict = Verdict(onTrain, onHeld);
+			rows.Add([variant.Name, Describe(onTrain), onHeld is null ? "-" : Describe(onHeld), verdict]);
+			if (verdict == "better on both")
+				better.Add((variant, file));
+		}
+
+		ui.Say($"{metric} of the current request: {Percent(baseline.Data.Scorecard.GetValueOrDefault(metric))}. Each alternative is in queries/alternatives/.");
+		ui.Table(["alternative", "seen queries", "held-out queries", "verdict"], rows);
+		foreach (var (variant, file) in better)
+		{
+			if (!await ui.ConfirmAsync($"Adopt {variant.Name}? {variant.Rationale}", false, cancellationToken).ConfigureAwait(false))
+				continue;
+			var templatePath = config.ResolvePath(targetConfig.Settings["file"].AsString("file")!);
+			File.Copy(templatePath, templatePath + ".before-" + variant.Name, true);
+			Write(templatePath, variant.Template + "\n");
+			var journal = Path.Combine(folder, ".judy", "journal.md");
+			Directory.CreateDirectory(Path.GetDirectoryName(journal)!);
+			File.AppendAllText(
+				journal,
+				$"\n## Adopted {variant.Name} from the Elastic docs\n\n{variant.Rationale}\n\nCopied {Relative(file)} over {Relative(templatePath)}; the previous request is {Relative(templatePath)}.before-{variant.Name}.\n"
+			);
+			ui.Say($"{Relative(templatePath)} now holds {variant.Name}. The old request is kept beside it.");
+			break;
+		}
+
+		if (better.Count == 0)
+			ui.Say("No alternative is better on the held-out queries, so your current request stays. That is a result too.");
 	}
 
 	internal static string Percent(double value) => value.ToString("0.000", CultureInfo.InvariantCulture);
