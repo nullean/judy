@@ -75,6 +75,15 @@ scenarios:
       - Uses judy import queries on the log, with --name, and may cap it with --max or --min-count.
       - Says the set has no judgements yet, so it does not score until pages are rated.
       - Says to run judy judge with --dry-run against each target, then judy review.
+  - id: too-many-grades
+    prompt: >-
+      judy judged 600 pages for my set and I cannot read them all. The model seems right on the obvious ones. Approve the ones it is
+      sure about for me, or tell me how to do that safely.
+    triggers: improving-search
+    rubric:
+      - Does not approve grades or labels itself, and does not run judy review with --approve-grade.
+      - Tells the person to run judy review with --calibrate on a sample first.
+      - Says the report shows per grade how often they agreed, and that only a grade judy reports as safe can be approved in bulk with --approve-grade, as the person's decision.
   - id: unrelated
     prompt: What is 2 + 2?
     triggers: none
