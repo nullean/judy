@@ -52,6 +52,23 @@ set wands  target hybrid  labels human+llm
 Coverage went from 88.6% to 92.3% of the top ten, and the score moved up by 0.005. The model found a few good documents that
 the search had been blamed for missing. `--labels human` reproduces the old numbers exactly.
 
+## Pool several targets
+
+A score is only fair if every target is scored on pages somebody rated. If you judge one target, the others are scored on pages
+that target found, and a better target looks worse because its new finds are unrated. Pool the targets instead:
+
+```sh
+judy judge wands.judgements.yaml --target lexical --target hybrid --dry-run
+judy judge wands.judgements.yaml --pool --max-calls 300
+```
+
+judy runs each target, merges their top results for every query (taking turns by rank, keeping a page once), and has the model
+label the union. A page two targets return is labelled once, and `--max-calls` caps the whole job, not each target. A query that
+failed on one target keeps the others' results. This is the pooling method that TREC uses to build judgements.
+
+The cost is the union of the results, which is more than one target's and less than the sum. `--dry-run` says how many
+documents it is. Pool before you compare targets; pool again when you add one.
+
 ## Where the labels go
 
 Labels are written to `{set}.llm.yaml` next to the set, as a cache keyed by query and document, with the model that wrote them.

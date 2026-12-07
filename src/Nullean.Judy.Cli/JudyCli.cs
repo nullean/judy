@@ -598,17 +598,51 @@ internal sealed class JudyCli(
 		string[]? queryIds = null,
 		string? failedPath = null
 	) =>
+		await JudgePooledAsync(
+			setPath,
+			[targetSpec],
+			configPath,
+			provider,
+			model,
+			maxCalls,
+			dryRun,
+			concurrency,
+			cancellationToken,
+			tags,
+			queryIds,
+			failedPath
+		).ConfigureAwait(false);
+
+	/// <summary>Has the model label the unjudged documents of one or several targets. Several targets are pooled: their results are merged, so a document two of them return is labelled once.</summary>
+	public async Task<int> JudgePooledAsync(
+		string setPath,
+		IReadOnlyList<string> targetSpecs,
+		string? configPath,
+		string? provider,
+		string? model,
+		int maxCalls,
+		bool dryRun,
+		int concurrency,
+		CancellationToken cancellationToken,
+		string[]? tags = null,
+		string[]? queryIds = null,
+		string? failedPath = null
+	) =>
 		await Guard(async () =>
 		{
 			var (config, fullSet, cache) = Load(setPath, configPath);
 			var (set, filtered) = Select(fullSet, tags, queryIds, failedPath);
 			if (set is null)
 				return ExitCode.Ok;
-			var executed = await ExecuteAsync(config, set, cache, targetSpec, "human", null, concurrency, cancellationToken, filtered).ConfigureAwait(false);
+			var specs = targetSpecs.Count == 0 ? [.. config.Targets.Keys.Where(k => !k.Contains('*', StringComparison.Ordinal))] : targetSpecs;
+			List<RunResult> runs = [];
+			foreach (var spec in specs)
+				runs.Add((await ExecuteAsync(config, set, cache, spec, "human", null, concurrency, cancellationToken, filtered).ConfigureAwait(false)).Run);
+			var targetSpec = specs[0];
 			var judge = _createJudge(config, provider, model);
 			var report = await JudgeRunner.RunAsync(
 				set,
-				executed.Run,
+				Pooling.Merge(runs),
 				config.Normalizer,
 				cache,
 				judge,
@@ -620,6 +654,8 @@ internal sealed class JudyCli(
 
 			if (dryRun)
 			{
+				if (specs.Count > 1)
+					output.WriteLine($"pooled {specs.Count} targets: {string.Join(", ", specs)}");
 				output.WriteLine($"{report.Planned} documents need a label, which takes up to {report.Calls} calls to {judge.Model}. Nothing was sent.");
 				if (report.Skipped > 0)
 					output.WriteLine($"{report.Skipped} documents have no title or text and cannot be judged.");
@@ -1671,7 +1707,7 @@ internal sealed class JudyCli(
 			Write(path, set.ToYaml());
 			output.WriteLine($"{Relative(path)}: {set.Queries.Count} queries, no judgements yet (most searched: \"{queries[0].Text}\", {queries[0].Count})");
 			Next(
-				$"the set knows no relevant pages, so nothing scores yet. Run judy judge {ShellWords.Quote(Relative(path))} --target T --dry-run for each target, so every target's top results are rated (a page two targets return is rated once), then judy review {ShellWords.Quote(Relative(path))}."
+				$"the set knows no relevant pages, so nothing scores yet. Run judy judge {ShellWords.Quote(Relative(path))} --pool --dry-run to count the pages of all targets together (a page two targets return is rated once), then judy review {ShellWords.Quote(Relative(path))}."
 			);
 			return ExitCode.Ok;
 		});

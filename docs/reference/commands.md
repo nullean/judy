@@ -99,7 +99,8 @@ document text, never the request, scores or ranks. See [the judge](../llm/judgin
 
 | Option | Meaning |
 |---|---|
-| `--target <name>` | **required.** The target to search with |
+| `--target <name>` | **required** (or `--pool`). The target to search with. Repeat it to [pool](../llm/judging.md#pool-several-targets) several targets |
+| `--pool` | pool every named target in `judy.yaml` |
 | `--max-calls <n>` | the most model calls to make (default 200) |
 | `--dry-run` | say how many documents and calls it would take, and send nothing |
 | `--provider`, `--model` | the LLM, overriding `judy.yaml` |

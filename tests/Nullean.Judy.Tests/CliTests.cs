@@ -706,6 +706,37 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Judge_pools_several_targets_so_a_document_two_of_them_return_is_counted_once()
+	{
+		using var s = new Scratch();
+		var created = 0;
+
+		ISearchTarget Target(Nullean.Judy.Configuration.JudyConfig c, Nullean.Judy.Configuration.TargetConfig t)
+		{
+			var hits = created++ == 0 ? new[] { "/kiwi", "/fig" } : ["/fig", "/lime"];
+			return new DelegateTarget("fake", (r, _) => Task.FromResult(new SearchOutcome([.. hits.Select(h => new Hit(h, h, "text", null))], null)));
+		}
+
+		LlmJudge Judge(Nullean.Judy.Configuration.JudyConfig c, string? p, string? m) => new(new ScriptedChat("[]"));
+
+		var code = await s.Cli(target: Target, judge: Judge).JudgePooledAsync(
+			"fruit.judgements.yaml",
+			["baseline", "candidate"],
+			null,
+			null,
+			null,
+			10,
+			true,
+			1,
+			CancellationToken.None
+		);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		// three queries, each with {kiwi, fig, lime}: nine, not the twelve a sum of the two targets would say
+		s.Out.ToString().Should().Contain("pooled 2 targets: baseline, candidate").And.Contain("9 documents need a label");
+	}
+
+	[Test]
 	public async Task Dry_run_sends_nothing()
 	{
 		using var s = new Scratch();

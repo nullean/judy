@@ -37,3 +37,4 @@ Each term has one meaning in judy. Other pages link here the first time they use
 | **Grounded** | An answer is grounded when the context supports every claim that it makes. |
 | **Query log** | A file of the searches people made, one per line, with an optional count. `judy import queries` turns it into a set with no judgements. See [Start from your query log](../howto/query-log.md). |
 | **Calibration** | Checking where the model's labels can be trusted: you review a sample, and judy reports how often you agreed per grade. A grade you agreed with 95% of the time, over at least 10 reviews, can be approved in bulk. See [Trust the model's labels in bulk](../howto/calibrate-labels.md). |
+| **Pooling** | Rating the union of several targets' top results, so no target is scored only on pages it found itself. `judy judge --pool`. See [Pool several targets](../llm/judging.md#pool-several-targets). |
