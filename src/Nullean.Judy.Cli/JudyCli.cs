@@ -1644,7 +1644,10 @@ internal sealed class JudyCli(
 			n++;
 			output.WriteLine($"--run step {n}: {step.Command}");
 			var code = await _runStep([.. ShellWords.Split(step.Command).Skip(1)], cancellationToken).ConfigureAwait(false);
-			if (code != ExitCode.Ok)
+			// 1 is a result (a gate or a comparison failed: the step ran and measured), not a failure to run it
+			if (code is ExitCode.Failed)
+				output.WriteLine($"--run step {n} exited with code 1: a gate or a comparison failed. That is its finding, so the run goes on.");
+			else if (code != ExitCode.Ok)
 			{
 				output.WriteLine($"--run stopped: step {n} exited with code {code}.");
 				return code;

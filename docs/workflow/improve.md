@@ -60,8 +60,8 @@ judy improve relevance --config relevance/judy.yaml --run
 
 After printing the plan, `--run` runs the **free steps at the start of it**, in order, each as its own judy command: searches
 only, no model call. It stops at the first step that spends model calls, needs a person, or holds a placeholder such as
-`"what you change"`, because what comes after depends on that step. It also stops when a step exits non-zero, and `improve` then
-exits with that code.
+`"what you change"`, because what comes after depends on that step. It also stops when a step cannot run (exit code 2 or 3: a bad call, or a failed search), and `improve` then exits with that code. A step
+that exits 1 has run and found a failed gate or a regression, which is its result, so the run goes on.
 
 If step 1 is not free, nothing runs. On a project with grades waiting for review that is the usual case: the plan starts with
 `judy review`, which only a person can do. `--run` never judges, reviews, changes the search or adopts an experiment. It needs

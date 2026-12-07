@@ -468,6 +468,24 @@ public class CliTests
 		(await Cli(0).ImproveAsync(null, ["baseline"], "judy.yaml", "json", 2, CancellationToken.None, run: true)).Should().Be(ExitCode.Usage);
 	}
 
+	[Test]
+	public async Task Improve_run_goes_on_after_a_step_that_reports_a_failed_gate()
+	{
+		using var s = new Scratch();
+		List<string> ran = [];
+		var cli = new JudyCli(s.Out, s.Err, s.Dir, _ => null, runStep: (args, _) =>
+		{
+			ran.Add(args[0]);
+			return Task.FromResult(ExitCode.Failed);
+		});
+
+		var code = await cli.ImproveAsync(null, ["baseline"], "judy.yaml", "text", 2, CancellationToken.None, run: true);
+
+		code.Should().Be(ExitCode.Ok);
+		ran.Should().Equal("run", "issues");
+		s.Out.ToString().Should().Contain("a gate or a comparison failed. That is its finding");
+	}
+
 	private const string ProductMapping =
 		"""
 		{"products": {"mappings": {"properties": {
