@@ -467,6 +467,20 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Init_searches_the_fields_named_like_content_before_other_text_fields()
+	{
+		using var s = new Scratch();
+		File.WriteAllText(
+			Path.Combine(s.Dir, "mapping.json"),
+			"{\"docs\": {\"mappings\": {\"properties\": {\"title\": {\"type\": \"text\"}, \"ai_questions\": {\"type\": \"text\"}, \"ai_extra\": {\"type\": \"text\"}, \"headings\": {\"type\": \"text\"}, \"body\": {\"type\": \"text\"}, \"description\": {\"type\": \"text\"}}}}}"
+		);
+
+		await s.Cli().InitAsync("docs", null, null, "live", "mapping.json", "out", false, CancellationToken.None);
+
+		Nullean.Judy.Configuration.JudyConfig.Load(Path.Combine(s.Dir, "out", "judy.yaml")).Docs.Text.Should().Equal("description", "body", "ai_questions");
+	}
+
+	[Test]
 	public async Task Init_refuses_to_replace_a_config_and_an_index_with_nothing_to_search()
 	{
 		using var s = new Scratch();
