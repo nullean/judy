@@ -1789,6 +1789,21 @@ internal sealed partial class JudyCli(
 				throw new FormatException($"No configuration at {Relative(configFile)}. Create one (see the README) or pass --config.");
 			var config = JudyConfig.Load(configFile);
 			var folder = Resolve(directory ?? Path.GetDirectoryName(configFile)!);
+			if (Directory.Exists(folder) && Directory.GetFiles(folder, "*.judgements.yaml").Length == 0)
+			{
+				// nothing to run: say what to do instead of failing, as the first step of a plan
+				List<PlanStep> first =
+				[
+					new PlanStep(
+						"judy guide" + (directory is null ? "" : " " + ShellWords.Quote(directory)),
+						"there is no judgement set yet. The guide asks where your first queries come from and writes the set. Without it: judy synthesize --index NAME --dry-run, judy import queries LOG --name SET, or judy add",
+						StepCost.Person
+					),
+				];
+				output.Write(format == "json" ? ImprovePlan.Json(first).ToJsonString(Indented) + "\n" : ImprovePlan.Text(first));
+				return ExitCode.Ok;
+			}
+
 			var cells = (await RunCellsAsync(config, SetFiles(folder), targets, concurrency, cancellationToken).ConfigureAwait(false)).Select(
 				c => c.Cell
 			).ToList();
@@ -1943,8 +1958,12 @@ internal sealed partial class JudyCli(
 				return ExitCode.Ok;
 			}
 
+			if (string.IsNullOrEmpty(environment("ANTHROPIC_API_KEY")))
+				output.WriteLine(
+					"note: judy.yaml names Anthropic as the judge, and ANTHROPIC_API_KEY is not set here. If your cluster serves a chat model through EIS, judy guide sets that up, or see docs/llm/providers.md."
+				);
 			Next(
-				$"you have targets but no queries. With a search log, run judy init again with --queries <log>, or judy import queries <log> --name <set>. Without one, judy synthesize --index {ShellWords.Quote(index)} --dry-run counts the model calls to write queries from a sample of your documents (it needs a judge: section in judy.yaml)."
+				$"judy guide walks you through the rest. Or by hand, with targets but no queries and with a search log, run judy init again with --queries <log>, or judy import queries <log> --name <set>. Without one, judy synthesize --index {ShellWords.Quote(index)} --dry-run counts the model calls to write queries from a sample of your documents (it needs a judge: section in judy.yaml)."
 			);
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);

@@ -64,7 +64,7 @@ public static class ImprovePlan
 			steps.Add(
 				new PlanStep(
 					h.Command.Replace(" --dry-run", " --max-calls N", StringComparison.Ordinal),
-					"after the count looks right; N caps the spend",
+					"run this once the count above looks right. It sends the model calls; N is the most it may make",
 					StepCost.Model
 				)
 			);
