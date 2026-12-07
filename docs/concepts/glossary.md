@@ -35,3 +35,4 @@ Each term has one meaning in judy. Other pages link here the first time they use
 | **Context** | The passages that a system sent to its model to write an answer, in the order it sent them. |
 | **Citation** | The id of a document that an answer names as its source. A marker such as `[1]` in the answer ties a sentence to the n-th citation. See [Cite sentences with markers](../workflow/answers.md#cite-sentences-with-markers). |
 | **Grounded** | An answer is grounded when the context supports every claim that it makes. |
+| **Query log** | A file of the searches people made, one per line, with an optional count. `judy import queries` turns it into a set with no judgements. See [Start from your query log](../howto/query-log.md). |

@@ -524,6 +524,27 @@ namespace Nullean.Judy.Cli
 	/// <summary>Convert judgement lists from other tools.</summary>
 	internal sealed class ImportCommands
 	{
+		/// <summary>
+		/// Turn a query log into a judgement set: the queries (merged by case and spacing, most searched first) with no judgements yet. Judge
+		/// it against each target with `judy judge`, then `judy review`. Lines are `query`, `query TAB count` or `query,count`. No model call.
+		/// </summary>
+		/// <param name="log">The query log.</param>
+		/// <param name="name">The set's name.</param>
+		/// <param name="output">Where to write the set. Defaults to NAME.judgements.yaml.</param>
+		/// <param name="max">The most queries to keep (0 for all). The most searched are kept.</param>
+		/// <param name="minCount">The fewest searches a query needs.</param>
+		/// <param name="k">The depth of the set.</param>
+		/// <param name="force">Replace an existing set.</param>
+		public static int Queries(
+			[Argument] string log,
+			string name,
+			string? output = null,
+			int max = 200,
+			long minCount = 1,
+			int k = 10,
+			bool force = false
+		) => Cli().ImportQueries(log, name, output, max, minCount, k, force);
+
 		/// <summary>Convert a folder of docs-builder relevance sets (*.json) into judgement sets. A floor becomes gates.</summary>
 		/// <param name="directory">The folder holding the .json sets.</param>
 		/// <param name="output">The folder to write the .judgements.yaml files to. Defaults to the current folder.</param>

@@ -17,6 +17,7 @@ Each guide starts from a situation and ends with something you can check. If you
 |---|---|
 | One query ranks the right page too low | [A query ranks the right page too low](ranks-too-low.md) |
 | The right page is not in the results | [The right page is missing](page-is-missing.md) |
+| You have a search log | [Start from your query log](query-log.md) |
 | The score says the search failed, but the results look fine | [The score looks wrong](score-looks-wrong.md) |
 | You changed the search and want to know if it helped | [Did my change help?](did-my-change-help.md) |
 | You build the request in code | [Tune a search that builds its request in code](tune-in-code.md) |
@@ -29,6 +30,7 @@ Each guide starts from a situation and ends with something you can check. If you
 |---|---|---|
 | how good is the search | `judy run` | no |
 | a starting config from an index's mapping | `judy init` | no |
+| a set of queries from a search log | `judy import queries` | no |
 | what to do next, in order, on a project | `judy improve` | no |
 | which set needs attention first | `judy status` | no |
 | which kinds of query fail most, across all sets | `judy issues` | no |

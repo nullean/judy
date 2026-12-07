@@ -281,6 +281,7 @@ set in which each document is the perfect answer to its own queries. Each query 
 | Command | Converts |
 |---|---|
 | `judy import wands` | the WANDS example dataset: downloads it, writes `wands.judgements.yaml`, and with `--cluster` or `--url` creates an index and loads the products. See [below](#judy-import-wands) |
+| `judy import queries` | a query log into a set of queries with no judgements yet. See [below](#judy-import-queries) |
 | `judy import trec` | TREC topics and qrels into a judgement set |
 | `judy import docs-builder` | a folder of docs-builder relevance sets (`*.json`) into judgement sets; a floor becomes gates |
 | `judy import website-search` | website-search's `judgements.csv` into a judgement set. The `source` and `mode` columns become tags. The `required_rank` column becomes each query's [`required_rank`](../concepts/judgements.md#required-ranks). The set's `k` is 10, or the largest required rank when that is higher |
@@ -291,6 +292,29 @@ set in which each document is the perfect answer to its own queries. Each query 
 |---|---|
 | `judy export trec` | a judgement set's topics and qrels in TREC format |
 | `judy export run` | the run behind a results file, in `trec_eval`'s format, to check judy's numbers with `trec_eval` or `ranx` |
+
+### `judy import queries`
+
+```sh
+judy import queries search-log.txt --name shop --max 200 --min-count 2
+```
+
+Reads a query log and writes a judgement set that holds the queries and no judgements. It sends no model call. A line is a
+query, `query<TAB>count` or `query,count`; a line with no count counts once. Queries that differ only in case or spacing are
+merged and their counts added. Queries over 200 characters (pasted text, not searches) are dropped.
+
+| Option | Meaning |
+|---|---|
+| `LOG` | the query log |
+| `--name <name>` | the set's name (required) |
+| `--output <file>` | where to write. Defaults to `NAME.judgements.yaml` |
+| `--max <n>` | keep the n most searched queries (default 200, 0 for all) |
+| `--min-count <n>` | drop queries searched fewer times (default 1) |
+| `--k <n>` | the depth of the set (default 10) |
+| `--force` | replace an existing file |
+
+The queries are tagged `from:log` and numbered `l1`, `l2`… from the most searched. The set scores nothing until pages are
+rated: run `judy judge` against every target, then `judy review`. See [Start from your query log](../howto/query-log.md).
 
 ### `judy import wands`
 
