@@ -11,6 +11,17 @@ Paths are relative to the current folder, and each command that reads a configur
 the current folder). Exit codes: 0 ok, 1 a gate breached, a query missed its required rank or a comparison regressed, 2 usage or an invalid file, 3 an IO error,
 failed searches, or an answer that is missing or failed.
 
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | ok |
+| 1 | a gate was breached, a query missed its required rank, a comparison regressed, or `experiment check` found a blocking change or a cell that could not run |
+| 2 | usage error or an invalid file |
+| 3 | an I/O error or failed searches; for `status`, a cell that could not run; for `grade`, a missing answer |
+
+The per-command details are with each command, and [In CI](../workflow/ci.md#exit-codes) explains how to use them.
+
 ## `judy run <set>`
 
 Runs a judgement set against a target and prints the scorecard. Writes `{set}.{target}.results.yaml` next to the set and, when

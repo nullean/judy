@@ -39,7 +39,7 @@ judge: {provider: anthropic, model: claude-haiku-5-5}
 Export a sample of your documents, one JSON object per line (for example with a `_search` over a few hundred documents, or a
 scroll, written out with `jq -c '.hits.hits[]._source'`), and let a model write queries for them. This step calls a model, so it
 needs the provider's key in the environment (`ANTHROPIC_API_KEY` for the default provider; others in
-[Providers](../llm/providers.md)). Steps 1 and 3 need only the Elasticsearch key (`ES_API_KEY`):
+[Providers](../llm/providers.md)). Steps 1 and 3 need only the Elasticsearch key (`ES_API_KEY`), which needs read access to the index (`init` also reads its mapping). `--dry-run` prints the number of model calls, not dollars: multiply it by your provider's price for one call (see [Controlling cost](../llm/trust.md#controlling-cost)):
 
 ```sh
 judy synthesize corpus.ndjson --id sku --title name --text description --max-docs 50 --name products \
