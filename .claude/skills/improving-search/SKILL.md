@@ -22,7 +22,8 @@ judy measures a search against judged queries and shows what to fix. Follow the 
 3. **Follow the `next:` lines.** Every judy command ends with one that says what to run after it. Run the first command of
    triage's `next`.
 4. **Judge, then a person reviews.** `judy judge SET --target T --dry-run` counts the model calls. Run it for real with
-   `--max-calls N`. Then ask the person to run `judy review SET`: it is interactive, and a model grade does not count until a
+   `--max-calls N`. With several targets, pool them (`--pool`, or `--target A --target B`) so every target is scored on the same rated
+   pages and the model labels a page two targets return once. Then ask the person to run `judy review SET`: it is interactive, and a model grade does not count until a
    person approves it. Triage again.
 5. **Diagnose real misses only** (not retrieved, ranked low): `judy diagnose SET --target T --query ID --dry-run`, then without
    `--dry-run`. The report is a lead. Check each claim against the request and the code before acting on it.
