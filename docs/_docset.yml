@@ -31,6 +31,7 @@ toc:
       - file: first-score.md
       - file: query-log.md
       - file: calibrate-labels.md
+      - file: troubleshooting.md
       - file: find-what-is-wrong.md
       - file: ranks-too-low.md
       - file: page-is-missing.md

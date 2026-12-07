@@ -18,6 +18,7 @@ Each guide starts from a situation and ends with something you can check. If you
 | One query ranks the right page too low | [A query ranks the right page too low](ranks-too-low.md) |
 | The right page is not in the results | [The right page is missing](page-is-missing.md) |
 | The model rated hundreds of pages and you cannot read them all | [Trust the model's labels in bulk](calibrate-labels.md) |
+| An error, or a number that looks wrong | [Errors and surprising numbers](troubleshooting.md) |
 | You have a search log | [Start from your query log](query-log.md) |
 | The score says the search failed, but the results look fine | [The score looks wrong](score-looks-wrong.md) |
 | You changed the search and want to know if it helped | [Did my change help?](did-my-change-help.md) |

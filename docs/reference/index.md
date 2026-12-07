@@ -14,7 +14,7 @@ judy is a 0.x release. What is not there yet, so you do not discover it the hard
 
 - Documents that are judged but absent from the index are not detected; they count as misses. `diagnose` flags them on `dsl` targets.
 - Imported alternates (website-search) all get grade 3.
-- There is no JUnit output and no `--calibrate` yet.
+- There is no JUnit output.
 - `diagnose` and `suggest` do not know which retrieval mode a query used.
 - `judged@k` for semantic and hybrid targets is understated until `judy judge` fills the holes.
 - A variant from `suggest` that scores better is a hypothesis. With a small set the p-values stay high: check it on queries the set

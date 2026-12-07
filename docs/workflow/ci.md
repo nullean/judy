@@ -5,10 +5,18 @@ failure happened.
 
 ## Gate a whole project
 
-For many sets, run `judy experiment check` in the job: it compares every set on every target with the baseline you adopted, exits
-1 when a result is significantly worse (paired test, p < 0.05) or a gate breaks, and exits 3 when a cell could not run. Commit
-`.judy/experiment/` from `experiment start` on the main branch as the baseline. `judy status` is a report, not a gate: it exits 0
-even when a gate fails, and 3 only when a cell could not run.
+For many sets, run `judy experiment check` in the job. It compares every set on every target with the baseline recorded by
+`judy experiment start` in `.judy/experiment/`, and exits 1 when a result is significantly worse (paired test, p < 0.05), a gate
+that held now breaks, or a cell could not run. The baseline is not committed: [experiment](experiment.md#the-journal) keeps
+`.judy/experiment/` out of git and only the journal in it. So in a job, record the baseline first, then check:
+
+1. on the revision you compare against (the base of the pull request), run `judy experiment start "ci"`;
+2. on the revision under test, run `judy experiment check`.
+
+That is the shape the commands allow. judy does not ship a workflow file for it, and the steps need the search code of each revision
+to be built before it runs, so wire it to your own pipeline.
+
+`judy status` is a report, not a gate: it exits 0 even when a gate fails, and 3 when a cell could not run.
 
 `--max-regression` on `judy compare` is different: it fails on any drop in the mean beyond the number you give, with no
 significance test, so a small value can fail on noise. Use it for one set, and `experiment check` for a project.

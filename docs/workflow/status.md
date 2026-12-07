@@ -22,6 +22,11 @@ next: fix the first of these, then run judy status again. judy triage SET --targ
 
 The numbers above are illustrative. Run it on your own project to see yours.
 
+## Which targets a set runs on
+
+A set runs on the targets its gates name (a target named `*` is skipped), and on every target when it has no gates. A target that
+no set's gates name is not run by `status`, `improve` or `experiment`: name it in a gate, or pass `--target` (repeatable).
+
 ## Reading the matrix
 
 | Column | What it is |

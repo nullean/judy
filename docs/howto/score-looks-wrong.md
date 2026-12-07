@@ -29,7 +29,7 @@ fields to `_source`; for a builder, ask your builder (a builder can take a param
 judy review my.judgements.yaml
 ```
 
-`review` is interactive. For each grade you approve it, reject it, or override it. **Nothing counts until it is approved.** Read
+`review` is interactive. For each grade you approve it, reject it, or override it. **An approved grade counts like a person's rating.** Until then it counts only provisionally (the default `--labels all`) and not at all with `--labels human`; a rejected grade never counts. Read
 each reason against what the set is for. Models give near misses a 2, and sometimes a 3 to the wrong page. For a set that names
 the one page that must come first, set `threshold: 3`, so only a 3 counts as a hit.
 
