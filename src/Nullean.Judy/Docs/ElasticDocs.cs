@@ -18,7 +18,7 @@ public sealed record ElasticDocsOptions(string BaseUrl, TimeSpan ShortTimeout, T
 /// <see cref="IElasticDocs"/> over HTTP. Every call has a timeout and returns a <see cref="DocsOutcome{T}"/>; a connection error is retried
 /// once, anything else is not. The questions are public text, so nothing here reads the project.
 /// </summary>
-public sealed class ElasticDocs(HttpClient http, ElasticDocsOptions? options = null) : IElasticDocs
+public sealed partial class ElasticDocs(HttpClient http, ElasticDocsOptions? options = null) : IElasticDocs
 {
 	private readonly ElasticDocsOptions _options = options ?? ElasticDocsOptions.Default;
 
@@ -54,7 +54,10 @@ public sealed class ElasticDocs(HttpClient http, ElasticDocsOptions? options = n
 	}
 
 	/// <summary>The search marks hits with <c>&lt;mark&gt;</c> and escapes entities; a person and a model want the plain text.</summary>
-	private static string Clean(string text) => WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(text, "<[^>]+>", "")).Trim();
+	private static string Clean(string text) => WebUtility.HtmlDecode(Tags().Replace(text, "")).Trim();
+
+	[System.Text.RegularExpressions.GeneratedRegex("<[^>]+>")]
+	private static partial System.Text.RegularExpressions.Regex Tags();
 
 	/// <inheritdoc />
 	public async Task<DocsOutcome<string>> ReadAsync(string path, CancellationToken cancellationToken)
