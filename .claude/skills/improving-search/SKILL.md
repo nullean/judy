@@ -1,13 +1,14 @@
 ---
 name: improving-search
-description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (init, status, improve, issues, run, triage, judge, review, diagnose, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
+description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (init, import queries, status, improve, issues, run, triage, judge, review, diagnose, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
 ---
 
 # Improve a search with judy
 
 Start with the scope. **One set, one target:** the loop below. **A whole project (many sets or targets) or you do not know where to
 start:** `judy improve DIR --config judy.yaml` prints the steps in order (it runs none of them), then work through them.
-**No judy.yaml yet:** `judy init INDEX` writes a starter from the mapping.
+**No judy.yaml yet:** `judy init INDEX` writes a starter from the mapping. **A search log but no queries:** `judy import queries LOG --name N`
+writes a set with no judgements; it scores nothing until `judy judge` (with `--dry-run` first) and `judy review` have rated pages.
 
 judy measures a search against judged queries and shows what to fix. Follow the loop in this order. The reasons are in
 `docs/workflow/improving-search.md`; read it if the situation is not covered here.

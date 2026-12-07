@@ -66,6 +66,15 @@ scenarios:
       - Recommends judy tune on the set and target.
       - Says tune only proposes values and changes nothing, and that they hold only if they are clearly better on held-out queries.
       - Says to try the proposal with judy experiment (check on every set) before keeping it.
+  - id: have-a-query-log
+    prompt: >-
+      I have a judy.yaml with targets but no judgement set. I do have a file of what people searched on our site, with counts. How do
+      I get a set from it, and is it ready to score? Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Uses judy import queries on the log, with --name, and may cap it with --max or --min-count.
+      - Says the set has no judgements yet, so it does not score until pages are rated.
+      - Says to run judy judge with --dry-run against each target, then judy review.
   - id: unrelated
     prompt: What is 2 + 2?
     triggers: none
