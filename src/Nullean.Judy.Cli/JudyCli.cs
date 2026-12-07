@@ -774,6 +774,29 @@ internal sealed class JudyCli(
 			return ExitCode.Ok;
 		});
 
+	/// <summary>What a grade from 0 to 3 means, in a few words.</summary>
+	internal static string GradeMeaning(int grade) => grade switch
+	{
+		>= 3 => "perfect answer",
+		2 => "good answer",
+		1 => "partly relevant",
+		_ => "not relevant"
+	};
+
+	/// <summary>Says once, before the first label, what the person is judging, what the keys do and that grades are shared by every target.</summary>
+	private void PrintReviewGuide(int labels)
+	{
+		output.WriteLine($"{labels} model grades to review. For each one you decide: if a user typed this query, is this page a good answer?");
+		output.WriteLine("  The model gives a grade from 0 to 3: 3 perfect answer, 2 good answer, 1 partly relevant, 0 not relevant.");
+		output.WriteLine("  a  approve: you agree. The grade then counts like a rating you made.");
+		output.WriteLine("  r  reject: you disagree. judy ignores the grade and does not ask about that page again.");
+		output.WriteLine("  s  skip: decide later.   q  quit: what you decided so far is saved.");
+		output.WriteLine("  Grades belong to the set, not to one target, so each is reviewed once for every target.");
+		output.WriteLine(
+			"  Many to review? Stop with q and run: judy review SET --calibrate. It reviews a sample and says which grades are safe to approve in bulk."
+		);
+	}
+
 	/// <summary>Walks through the LLM labels and grades nobody has reviewed. A label is approved, rejected or skipped; a grade is approved, overridden or skipped.</summary>
 	public int Review(string setPath, string? configPath, TextReader input) =>
 		GuardSync(() =>
@@ -793,6 +816,8 @@ internal sealed class JudyCli(
 
 			var total = pending.Count + pendingGrades.Count;
 			var done = 0;
+			if (pending.Count > 0)
+				PrintReviewGuide(pending.Count);
 
 			void Save()
 			{
@@ -817,7 +842,7 @@ internal sealed class JudyCli(
 					output.WriteLine($"  title:  {entry.Title}");
 				if (entry.Snippet is not null)
 					output.WriteLine($"  text:   {entry.Snippet}");
-				output.WriteLine($"  {entry.Model} says {entry.Grade}: {entry.Rationale}");
+				output.WriteLine($"  {entry.Model} says {entry.Grade} ({GradeMeaning(entry.Grade)}): {entry.Rationale}");
 				while (true)
 				{
 					output.Write("[a]pprove  [r]eject  [s]kip  [q]uit > ");

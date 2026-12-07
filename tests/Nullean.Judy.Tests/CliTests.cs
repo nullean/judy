@@ -747,6 +747,36 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Review_says_once_what_is_judged_what_the_keys_do_and_what_each_grade_means()
+	{
+		using var s = new Scratch();
+
+		ISearchTarget Target(Nullean.Judy.Configuration.JudyConfig c, Nullean.Judy.Configuration.TargetConfig t) =>
+			new DelegateTarget("fake", (r, _) => Task.FromResult(new SearchOutcome([new Hit("/kiwi", "Kiwi", "A green fruit.", null)], null)));
+
+		var chat = new ScriptedChat("""[{"doc":"d1","grade":1,"reason":"green"}]""");
+		await s.Cli(target: Target, judge: (c, p, m) => new LlmJudge(chat)).JudgeAsync(
+			"fruit.judgements.yaml",
+			"candidate",
+			null,
+			null,
+			null,
+			10,
+			false,
+			1,
+			CancellationToken.None
+		);
+		s.Out.GetStringBuilder().Clear();
+
+		s.Cli().Review("fruit.judgements.yaml", null, new StringReader("s\ns\ns\ns\n"));
+
+		var text = s.Out.ToString();
+		text.Should().Contain("is this page a good answer?").And.Contain("a  approve").And.Contain("r  reject").And.Contain("--calibrate");
+		text.Should().Contain("says 1 (partly relevant)");
+		text.Split("is this page a good answer?").Length.Should().Be(2, "the guide is printed once, not before every label");
+	}
+
+	[Test]
 	public async Task Judge_labels_unjudged_hits_into_the_cache_and_review_promotes_them()
 	{
 		using var s = new Scratch();
