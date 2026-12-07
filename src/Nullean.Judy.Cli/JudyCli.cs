@@ -1425,8 +1425,12 @@ internal sealed class JudyCli(
 					var onTrain = Comparison.Compute(baseline.Data.Only(train), run.Data.Only(train), name);
 					var onHeld = held.Count == 0 ? null : Comparison.Compute(baseline.Data.Only(held), run.Data.Only(held), name);
 					var verdict = Verdict(onTrain, onHeld);
-					output.WriteLine($"  {value,-14} {Describe(onTrain),-22} {(onHeld is null ? "-" : Describe(onHeld)),-22} {verdict}");
-					if (verdict == "better on both" && onTrain.MeanDelta > bestDelta)
+					// a gain the paired test cannot tell from noise is shown, and not taken: with dozens of values over many knobs, some win by luck
+					var noise = verdict == "better on both" && onTrain.PValue is not < TuneSignificance;
+					output.WriteLine(
+						$"  {value,-14} {Describe(onTrain),-22} {(onHeld is null ? "-" : Describe(onHeld)),-22} {(noise ? "better on both, but could be noise" : verdict)}"
+					);
+					if (verdict == "better on both" && !noise && onTrain.MeanDelta > bestDelta)
 					{
 						best = value;
 						bestDelta = onTrain.MeanDelta;
@@ -1435,7 +1439,7 @@ internal sealed class JudyCli(
 
 				if (best is null)
 				{
-					output.WriteLine($"  keep {knob}: no value is better on both the training and the held-out queries.");
+					output.WriteLine($"  keep {knob}: no value is clearly better on both the training and the held-out queries.");
 					continue;
 				}
 
@@ -1448,7 +1452,7 @@ internal sealed class JudyCli(
 			output.WriteLine();
 			if (changes.Count == 0)
 			{
-				output.WriteLine("Nothing to change: no knob has a value that is better on both.");
+				output.WriteLine("Nothing to change: no knob has a value that is clearly better on both.");
 				Next("the declared values may not cover the cause. judy diagnose shows what decides the order, or declare other values.");
 				return ExitCode.Ok;
 			}
@@ -1830,6 +1834,9 @@ internal sealed class JudyCli(
 			);
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	/// <summary>A value is taken only when its gain on the training queries has a paired-test p below this.</summary>
+	private const double TuneSignificance = 0.10;
 
 	private static string DefaultMetric(ResultsData data) =>
 		data.Scorecard.Keys.FirstOrDefault(m => m.StartsWith("ndcg@", StringComparison.Ordinal)) ?? data.Scorecard.Keys.FirstOrDefault() ??

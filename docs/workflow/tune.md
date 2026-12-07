@@ -37,7 +37,7 @@ title_boost (now 3)
 
 semantic_weight (now the builder's default)
   …
-  keep semantic_weight: no value is better on both the training and the held-out queries.
+  keep semantic_weight: no value is clearly better on both the training and the held-out queries.
 
 Nothing was changed. The values that held on the held-out queries, as parameters of the target:
   title_boost: 4
@@ -51,6 +51,9 @@ The numbers are illustrative.
 - **Coordinate ascent, one knob at a time.** For each knob it tries every listed value but the current one, with the other knobs
   at their current values. It takes the value with the best gain on the training queries **if** the verdict is *better on both*.
   Then it moves to the next knob with that value in place.
+- **Noise is not taken.** A gain whose paired test gives p of 0.10 or more on the training queries is shown as *better on both, but
+  could be noise* and is not taken. Across dozens of values on many knobs some win by luck, and on a real project most small gains
+  are luck: an honest run often ends with *nothing to change*, which says the weights are about right.
 - **The holdout.** About 30% of the queries (`--holdout`) are set aside by a hash of the query id, the same on every run. A
   value that wins on the training queries and loses on the held-out ones is *likely overfit*, and is not taken. A set with fewer
   than four queries has no holdout, so nothing can be taken: judy would rather say nothing than suggest an overfit.

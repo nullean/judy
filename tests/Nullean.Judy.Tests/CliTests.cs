@@ -360,9 +360,44 @@ public class CliTests
 
 		code.Should().Be(ExitCode.Ok);
 		text.Should().Contain("boost (now 1)").And.Contain("better on both").And.Contain("take boost = 3");
-		text.Should().Contain("keep flat: no value is better on both");
+		text.Should().Contain("keep flat: no value is clearly better on both");
 		text.Should().Contain("Nothing was changed").And.Contain("boost: 3");
 		s.Out.ToString().Should().NotContain("take flat");
+	}
+
+	[Test]
+	public async Task Tune_shows_a_gain_it_cannot_tell_from_noise_and_does_not_take_it()
+	{
+		using var s = new Scratch(TuneConfig);
+		File.WriteAllText(Path.Combine(s.Dir, "tune.judgements.yaml"), TuneSet());
+		var ids = Enumerable.Range(0, 10).Select(i => "q" + i).ToList();
+		var (train, held) = Nullean.Judy.Advising.HoldoutSplit.Split(ids, 0.3);
+		var trainIds = ids.Where(train.Contains).ToList();
+		// at boost 3 the held-out queries and two training queries get the good page first, one training query loses it: a small mean gain, p far above 0.1
+		var better = held.Concat(trainIds.Take(2)).ToHashSet();
+		var worse = trainIds[2];
+
+		ISearchTarget Target(Nullean.Judy.Configuration.TargetConfig c) =>
+			new DelegateTarget(c.Name, (r, _) =>
+			{
+				var boosted = int.Parse(r.Params["boost"], System.Globalization.CultureInfo.InvariantCulture) >= 3;
+				var goodFirst = r.QueryId == worse ? !boosted : better.Contains(r.QueryId!) ? boosted : true;
+				return Task.FromResult(
+					new SearchOutcome(
+						goodFirst
+							? [new Hit("/good", null, null, null), new Hit("/bad", null, null, null)]
+							: [new Hit("/bad", null, null, null), new Hit("/good", null, null, null)],
+						null
+					)
+				);
+			});
+
+		await s.Cli(target: (_, c) => Target(c)).TuneAsync("tune.judgements.yaml", "live", "judy.yaml", ["boost"], 0.3, "ndcg@3", 2, CancellationToken.None);
+		var text = s.Out.ToString();
+
+		text.Should().Contain("better on both, but could be noise");
+		text.Should().NotContain("take boost");
+		text.Should().Contain("keep boost: no value is clearly better");
 	}
 
 	[Test]
