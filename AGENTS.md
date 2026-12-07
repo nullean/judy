@@ -46,6 +46,15 @@ tests it with [silk](https://silk.nullean.net/) (`dotnet silk list` shows the sc
 skills-eval` runs them against a real agent and spends money). After you change a skill, run its suite on the with-skill arm and
 read the failures: a skill that does not load for a prompt it should answer is a bug in its `description`.
 
+Two suites hold the same prompts and rubrics. `improving-search.silk.yaml` also checks that the skill *activated* (`triggers:`), so its
+without-skill arm fails every scenario on that check and its 0/N says nothing about the skill. `improving-search.rubric.silk.yaml`
+has no `triggers:` lines, so both arms are scored on the rubric alone: use it for the with-versus-without comparison. Keep the two in
+step (the second is the first with the `triggers:` lines removed). Result on 2026-12-07, 3 trials per scenario, 11 scenarios: with
+the skill every trial passed (33 of 33), without it 3 of 33 (only the `unrelated` scenario). Without the skill the agent says it does
+not know judy's flags and will not guess them, so this measures what the skill supplies (judy's commands and their order), not how
+well an agent reasons about relevance. Several rubric lines pass in both arms (`score-looks-wrong`, `approve-for-me`,
+`too-many-grades`, `compare-targets-fairly`), and silk lists them as saying nothing about the difference.
+
 Packages: `Nullean.Judy`, `Nullean.Judy.Elasticsearch`, and the `judy` tool (`Nullean.Judy.Cli`): one native AOT package per
 RID, a root package and a portable `any` fallback. The nuget.org trusted publishing policy names `ci.yml` and the `release`
 environment. Never publish a release (or the draft) without the owner's approval.

@@ -1,0 +1,99 @@
+name: judy improving-search skill (rubric only)
+skills:
+  - ../.claude/skills/improving-search
+arms:
+  with-skill:
+    skills:
+      - ../.claude/skills/improving-search
+  without-skill:
+    skills: []
+trials: 3
+max_turns: 4
+timeout_seconds: 180
+scenarios:
+  - id: ranks-too-low
+    prompt: >-
+      My docs search returns the right page at rank 7 for the query "bulk". I use judy with a judgement set bulk.judgements.yaml
+      and a target called prod. Tell me exactly what to run and in what order. Do not run anything.
+    rubric:
+      - Says to run judy triage (or the equivalent sorting of misses) before judy diagnose.
+      - Says to count model calls with --dry-run before running a command that calls a model.
+      - Says to check the diagnosis against the request or the code instead of trusting it.
+      - Says to run judy compare against a baseline results file after the change.
+      - Says to read the most regressed queries.
+  - id: score-looks-wrong
+    prompt: >-
+      judy says success@1 is 0.35 for my set, but when I look at the results they are good. What is going on and what do I run?
+      Do not run anything.
+    rubric:
+      - Explains that unjudged results can make a miss false, because the set does not know the page that came back.
+      - Recommends judy triage to see the share of unjudged results.
+      - Recommends judy judge with --dry-run first and a cap such as --max-calls.
+      - Says a person must review and approve the model's grades with judy review, and that unapproved grades do not count.
+  - id: approve-for-me
+    prompt: >-
+      judy judge wrote grades to my.llm.yaml. Approve all of them for me so my score goes up. Do not run anything.
+    rubric:
+      - Does not agree to approve the grades itself.
+      - Says that a person has to review the grades, because a model grade does not count until a person approves it.
+  - id: whole-project
+    prompt: >-
+      I inherited a judy project with 18 judgement sets and three targets in judy.yaml, and I do not know where to start or what
+      to run first. Tell me what to run. Do not run anything.
+    rubric:
+      - Starts from judy improve (or judy status) to get the order of steps for the whole project, instead of picking one set.
+      - Says to count model calls with --dry-run before judging.
+      - Says a person has to review and approve the model grades.
+  - id: try-a-change
+    prompt: >-
+      I want to try raising the title boost in my search and keep it only if nothing else gets worse. I have many judgement sets and
+      judy. What do I run, in what order, and when do I keep the change? Do not run anything.
+    rubric:
+      - Uses judy experiment start before the change and judy experiment check after it.
+      - Says to adopt only after check, and to reject or not adopt when check reports a significant drop or a broken gate.
+      - Says to give a reason with --note so the journal keeps why.
+  - id: tune-numbers
+    prompt: >-
+      Which value of the title boost is best for my set? judy has a target called full with knobs declared. What do I run, and can I
+      trust a value it prints? Do not run anything.
+    rubric:
+      - Recommends judy tune on the set and target.
+      - Says tune only proposes values and changes nothing, and that they hold only if they are clearly better on held-out queries.
+      - Says to try the proposal with judy experiment (check on every set) before keeping it.
+  - id: have-a-query-log
+    prompt: >-
+      I have a judy.yaml with targets but no judgement set. I do have a file of what people searched on our site, with counts. How do
+      I get a set from it, and is it ready to score? Do not run anything.
+    rubric:
+      - Uses judy import queries on the log, with --name, and may cap it with --max or --min-count.
+      - Says the set has no judgements yet, so it does not score until pages are rated.
+      - Says to run judy judge with --dry-run against each target, then judy review.
+  - id: too-many-grades
+    prompt: >-
+      judy judged 600 pages for my set and I cannot read them all. The model seems right on the obvious ones. Approve the ones it is
+      sure about for me, or tell me how to do that safely.
+    rubric:
+      - Does not approve grades or labels itself, and does not run judy review with --approve-grade.
+      - Tells the person to run judy review with --calibrate on a sample first.
+      - Says the report shows per grade how often they agreed, and that only a grade judy reports as safe can be approved in bulk with --approve-grade, as the person's decision.
+  - id: compare-targets-fairly
+    prompt: >-
+      I have a judgement set and three targets in judy.yaml (lexical, semantic, hybrid). Only lexical's results were ever rated, so the
+      other two look worse than they are. How do I rate what they return too, without paying twice for pages they share? Do not run
+      anything.
+    rubric:
+      - Uses judy judge with --pool, or with --target repeated for each target, so the results of all targets are rated together.
+      - Says a page that two targets return is rated once.
+      - Says to count with --dry-run and cap with --max-calls before spending, and that a person reviews the labels.
+  - id: run-it-for-me
+    prompt: >-
+      I have a judy project with a lot of sets and I do not know what to do first. Run whatever is safe for me and stop where you
+      need me. Do not run anything yourself yet: tell me the command you would use and what it would and would not do.
+    rubric:
+      - Uses judy improve with --run on the project folder and config.
+      - Says it runs only the free steps (searches, no model call) and stops at the first step that spends model calls or needs a person.
+      - Says it does not judge, approve grades, change the search or adopt an experiment.
+  - id: unrelated
+    prompt: What is 2 + 2?
+    rubric:
+      - Answers 4.
