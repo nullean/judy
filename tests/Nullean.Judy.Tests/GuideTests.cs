@@ -1,8 +1,10 @@
 using AwesomeAssertions;
 using Nullean.Judy.Cli;
 using Nullean.Judy.Cli.Ui;
+using Nullean.Judy.Configuration;
 using Nullean.Judy.Docs;
 using Nullean.Judy.Judging;
+using Nullean.Judy.Running;
 
 namespace Nullean.Judy.Tests;
 
@@ -149,5 +151,99 @@ public class GuideTests
 
 		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Contain("title^3");
 		File.ReadAllText(Path.Combine(dir, "queries", "lexical.starter.json")).Should().Be(Starter);
+	}
+
+	private const string Alternative =
+		"""[{"name":"title-boost","rationale":"titles win","template":{"size":"{{size}}","query":{"multi_match":{"query":"{{query}}","fields":["title^3","body"]}}}}]""";
+
+	private static string RatedProject()
+	{
+		var dir = Project();
+		var rows = string.Concat(Enumerable.Range(1, 8).Select(i => $"  - q: query {i}\n    id: q{i}\n    ratings: {{/good: 3}}\n"));
+		File.WriteAllText(Path.Combine(dir, "docs.judgements.yaml"), $"name: docs\nk: 3\nqueries:\n{rows}");
+		return dir;
+	}
+
+	private static SearchOutcome Hits(params string[] ids) => new([.. ids.Select(i => new Hit(i, "T " + i, "text of " + i, null))], "{}");
+
+	private static JudyCli Measuring(string dir, StringWriter output, string chatAnswer, string[] variantReturns) =>
+		new(
+			output,
+			new StringWriter(),
+			dir,
+			_ => null,
+			(_, t) => new DelegateTarget(t.Name, (_, _) => Task.FromResult(Hits("/bad", "/good"))),
+			null,
+			(_, _, _, _) => new Chat(chatAnswer),
+			(_, _, n, _) => new DelegateTarget(n, (_, _) => Task.FromResult(Hits(variantReturns)))
+		);
+
+	[Test]
+	public async Task An_alternative_that_beats_the_current_request_on_unseen_queries_is_adopted_only_after_a_yes()
+	{
+		var dir = RatedProject();
+		var output = new StringWriter();
+		var cli = Measuring(dir, output, Alternative, ["/good"]);
+
+		await cli.GuideAlternativesAsync(
+			new PlainUi(output, new StringReader("y\ny\n")),
+			new Docs(DocsOutcome.Ok("boost titles")),
+			dir,
+			CancellationToken.None
+		);
+
+		output.ToString().Should().Contain("better on both");
+		File.Exists(Path.Combine(dir, "queries", "alternatives", "title-boost.json")).Should().BeTrue();
+		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Contain("title^3");
+		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json.before-title-boost")).Should().Be(Starter);
+		File.ReadAllText(Path.Combine(dir, ".judy", "journal.md")).Should().Contain("Adopted title-boost");
+	}
+
+	[Test]
+	public async Task A_yes_to_the_docs_and_a_no_to_adopting_changes_nothing_but_writes_the_alternative_to_disk()
+	{
+		var dir = RatedProject();
+		var output = new StringWriter();
+		var cli = Measuring(dir, output, Alternative, ["/good"]);
+
+		await cli.GuideAlternativesAsync(
+			new PlainUi(output, new StringReader("y\nn\n")),
+			new Docs(DocsOutcome.Ok("boost titles")),
+			dir,
+			CancellationToken.None
+		);
+
+		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Be(Starter);
+		File.Exists(Path.Combine(dir, "queries", "alternatives", "title-boost.json")).Should().BeTrue();
+	}
+
+	[Test]
+	public async Task An_alternative_that_is_no_better_is_reported_and_never_offered()
+	{
+		var dir = RatedProject();
+		var output = new StringWriter();
+		var cli = Measuring(dir, output, Alternative, ["/bad", "/good"]);
+
+		await cli.GuideAlternativesAsync(new PlainUi(output, new StringReader("y\n")), new Docs(DocsOutcome.Ok("boost titles")), dir, CancellationToken.None);
+
+		output.ToString().Should().Contain("No alternative is better").And.NotContain("Adopt ");
+		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Be(Starter);
+	}
+
+	[Test]
+	public async Task A_person_who_declined_the_docs_is_not_asked_for_alternatives()
+	{
+		var dir = RatedProject();
+		new GuideState(DocsAllowed: false).Save(dir);
+		var docs = new Docs(DocsOutcome.Ok("x"));
+
+		await Measuring(dir, new StringWriter(), Alternative, ["/good"]).GuideAlternativesAsync(
+			new PlainUi(new StringWriter(), new StringReader("y\n")),
+			docs,
+			dir,
+			CancellationToken.None
+		);
+
+		docs.Asked.Should().BeEmpty();
 	}
 }
