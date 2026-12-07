@@ -28,8 +28,8 @@ command is written out and can be run as it stands.
 
 - **Spend only after a count.** Run any model command with `--dry-run` first and read the number. Cap `judge` with `--max-calls`
   and `diagnose` with `--max-queries`. A model call costs money.
-- **A person approves grades.** `judy review` is interactive on purpose. A model's grade does not count until a person approves
-  it. An agent can propose grades, never approve them.
+- **A person approves grades.** `judy review` is interactive on purpose. A model's grade is only provisional until a person approves
+  it (it counts under the default `--labels all`, not under `--labels human`). An agent can propose grades, never approve them.
 - **Never adopt on a suggestion.** A `diagnose` report is a lead and a `suggest` variant is a proposal. Make the change in the
   code, then run `judy compare` on every set and read `most regressed`.
 - **Keys stay in the environment.** Config values like `env:ES_API_KEY` are read at run time. judy does not print them. Do not

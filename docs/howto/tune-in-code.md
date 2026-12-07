@@ -29,11 +29,13 @@ it can name the clause. It does not see the missing page's text on a builder, on
 Pass a parameter to your builder from the command line and compare:
 
 ```sh
-judy compare full full:title-boost=4 --set my.judgements.yaml
+judy compare full full:title_boost=4 --set my.judgements.yaml
 ```
 
-The builder receives `title-boost` in `params`, builds a different request, and judy pairs every query before and after. This is
+The builder receives `title_boost` in `params`, builds a different request, and judy pairs every query before and after. This is
 the fastest way to test a weight, and it needs no model.
+
+To test the builder itself in your own test project instead of the command line, see [Use judy from .NET tests](../workflow/dotnet-tests.md).
 
 ## 4. `suggest`: when it works and when it does not
 

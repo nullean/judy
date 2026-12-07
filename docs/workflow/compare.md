@@ -56,6 +56,12 @@ when you change the query. Look closer when you did not.
 - **"could not be paired"** counts the queries that only one side had. It also counts queries with no value in one run, such as
 a query with no relevant documents.
 
+## How far to trust it on a small set
+
+With about 40 queries, `p < 0.05` says the change helped **this set**, not that it will help your users. Report the counts (how
+many queries got better, stayed the same, got worse) and `judged@k`, and not "x% better". Look at the worse ones before you
+conclude, and add queries when the count is close. A set drawn from your own query log says more than one you wrote.
+
 ## Options
 
 | Option | Meaning |
