@@ -13,6 +13,7 @@ start:** `judy improve DIR --config judy.yaml` prints the steps in order (it run
 (with `--dry-run` first) and `judy review` have rated pages. **No log:** `judy synthesize --index INDEX --dry-run` counts the model calls to
 write queries from a sample of the documents (it needs the `judge:` section). After either, `judy improve --run` prints the score and says
 what is next; on a set with no rated page it says to judge first.
+**From an index to a first score, in order:** `judy init INDEX --queries LOG` (it writes a starter `judy.yaml` and no secret: the url and key stay `env:` references), then `judy improve --run` (it prints the score, runs the free steps, and stops at the first step that spends model calls or needs a person), then `judy judge SET --target T --dry-run`, and the person runs `judy review SET`.
 
 judy measures a search against judged queries and shows what to fix. Follow the loop in this order. The reasons are in
 `docs/workflow/improving-search.md`; read it if the situation is not covered here.
