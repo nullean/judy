@@ -26,6 +26,11 @@ public sealed record PlanStep(string Command, string Why, StepCost Cost);
 /// <summary>Turns the state of every set and target into the order an expert would work in. It plans and runs nothing.</summary>
 public static class ImprovePlan
 {
+	/// <summary>The most steps of one kind in the first part of the plan.</summary>
+	public const int MaxSettleSteps = 3;
+
+	private static bool IsJudge(StatusReport.Health h) => h.Command.StartsWith("judy judge", StringComparison.Ordinal);
+
 	/// <summary>The steps, in order.</summary>
 	/// <param name="cells">Every set on every target, as <c>judy status</c> runs them.</param>
 	/// <param name="targetsWithKnobs">The targets that declare <c>knobs:</c>.</param>
@@ -37,22 +42,44 @@ public static class ImprovePlan
 		var cfg = configPath is null ? "" : " --config " + ShellWords.Quote(configPath);
 		List<PlanStep> steps = [];
 
-		// 1. what is broken or untrustworthy comes before any tuning
-		foreach (var h in StatusReport.HealthOf(cells, configPath))
+		// 1. what is broken or untrustworthy comes before any tuning. A project can have dozens of such problems, and a plan of fifty
+		// steps is not a plan: take the few that matter most and point at status for the rest.
+		var health = StatusReport.HealthOf(cells, configPath);
+		var unjudged = cells.Where(c => c.Triage is not null).ToDictionary(c => (c.Set, c.Target), c => c.Triage!.In(MissKind.UnjudgedAbove).Count);
+		var others = health.Where(h => !IsJudge(h)).ToList();
+		var judges = health.Where(IsJudge).OrderByDescending(h => unjudged.GetValueOrDefault((h.Set, h.Target))).ToList();
+		foreach (var h in others.Take(MaxSettleSteps))
+			steps.Add(
+				new PlanStep(
+					h.Command,
+					$"{h.Set} on {h.Target}: {h.Problem}",
+					h.Command.StartsWith("judy review", StringComparison.Ordinal) ? StepCost.Person : StepCost.Free
+				)
+			);
+		foreach (var h in judges.Take(MaxSettleSteps))
 		{
-			var cost = h.Command.StartsWith("judy judge", StringComparison.Ordinal)
-				? StepCost.Model
-				: h.Command.StartsWith("judy review", StringComparison.Ordinal) ? StepCost.Person : StepCost.Free;
-			steps.Add(new PlanStep(h.Command, $"{h.Set} on {h.Target}: {h.Problem}", cost));
-			if (cost == StepCost.Model)
-				steps.Add(
-					new PlanStep(
-						h.Command.Replace(" --dry-run", " --max-calls N", StringComparison.Ordinal),
-						"after the count looks right; N caps the spend",
-						StepCost.Model
-					)
-				);
+			steps.Add(new PlanStep(h.Command, $"{h.Set} on {h.Target}: {h.Problem}", StepCost.Model));
+			steps.Add(
+				new PlanStep(
+					h.Command.Replace(" --dry-run", " --max-calls N", StringComparison.Ordinal),
+					"after the count looks right; N caps the spend",
+					StepCost.Model
+				)
+			);
 		}
+
+		var left = Math.Max(others.Count - MaxSettleSteps, 0) + Math.Max(judges.Count - MaxSettleSteps, 0);
+		if (left > 0)
+			steps.Add(
+				new PlanStep(
+					$"judy status{common}",
+					string.Create(
+						CultureInfo.InvariantCulture,
+						$"{left} more problems of this kind, in the order they matter least. Run improve again after these"
+					),
+					StepCost.Free
+				)
+			);
 
 		var withIssues = cells.Where(c => c.Triage is not null).SelectMany(c => c.Triage!.Misses.Select(m => new Miss(c.Set, c.SetPath, c.Target, m))).ToList();
 		var issues = IssuesReport.Group(withIssues);
