@@ -516,7 +516,14 @@ namespace Nullean.Judy.Cli
 
 		/// <summary>Review LLM labels and grades one by one. Approve a label (it then counts as a human rating), reject it (it is ignored and not asked again) or skip it. Approve a grade, or override it with the other verdict; neither is graded again.</summary>
 		/// <param name="set">The judgement set.</param>
-		public static int Review([Argument] string set) => Cli().Review(set, null, Console.In);
+		/// <param name="calibrate">Review a stratified sample of the labels nobody has looked at, then report how often you agreed with the model per grade. Says which grades are safe to approve in bulk.</param>
+		/// <param name="sample">With --calibrate: how many labels to review.</param>
+		/// <param name="approveGrade">Approve every unreviewed label of this grade. Needs enough reviewed labels with 95% agreement, unless --force.</param>
+		/// <param name="force">With --approve-grade: approve without the agreement.</param>
+		public static int Review([Argument] string set, bool calibrate = false, int sample = 30, int? approveGrade = null, bool force = false) =>
+			approveGrade is { } grade
+				? Cli().ApproveGrade(set, grade, force)
+				: calibrate ? Cli().Calibrate(set, sample, Console.In) : Cli().Review(set, null, Console.In);
 
 		private static JudyCli Cli() => new(Console.Out, Console.Error, Directory.GetCurrentDirectory(), Environment.GetEnvironmentVariable);
 	}

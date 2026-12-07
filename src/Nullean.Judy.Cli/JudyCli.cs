@@ -646,6 +646,96 @@ internal sealed class JudyCli(
 			return report.Failures.Count > 0 ? ExitCode.Io : ExitCode.Ok;
 		}).ConfigureAwait(false);
 
+	/// <summary>
+	/// Reviews a stratified sample of the labels nobody has looked at and reports, per grade the model gave, how often the person
+	/// agreed. A grade with enough agreement can then be approved in bulk with <see cref="ApproveGrade"/>.
+	/// </summary>
+	public int Calibrate(string setPath, int sample, TextReader input) =>
+		GuardSync(() =>
+		{
+			if (sample < 1)
+				throw new FormatException("--sample must be at least 1.");
+			var (_, set, cache) = Load(setPath, null, needConfig: false);
+			var path = JudgeCache.PathFor(set.SourcePath ?? setPath);
+			var queries = set.Queries.ToDictionary(q => q.Id, q => q, StringComparer.Ordinal);
+			var current = cache.Entries.Where(e => cache.Current(e.QueryId, e.DocId) == e).ToList();
+			var picked = Calibration.Sample(current.Where(e => e.Status == LabelStatus.Pending), sample);
+			if (picked.Count == 0 && current.Count == 0)
+			{
+				output.WriteLine("nothing to calibrate: no model labels yet. Run judy judge first.");
+				return ExitCode.Ok;
+			}
+
+			var done = 0;
+			foreach (var entry in picked)
+			{
+				queries.TryGetValue(entry.QueryId, out var query);
+				output.WriteLine();
+				output.WriteLine($"[{done + 1}/{picked.Count}] query: {query?.Q ?? entry.QueryId}");
+				if (query?.Intent is { } intent)
+					output.WriteLine($"  intent: {intent}");
+				output.WriteLine($"  doc:    {entry.DocId}");
+				if (entry.Title is not null)
+					output.WriteLine($"  title:  {entry.Title}");
+				if (entry.Snippet is not null)
+					output.WriteLine($"  text:   {entry.Snippet}");
+				output.WriteLine($"  {entry.Model} says {entry.Grade}: {entry.Rationale}");
+				var stop = false;
+				while (true)
+				{
+					output.Write("[a]pprove  [r]eject  [s]kip  [q]uit > ");
+					var answer = input.ReadLine()?.Trim().ToLowerInvariant();
+					if (answer is "a" or "approve")
+						cache.SetStatus(entry.QueryId, entry.DocId, LabelStatus.Approved);
+					else if (answer is "r" or "reject")
+						cache.SetStatus(entry.QueryId, entry.DocId, LabelStatus.Rejected);
+					else if (answer is "s" or "skip")
+					{ }
+					else if (answer is null or "q" or "quit")
+						stop = true;
+					else
+						continue;
+					break;
+				}
+
+				if (stop)
+					break;
+				done++;
+				cache.Save(path);
+			}
+
+			cache.Save(path);
+			output.WriteLine();
+			var fresh = cache.Entries.Where(e => cache.Current(e.QueryId, e.DocId) == e);
+			output.Write(Calibration.Text(Calibration.Agreement(fresh), Relative(set.SourcePath ?? Resolve(setPath))));
+			return ExitCode.Ok;
+		});
+
+	/// <summary>Approves every unreviewed label of one grade, once enough of that grade has been reviewed and agreed with.</summary>
+	public int ApproveGrade(string setPath, int grade, bool force) =>
+		GuardSync(() =>
+		{
+			var (_, set, cache) = Load(setPath, null, needConfig: false);
+			var path = JudgeCache.PathFor(set.SourcePath ?? setPath);
+			var current = cache.Entries.Where(e => cache.Current(e.QueryId, e.DocId) == e).ToList();
+			var agreement = Calibration.Agreement(current).FirstOrDefault(a => a.Grade == grade);
+			if (agreement is null || agreement.Pending == 0)
+			{
+				output.WriteLine($"no unreviewed labels of grade {grade}.");
+				return ExitCode.Ok;
+			}
+
+			if (!agreement.Trusted && !force)
+				throw new FormatException(
+					$"grade {grade}: you reviewed {agreement.Reviewed} and agreed with {agreement.Approved}. Bulk approval needs at least {Calibration.MinReviewed} reviewed with {Calibration.TrustedRate * 100:0}% agreement. Run judy review {ShellWords.Quote(setPath)} --calibrate, or pass --force."
+				);
+			foreach (var e in current.Where(e => e.Grade == grade && e.Status == LabelStatus.Pending))
+				cache.SetStatus(e.QueryId, e.DocId, LabelStatus.Approved);
+			cache.Save(path);
+			output.WriteLine($"approved {agreement.Pending} labels of grade {grade} in {Relative(path)}");
+			return ExitCode.Ok;
+		});
+
 	/// <summary>Walks through the LLM labels and grades nobody has reviewed. A label is approved, rejected or skipped; a grade is approved, overridden or skipped.</summary>
 	public int Review(string setPath, string? configPath, TextReader input) =>
 		GuardSync(() =>
