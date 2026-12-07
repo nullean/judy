@@ -49,6 +49,33 @@ public static class StatusReport
 			}
 
 			var triage = cell.Triage!;
+			if (cell.Queries == 0)
+			{
+				health.Add(
+					new Health(
+						cell.Set,
+						cell.Target,
+						"the set has no queries",
+						$"judy import queries LOG --name {ShellWords.Quote(cell.Set)}  (or judy synthesize, to have a model write them)"
+					)
+				);
+				continue;
+			}
+
+			// queries but no rated page: nothing can be scored, and no miss shows. Judging comes first.
+			if (triage.Scorable == 0 && triage.ReturnedHits > 0)
+			{
+				health.Add(
+					new Health(
+						cell.Set,
+						cell.Target,
+						$"none of the {cell.Queries} queries has a relevant page rated, so there is no score yet",
+						$"judy judge {set} --target {target}{config} --dry-run"
+					)
+				);
+				continue;
+			}
+
 			if (cell.GatesFailed > 0)
 				health.Add(new Health(cell.Set, cell.Target, $"{cell.GatesFailed} gate(s) are not met", $"judy run {set} --target {target}{config}"));
 			var stale = triage.In(MissKind.Stale).Count;

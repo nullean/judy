@@ -133,4 +133,49 @@ public class ImprovePlanTests
 
 		steps.Count(s => s.Command == "judy status").Should().Be(1);
 	}
+
+	[Test]
+	public void A_set_with_queries_and_no_rated_page_is_judged_before_anything_else()
+	{
+		var cell = new StatusCell(
+			"wands",
+			"wands.judgements.yaml",
+			"lexical",
+			20,
+			new Dictionary<string, double>(),
+			new TriageResult(0, 0, [], 0, 100, 100),
+			0,
+			0,
+			null
+		);
+
+		var steps = ImprovePlan.Build([cell], new HashSet<string>(), null, null);
+
+		steps[0].Command.Should().Be("judy judge wands.judgements.yaml --target lexical --dry-run");
+		steps[0].Cost.Should().Be(StepCost.Model);
+		steps[0].Why.Should().Contain("no score yet");
+		steps.Select(s => s.Command).Should().NotContain(c => c.StartsWith("judy issues", StringComparison.Ordinal));
+	}
+
+	[Test]
+	public void A_set_with_no_queries_asks_a_person_to_add_some()
+	{
+		var cell = new StatusCell(
+			"empty",
+			"empty.judgements.yaml",
+			"lexical",
+			0,
+			new Dictionary<string, double>(),
+			new TriageResult(0, 0, [], 0, 0, 0),
+			0,
+			0,
+			null
+		);
+
+		var steps = ImprovePlan.Build([cell], new HashSet<string>(), null, null);
+
+		steps[0].Command.Should().StartWith("judy import queries LOG --name empty");
+		steps[0].Cost.Should().Be(StepCost.Person);
+		ImprovePlan.Runnable(steps).Should().BeEmpty();
+	}
 }
