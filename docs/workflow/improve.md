@@ -12,7 +12,7 @@ plan: nothing below has run. Steps marked [model] spend money, so each starts wi
 1. [model] judy judge relevance/blind-questions.judgements.yaml --target full --config relevance/judy.yaml --dry-run
      blind-questions on full: 39 misses have unrated pages above the first relevant one (92% of returned top results are unjudged), so they may be false
 2. [model] judy judge relevance/blind-questions.judgements.yaml --target full --config relevance/judy.yaml --max-calls N
-     after the count looks right; N caps the spend
+     run this once the count above looks right. It sends the model calls; N is the most it may make
 3. [person] judy review relevance/blind-questions.judgements.yaml
      blind-questions on full: 12 model grades are waiting for review
 4. judy issues relevance --config relevance/judy.yaml

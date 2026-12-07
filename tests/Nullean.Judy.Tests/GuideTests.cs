@@ -246,4 +246,45 @@ public class GuideTests
 
 		docs.Asked.Should().BeEmpty();
 	}
+
+	[Test]
+	public async Task Improve_with_no_judgement_set_says_what_to_do_instead_of_failing()
+	{
+		var dir = Project();
+		var text = new StringWriter();
+		var json = new StringWriter();
+
+		(await new JudyCli(text, new StringWriter(), dir, _ => null).ImproveAsync(null, null, null, "text", 1, CancellationToken.None)).Should().Be(
+			ExitCode.Ok
+		);
+		(await new JudyCli(json, new StringWriter(), dir, _ => null).ImproveAsync(null, null, null, "json", 1, CancellationToken.None)).Should().Be(
+			ExitCode.Ok
+		);
+
+		text.ToString().Should().Contain("judy guide").And.Contain("no judgement set yet");
+		json.ToString().Should().Contain("judy guide");
+	}
+
+	[Test]
+	public async Task Init_points_at_the_guide_and_says_when_the_Anthropic_judge_has_no_key()
+	{
+		var dir = Path.Combine(Path.GetTempPath(), "judy-init-" + Guid.NewGuid().ToString("N")[..8]);
+		var mapping = Path.Combine(Path.GetTempPath(), "judy-map-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+		File.WriteAllText(mapping, "{\"docs\":{\"mappings\":{\"properties\":{\"title\":{\"type\":\"text\"},\"body\":{\"type\":\"text\"}}}}}");
+		var output = new StringWriter();
+
+		var code = await new JudyCli(output, new StringWriter(), dir, _ => null).InitAsync(
+			"docs",
+			null,
+			null,
+			"live",
+			mapping,
+			null,
+			false,
+			CancellationToken.None
+		);
+
+		code.Should().Be(ExitCode.Ok);
+		output.ToString().Should().Contain("ANTHROPIC_API_KEY is not set").And.Contain("judy guide");
+	}
 }
