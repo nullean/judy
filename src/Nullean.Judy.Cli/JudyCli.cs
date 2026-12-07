@@ -1601,10 +1601,13 @@ internal sealed class JudyCli(
 			}
 
 			var file = cell["file"]!.GetValue<string>();
-			Write(Path.Combine(candidateDir, file), after.Data.ToYaml());
+			var candidatePath = Path.Combine(candidateDir, file);
+			Write(candidatePath, after.Data.ToYaml());
+			// both sides come from a file: the results file keeps four decimals, and a full-precision candidate would differ from its own baseline
 			var before = ResultsData.Load(Path.Combine(state, "baseline", file));
+			var candidate = ResultsData.Load(candidatePath);
 			var brokeGate = cell["gates_failed"]!.GetValue<int>() == 0 && after.Cell.GatesFailed > 0;
-			changes.Add(new CellChange(set, target, Comparison.Compute(before, after.Data, metric), null, brokeGate));
+			changes.Add(new CellChange(set, target, Comparison.Compute(before, candidate, metric), null, brokeGate));
 		}
 
 		return ((title, metric), changes, candidates);

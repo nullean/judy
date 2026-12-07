@@ -249,6 +249,19 @@ public class CliTests
 	}
 
 	[Test]
+	public async Task Experiment_check_with_no_change_finds_no_difference_even_where_the_metrics_do_not_round_cleanly()
+	{
+		using var s = new Scratch();
+		// the baseline run puts a relevant page at rank 2, so ndcg is 1/log2(3): a number the results file stores rounded
+		await s.Cli().ExperimentAsync("start", "nothing", null, null, ["baseline"], "judy.yaml", "ndcg@5", 2, CancellationToken.None);
+		s.Out.GetStringBuilder().Clear();
+
+		await s.Cli().ExperimentAsync("check", null, null, null, ["baseline"], "judy.yaml", "ndcg@5", 2, CancellationToken.None);
+
+		s.Out.ToString().Should().Contain("0/3/0").And.Contain("0 of 1 cells got significantly better").And.NotContain("WORSE");
+	}
+
+	[Test]
 	public async Task Experiment_check_refuses_a_change_that_breaks_a_gate_and_reject_keeps_the_baselines()
 	{
 		using var s = new Scratch();
