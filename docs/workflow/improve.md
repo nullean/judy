@@ -3,7 +3,7 @@
 Every command in judy answers one question. The hard part is knowing which question to ask next, and in what order: judge
 before you trust a miss, find the biggest problem before you tune, try a change on every set before you keep it. `judy improve`
 reads the state of your project and prints that order. It runs the sets to know the state. It **runs none of the steps** (unless you
-pass [`--run`](#run-the-free-steps---run), which runs only the free ones) and calls no model, so it is safe to run at any time, and it is the right first command for a person who is new to a project or an
+pass [`--run`](#run-the-free-steps), which runs only the free ones) and calls no model, so it is safe to run at any time, and it is the right first command for a person who is new to a project or an
 agent that has just been handed one.
 
 ```text
@@ -52,7 +52,7 @@ When no real misses are left, the plan says to run `status` again and to add que
 An agent can follow the plan to the first `[person]` step and stop there. That is the rule the [agent guide](../howto/agents.md)
 gives: never approve grades, never adopt without a `check`.
 
-## Run the free steps: `--run`
+## Run the free steps
 
 ```sh
 judy improve relevance --config relevance/judy.yaml --run
