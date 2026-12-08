@@ -84,7 +84,7 @@ public class WhyTests
 	{
 		var text = ExplainFormatter.Format(Tree(Body(2)));
 
-		var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+		var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
 		lines[0].Should().Be("2.0000 - max of:");
 		lines[1].Should().Be("  2.0000 - sum of:");
 		lines[2].Should().StartWith("    2.0000 - weight(body:shoes in 3)");
@@ -102,7 +102,7 @@ public class WhyTests
 		collapsed.Should().Contain("parts: boost 2.2000, idf 1.8000, tf 0.5051");
 		collapsed.Should().NotContain("avgdl");
 		full.Should().Contain("avgdl, average length of field").And.Contain("N, total number of documents with field");
-		full.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length.Should().Be(tree.Count);
+		full.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Length.Should().Be(tree.Count);
 	}
 
 	[Test]
@@ -114,7 +114,7 @@ public class WhyTests
 
 		text.Should().Contain("2.0000 - sum of:").And.NotContain("weight(body:shoes");
 		text.Should().Contain("nested nodes hidden");
-		ExplainFormatter.Format(tree, 0).Split('\n', StringSplitOptions.RemoveEmptyEntries).Should().HaveCount(2);
+		ExplainFormatter.Format(tree, 0).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Should().HaveCount(2);
 	}
 
 	private static Gen<ExplainNode> TreeGen(int depth) =>
@@ -130,12 +130,12 @@ public class WhyTests
 			.SelectMany(TreeGen)
 			.Sample(tree =>
 			{
-				var all = ExplainFormatter.Format(tree).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+				var all = ExplainFormatter.Format(tree).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
 				all.Length.Should().Be(tree.Count);
 				all[0].Should().StartWith(ExplainNode.Number(tree.Value));
 				foreach (var limit in new[] { 0, 1, 2 })
 				{
-					var lines = ExplainFormatter.Format(tree, limit).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+					var lines = ExplainFormatter.Format(tree, limit).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
 					// a node at the limit may carry one marker line one level deeper, and nothing is printed below that
 					lines.Max(l => l.Length - l.TrimStart().Length).Should().BeLessThanOrEqualTo((limit + 1) * 2);
 					lines.Count(l => !l.TrimStart().StartsWith("...", StringComparison.Ordinal)).Should().BeLessThanOrEqualTo(tree.Count);
