@@ -23,17 +23,28 @@ public static partial class ClauseDiff
 	public static IReadOnlyDictionary<string, double> Contributions(ExplainNode root)
 	{
 		var map = new Dictionary<string, double>(StringComparer.Ordinal);
-		Collect(root, map);
+		Collect(root, (key, node, _) => map[key] = map.GetValueOrDefault(key) + node.Value);
 		return map;
 	}
 
-	private static void Collect(ExplainNode node, Dictionary<string, double> map)
+	/// <summary>The <c>weight(field:term in N)</c> node of each term clause, by the same clause names as <see cref="Contributions"/>. A repeated clause keeps its first node.</summary>
+	public static IReadOnlyDictionary<string, ExplainNode> WeightNodes(ExplainNode root)
+	{
+		var map = new Dictionary<string, ExplainNode>(StringComparer.Ordinal);
+		Collect(root, (key, node, isWeight) =>
+		{
+			if (isWeight)
+				map.TryAdd(key, node);
+		});
+		return map;
+	}
+
+	private static void Collect(ExplainNode node, Action<string, ExplainNode, bool> visit)
 	{
 		var weight = Weight().Match(node.Description);
 		if (weight.Success)
 		{
-			var key = weight.Groups[1].Value;
-			map[key] = map.GetValueOrDefault(key) + node.Value;
+			visit(weight.Groups[1].Value, node, true);
 			return;
 		}
 
@@ -41,11 +52,7 @@ public static partial class ClauseDiff
 		{
 			// a leaf that is not a term weight, such as a constant score or a function boost; zero leaves ("no matching term") add nothing
 			if (Math.Abs(node.Value) > 0)
-			{
-				var key = node.Description.ReplaceLineEndings(" ").Trim();
-				map[key] = map.GetValueOrDefault(key) + node.Value;
-			}
-
+				visit(node.Description.ReplaceLineEndings(" ").Trim(), node, false);
 			return;
 		}
 
@@ -53,12 +60,12 @@ public static partial class ClauseDiff
 		{
 			var best = node.Details.MaxBy(d => d.Value);
 			if (best is not null)
-				Collect(best, map);
+				Collect(best, visit);
 			return;
 		}
 
 		foreach (var child in node.Details)
-			Collect(child, map);
+			Collect(child, visit);
 	}
 
 	/// <summary>Compares two documents. The clauses that differ come first, by the size of the difference, and at most <paramref name="max"/> are returned.</summary>

@@ -107,6 +107,28 @@ explanation of such a request is thin. A request with no `query` at all, such as
 
 judy does not look at the content of vector or fusion scores. The evidence in the next section covers the matching side.
 
+## A gap that comes from the shards
+
+Elasticsearch computes the BM25 idf of a term for each shard. Two documents on different shards are scored against different
+corpora. The `N` (documents with the field) and `n` (documents with the term) under an idf then differ between the two explanations.
+Part of the gap between the documents comes from where each lives, not from the query.
+
+When the clauses of the two explanations rest on different `N` or `n`, judy prints a note below the clause table:
+
+```text
+Shard statistics differ between the two documents:
+  search_title:cluster: doc N 3219, n 73, idf 3.7799; against N 4276, n 71, idf 4.0913; the idf alone gives against +1.2930 of this clause's +1.2529 gap
+  BM25 computes the idf per shard, so the two documents were probably scored on different shards, and part of the gap comes from where each document lives, not from the query. A search with search_type=dfs_query_then_fetch scores both on global statistics.
+```
+
+The note names each clause, lists the `N`, `n` and idf of both documents, and gives the lead that the idf alone creates. A BM25 clause is
+`boost * idf * tf`, so judy computes this exactly: it is the clause of the compared document, scaled by one minus the ratio of the two
+idf values. The other factors, such as the term frequency, can pull the other way. The idf share can therefore exceed the gap of the
+clause. When the statistics agree, judy prints nothing. The note goes to the model with `--llm`, so the model does not guess at
+corpus sizes.
+
+judy does not set `search_type` on the search. To compare on global statistics, run the search with `search_type=dfs_query_then_fetch`.
+
 ## Evidence for a document that does not match
 
 An explanation shows how a matching document scores. For a document that does not match, judy gathers more evidence, for `dsl` and

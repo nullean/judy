@@ -127,11 +127,18 @@ internal sealed partial class JudyCli
 			}
 
 			string? table = null;
+			string? shardNote = null;
 			if (docTree is not null && againstTree is not null)
 			{
 				table = ClauseDiff.Format(ClauseDiff.Compare(docTree, againstTree), "doc", "against", docTree.Value, againstTree.Value);
 				output.WriteLine("Clauses that score the two differently (against minus doc):");
 				output.Write(Indent(table));
+				shardNote = ShardStats.Note(docTree, againstTree);
+				if (shardNote is not null)
+				{
+					output.WriteLine();
+					output.Write(Indent(shardNote));
+				}
 			}
 
 			string? evidence = null;
@@ -175,7 +182,8 @@ internal sealed partial class JudyCli
 				table,
 				notes,
 				await IndexInfoAsync(target, noIndexInfo, cancellationToken).ConfigureAwait(false),
-				evidence
+				evidence,
+				shardNote
 			);
 			if (dryRun)
 			{
