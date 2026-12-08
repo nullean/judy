@@ -59,3 +59,8 @@ assumptions to verify".
 | `--dry-run` | say how many queries and characters would be sent, and send nothing |
 | `--no-index-info` | leave the mapping and settings out |
 | `--provider`, `--model` | the LLM, overriding `judge:` in `judy.yaml` |
+
+## One query and one document
+
+`diagnose` reads the worst queries. When you already know the query and the document, [`judy why`](why.md) is the sharper tool. It
+asks Elasticsearch `_explain` for that document and for the result above it, and it shows which clause gives the lead.

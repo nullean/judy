@@ -7,8 +7,18 @@ using Nullean.Judy.Targets;
 namespace Nullean.Judy.Elasticsearch;
 
 /// <summary>A Query DSL template run against an index. judy renders and sends the request, so it always knows what was sent.</summary>
-public sealed class DslTarget(string name, EsClient client, string index, JsonNode template, DocFields fields) : ISearchTarget, IDocLookup, IIndexInfo
+public sealed class DslTarget(
+	string name,
+	EsClient client,
+	string index,
+	JsonNode template,
+	DocFields fields
+) : ISearchTarget, IDocLookup, IIndexInfo, IDocExplain
 {
+	/// <inheritdoc />
+	public Task<DocExplanation> ExplainAsync(JsonNode query, string docId, CancellationToken cancellationToken) =>
+		EsExplain.ExplainAsync(client, index, fields, query, docId, cancellationToken);
+
 	/// <inheritdoc />
 	public string Name { get; } = name;
 
@@ -114,7 +124,7 @@ public sealed record DerivedTemplate(string Index, string Template);
 /// <c>"retries":[{...}]</c>: the requests the search sends after the first when a page comes back empty. judy runs them in order
 /// until one returns hits, and scores and records the last one it ran.
 /// </summary>
-public sealed class BuilderTarget : ISearchTarget, IIndexInfo, IDocLookup
+public sealed class BuilderTarget : ISearchTarget, IIndexInfo, IDocLookup, IDocExplain
 {
 	private readonly string _name;
 	private readonly EsClient _client;
@@ -217,6 +227,16 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo, IDocLookup
 			["query"] = new JsonObject { ["terms"] = new JsonObject { [_fields.Id] = new JsonArray([.. ids.Select(i => (JsonNode?)JsonValue.Create(i))]) } },
 		};
 		return (await EsExecutor.RunDslAsync(_client, index, body, ids.Count, _fields, cancellationToken).ConfigureAwait(false)).Hits;
+	}
+
+	/// <inheritdoc />
+	/// <remarks>The index is the one the builder names for a stand-in query, else the target's default, as for <see cref="LookupAsync"/>.</remarks>
+	public async Task<DocExplanation> ExplainAsync(JsonNode query, string docId, CancellationToken cancellationToken)
+	{
+		var answer = await AnswerAsync(new SearchRequest(StandInQuery, 1, new Dictionary<string, string>()), cancellationToken).ConfigureAwait(false);
+		var index = answer["index"]?.GetValue<string>() ?? _defaultIndex ??
+			throw new InvalidOperationException($"{_name} names no index, so a document cannot be explained.");
+		return await EsExplain.ExplainAsync(_client, index, _fields, query, docId, cancellationToken).ConfigureAwait(false);
 	}
 
 	private async Task<JsonObject> AnswerAsync(SearchRequest request, CancellationToken cancellationToken)

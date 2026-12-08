@@ -1,5 +1,6 @@
 using Nullean.Argh;
 using Nullean.Judy.Cli;
+using Nullean.Judy.Explain;
 
 var app = new ArghApp();
 app.Map<JudyCommands>();
@@ -470,6 +471,45 @@ namespace Nullean.Judy.Cli
 					CancellationToken.None,
 					noIndexInfo
 				)
+				.ConfigureAwait(false);
+
+		/// <summary>
+		/// Say why a document is not the top result for a query, or does not appear at all. It runs the one query, takes the query of the request
+		/// the target sent, and calls Elasticsearch _explain for the document and for the result above it. It prints both trees and the clauses
+		/// that score them differently. A model reads them only with --llm. Works on dsl and builder targets.
+		/// </summary>
+		/// <param name="set">The judgement set.</param>
+		/// <param name="target">The target to run: a dsl or builder target.</param>
+		/// <param name="query">The id of the judged query to look at.</param>
+		/// <param name="doc">The document that ranks too low or is missing. Defaults to the best-judged relevant document that is not the top result.</param>
+		/// <param name="against">The document to compare it with. Defaults to the top result.</param>
+		/// <param name="depth">The deepest level of each explanation to print. The root is level 0.</param>
+		/// <param name="full">Print every node of the explanations, with no collapsing and no depth limit.</param>
+		/// <param name="llm">Have a model read the explanations and propose a change. Sends the request, both explanations and the index summary to it. Writes {set}.{target}.why.md.</param>
+		/// <param name="noIndexInfo">With --llm, do not send the index mapping and settings.</param>
+		/// <param name="provider">anthropic, openai or eis, overriding the configuration.</param>
+		/// <param name="model">The model, overriding the configuration.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="output">The folder for the model's answer. Defaults to the set's folder.</param>
+		/// <param name="dryRun">With --llm, say what would be sent, and send nothing.</param>
+		public static async Task<int> Why(
+			[Argument] string set,
+			string target,
+			string query,
+			string? doc = null,
+			string? against = null,
+			int depth = ExplainFormatter.DefaultDepth,
+			bool full = false,
+			bool llm = false,
+			bool noIndexInfo = false,
+			string? provider = null,
+			string? model = null,
+			string? config = null,
+			string? output = null,
+			bool dryRun = false
+		) =>
+			await Cli()
+				.WhyAsync(set, target, config, query, doc, against, depth, full, llm, noIndexInfo, provider, model, output, dryRun, CancellationToken.None)
 				.ConfigureAwait(false);
 
 		/// <summary>

@@ -1,6 +1,6 @@
 ---
 name: improving-search
-description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (guide, init, import queries, add, synthesize, status, improve, issues, run, triage, judge, review, diagnose, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
+description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (guide, init, import queries, add, synthesize, status, improve, issues, run, triage, judge, review, diagnose, why, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
 ---
 
 # Improve a search with judy
@@ -32,7 +32,9 @@ judy measures a search against judged queries and shows what to fix. Follow the 
    pages and the model labels a page two targets return once. Then ask the person to run `judy review SET`: it is interactive, and a model grade does not count until a
    person approves it. Triage again.
 5. **Diagnose real misses only** (not retrieved, ranked low): `judy diagnose SET --target T --query ID --dry-run`, then without
-   `--dry-run`. The report is a lead. Check each claim against the request and the code before acting on it.
+   `--dry-run`. The report is a lead. Check each claim against the request and the code before acting on it. For one query and one
+   document, `judy why SET --target T --query ID [--doc DOC]` prints Elasticsearch's `_explain` for that document and for the top result,
+   and the clauses that differ. It needs no model. Add `--llm` (after `--dry-run`) for a model's reading, which is also a lead.
 6. **Change one thing**, then `judy compare BASELINE.results.yaml T --set SET`. Read better/same/worse, `most regressed`, and `p`.
    Repeat on every other set and path. If `judged@k` fell, judge and compare again.
 
@@ -80,8 +82,8 @@ judy measures a search against judged queries and shows what to fix. Follow the 
 | stale | the page is not in the index: fix the set or the content |
 | pending review | the person runs `judy review` (free) |
 | unjudged above | `judy judge`, then `judy review`, then triage again |
-| not retrieved | a matching problem: `judy diagnose`; look at fields, analysis, synonyms |
-| ranked low | a ranking problem: `judy diagnose`; look at weights, boosts, fusion |
+| not retrieved | a matching problem: `judy diagnose`, or `judy why --query ID --doc DOC` for one page (it says "not in the index" or "does not match"); look at fields, analysis, synonyms |
+| ranked low | a ranking problem: `judy diagnose`, or `judy why` for the clause that gives the top result its lead; look at weights, boosts, fusion |
 
 ## `suggest`
 
