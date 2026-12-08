@@ -82,7 +82,7 @@ public class WhyTests
 	[Test]
 	public void Values_print_with_four_decimals_and_the_tree_is_indented_two_spaces_a_level()
 	{
-		var text = ExplainFormatter.Format(Tree(Body(2)), full: true);
+		var text = ExplainFormatter.Format(Tree(Body(2)));
 
 		var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 		lines[0].Should().Be("2.0000 - max of:");
@@ -92,12 +92,12 @@ public class WhyTests
 	}
 
 	[Test]
-	public void The_default_view_collapses_a_term_score_to_its_parts_and_full_shows_every_node()
+	public void The_default_view_shows_every_node_and_collapse_shows_a_term_score_as_its_parts()
 	{
 		var tree = Tree(Body(2));
 
-		var collapsed = ExplainFormatter.Format(tree);
-		var full = ExplainFormatter.Format(tree, full: true);
+		var collapsed = ExplainFormatter.Format(tree, collapse: true);
+		var full = ExplainFormatter.Format(tree);
 
 		collapsed.Should().Contain("parts: boost 2.2000, idf 1.8000, tf 0.5051");
 		collapsed.Should().NotContain("avgdl");
@@ -123,14 +123,14 @@ public class WhyTests
 			: Gen.Select(Gen.Double[0, 10], TreeGen(depth - 1).List[0, 3], (v, kids) => new ExplainNode(v, "sum of:", kids));
 
 	[Test]
-	public void Property_full_prints_every_node_and_a_depth_limit_never_prints_below_the_limit()
+	public void Property_the_default_prints_every_node_and_a_depth_limit_never_prints_below_the_limit()
 	{
 		Gen
 			.Int[0, 4]
 			.SelectMany(TreeGen)
 			.Sample(tree =>
 			{
-				var all = ExplainFormatter.Format(tree, full: true).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+				var all = ExplainFormatter.Format(tree).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 				all.Length.Should().Be(tree.Count);
 				all[0].Should().StartWith(ExplainNode.Number(tree.Value));
 				foreach (var limit in new[] { 0, 1, 2 })
@@ -455,8 +455,8 @@ public class WhyTests
 		ISearchTarget target,
 		string? doc = null,
 		string? against = null,
-		int depth = 6,
-		bool full = false,
+		int? depth = null,
+		bool collapse = false,
 		bool llm = false,
 		bool noIndexInfo = false,
 		bool dryRun = false,
@@ -470,7 +470,7 @@ public class WhyTests
 			doc,
 			against,
 			depth,
-			full,
+			collapse,
 			llm,
 			noIndexInfo,
 			null,
@@ -595,19 +595,19 @@ public class WhyTests
 	}
 
 	[Test]
-	public async Task Depth_and_full_change_how_much_of_the_tree_prints()
+	public async Task Depth_and_collapse_shorten_the_tree_and_the_default_prints_all_of_it()
 	{
 		using var s1 = new Scratch();
 		using var s2 = new Scratch();
 		using var s3 = new Scratch();
 
 		await Why(s1, new Explaining(["/bad", "/ok"], Table()), "/ok", depth: 0);
-		await Why(s2, new Explaining(["/bad", "/ok"], Table()), "/ok");
-		await Why(s3, new Explaining(["/bad", "/ok"], Table()), "/ok", full: true);
+		await Why(s2, new Explaining(["/bad", "/ok"], Table()), "/ok", collapse: true);
+		await Why(s3, new Explaining(["/bad", "/ok"], Table()), "/ok");
 
 		s1.Out.ToString().Should().Contain("nested nodes hidden").And.NotContain("weight(body:shoes");
 		s2.Out.ToString().Should().Contain("parts: boost").And.NotContain("avgdl");
-		s3.Out.ToString().Should().Contain("avgdl, average length of field");
+		s3.Out.ToString().Should().Contain("avgdl, average length of field").And.NotContain("parts:").And.NotContain("nested nodes hidden");
 	}
 
 	[Test]
@@ -693,7 +693,7 @@ public class WhyTests
 			"nope",
 			null,
 			null,
-			6,
+			null,
 			false,
 			false,
 			false,

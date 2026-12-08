@@ -1,6 +1,5 @@
 using Nullean.Argh;
 using Nullean.Judy.Cli;
-using Nullean.Judy.Explain;
 
 var app = new ArghApp();
 app.Map<JudyCommands>();
@@ -483,8 +482,8 @@ namespace Nullean.Judy.Cli
 		/// <param name="query">The id of the judged query to look at.</param>
 		/// <param name="doc">The document that ranks too low or is missing. Defaults to the best-judged relevant document that is not the top result.</param>
 		/// <param name="against">The document to compare it with. Defaults to the top result.</param>
-		/// <param name="depth">The deepest level of each explanation to print. The root is level 0.</param>
-		/// <param name="full">Print every node of the explanations, with no collapsing and no depth limit.</param>
+		/// <param name="depth">Print each explanation only down to this level. The root is level 0. Without it, every level prints.</param>
+		/// <param name="collapse">Show the boost, idf and tf of each BM25 term score on one line instead of as a subtree.</param>
 		/// <param name="llm">Have a model read the explanations and propose a change. Sends the request, both explanations and the index summary to it. Writes {set}.{target}.why.md.</param>
 		/// <param name="noIndexInfo">With --llm, do not send the index mapping and settings.</param>
 		/// <param name="provider">anthropic, openai or eis, overriding the configuration.</param>
@@ -498,8 +497,8 @@ namespace Nullean.Judy.Cli
 			string query,
 			string? doc = null,
 			string? against = null,
-			int depth = ExplainFormatter.DefaultDepth,
-			bool full = false,
+			int? depth = null,
+			bool collapse = false,
 			bool llm = false,
 			bool noIndexInfo = false,
 			string? provider = null,
@@ -509,7 +508,7 @@ namespace Nullean.Judy.Cli
 			bool dryRun = false
 		) =>
 			await Cli()
-				.WhyAsync(set, target, config, query, doc, against, depth, full, llm, noIndexInfo, provider, model, output, dryRun, CancellationToken.None)
+				.WhyAsync(set, target, config, query, doc, against, depth, collapse, llm, noIndexInfo, provider, model, output, dryRun, CancellationToken.None)
 				.ConfigureAwait(false);
 
 		/// <summary>

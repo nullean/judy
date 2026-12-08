@@ -20,8 +20,8 @@ internal sealed partial class JudyCli
 		string queryId,
 		string? docId,
 		string? againstId,
-		int depth,
-		bool full,
+		int? depth,
+		bool collapse,
 		bool llm,
 		bool noIndexInfo,
 		string? provider,
@@ -109,8 +109,8 @@ internal sealed partial class JudyCli
 				output.WriteLine("against: the search returned no hits");
 			output.WriteLine();
 
-			var docText = docTree is null ? null : ExplainFormatter.Format(docTree, depth, full);
-			var againstText = againstTree is null ? null : ExplainFormatter.Format(againstTree, depth, full);
+			var docText = docTree is null ? null : ExplainFormatter.Format(docTree, depth, collapse);
+			var againstText = againstTree is null ? null : ExplainFormatter.Format(againstTree, depth, collapse);
 			if (docText is not null)
 			{
 				output.WriteLine($"Explanation for {wantedId}:");

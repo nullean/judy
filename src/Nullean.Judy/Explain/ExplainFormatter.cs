@@ -5,30 +5,27 @@ namespace Nullean.Judy.Explain;
 /// <summary>Prints an <c>_explain</c> tree as indented lines of <c>value - description</c>.</summary>
 public static class ExplainFormatter
 {
-	/// <summary>The depth shown by default. The root is depth 0.</summary>
-	public const int DefaultDepth = 6;
-
 	/// <summary>
-	/// Prints the tree. Unless <paramref name="full"/> is set, a BM25 <c>score(...)</c> node shows its parts (boost, idf, tf) on one line instead of
-	/// as a subtree, and nodes below <paramref name="maxDepth"/> are replaced by a line that counts them.
+	/// Prints every node of the tree. With <paramref name="collapse"/>, a BM25 <c>score(...)</c> node shows its parts (boost, idf, tf) on one
+	/// line instead of as a subtree. With <paramref name="maxDepth"/>, nodes below that level are replaced by a line that counts them.
 	/// </summary>
 	/// <param name="root">The tree.</param>
-	/// <param name="maxDepth">The deepest level printed; the root is level 0. Ignored when <paramref name="full"/> is set.</param>
-	/// <param name="full">Print every node.</param>
-	public static string Format(ExplainNode root, int maxDepth = DefaultDepth, bool full = false)
+	/// <param name="maxDepth">The deepest level printed; the root is level 0. Null prints every level.</param>
+	/// <param name="collapse">Show the parts of a BM25 term score on one line.</param>
+	public static string Format(ExplainNode root, int? maxDepth = null, bool collapse = false)
 	{
 		var sb = new StringBuilder();
-		Write(sb, root, 0, maxDepth, full);
+		Write(sb, root, 0, maxDepth, collapse);
 		return sb.ToString();
 	}
 
-	private static void Write(StringBuilder sb, ExplainNode node, int level, int maxDepth, bool full)
+	private static void Write(StringBuilder sb, ExplainNode node, int level, int? maxDepth, bool collapse)
 	{
 		var indent = new string(' ', level * 2);
 		sb.Append(indent).Append(ExplainNode.Number(node.Value)).Append(" - ").AppendLine(Clean(node.Description));
 		if (node.Details.Count == 0)
 			return;
-		if (!full && IsScore(node))
+		if (collapse && IsScore(node))
 		{
 			sb
 				.Append(indent)
@@ -37,14 +34,14 @@ public static class ExplainFormatter
 			return;
 		}
 
-		if (!full && level >= maxDepth)
+		if (maxDepth is { } limit && level >= limit)
 		{
-			sb.Append(indent).Append("  ... ").Append(node.Count - 1).AppendLine(" nested nodes hidden (--depth or --full shows them)");
+			sb.Append(indent).Append("  ... ").Append(node.Count - 1).AppendLine(" nested nodes hidden (a larger --depth shows them)");
 			return;
 		}
 
 		foreach (var child in node.Details)
-			Write(sb, child, level + 1, maxDepth, full);
+			Write(sb, child, level + 1, maxDepth, collapse);
 	}
 
 	/// <summary>A BM25 term score: <c>score(freq=...), computed as boost * idf * tf from:</c>.</summary>

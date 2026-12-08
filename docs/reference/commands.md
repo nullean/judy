@@ -331,8 +331,8 @@ explanations and the clauses that score the two differently. It needs no model. 
 | `--query <id>` | **required.** The judged query to look at |
 | `--doc <id>` | the document that ranks too low or is missing. It defaults to the best-judged relevant document that is not the top result |
 | `--against <id>` | the document to compare it with. It defaults to the top result |
-| `--depth <n>` | the deepest level of each explanation to print (default 6). The root is level 0 |
-| `--full` | print every node, with no collapsing and no depth limit |
+| `--depth <n>` | print each explanation only down to level `n`. The root is level 0. Without it, every level prints |
+| `--collapse` | show the boost, idf and tf of each BM25 term score on one line. Without it, every node prints |
 | `--llm` | have a model read the explanations and propose a change. It writes `{set}.{target}.why.md` |
 | `--dry-run` | with `--llm`, say how many characters would be sent, and send nothing |
 | `--no-index-info` | with `--llm`, do not send the index mapping and settings |

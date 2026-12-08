@@ -38,7 +38,16 @@ Explanation for /shoes/red:
     2.0000 - sum of:
       2.0000 - weight(body:shoes in 3) [PerFieldSimilarity], result of:
         2.0000 - score(freq=1.0), computed as boost * idf * tf from:
-          parts: boost 2.2000, idf 1.8000, tf 0.5051
+          2.2000 - boost
+          1.8000 - idf, computed as log(1 + (N - n + 0.5) / (n + 0.5)) from:
+            3.0000 - n, number of documents containing term
+            40.0000 - N, total number of documents with field
+          0.5051 - tf, computed as freq / (freq + k1 * (1 - b + b * dl / avgdl)) from:
+            1.0000 - freq, occurrences of term within document
+            1.2000 - k1, term saturation parameter
+            0.7500 - b, length normalization parameter
+            12.0000 - dl, length of field
+            30.0000 - avgdl, average length of field
 Explanation for /shoes/blue:
   7.0000 - sum of:
     4.0000 - weight(title:shoes^2.0 in 3) [PerFieldSimilarity], result of:
@@ -59,8 +68,10 @@ The report has four parts:
 - **The clauses that differ.** judy adds up the term clauses in each tree and lists the largest gaps. In the example, the title clause gives the top result its lead.
 - **The next step.** The last line says what to run.
 
-The default view collapses a BM25 term score to one `parts:` line with its boost, idf and tf. It stops at `--depth` levels
-(6 by default) and counts the nodes it hides. `--full` prints every node.
+By default judy prints every node of each tree, so no detail is hidden. Two options shorten a long tree:
+
+- `--collapse` shows the boost, idf and tf of each BM25 term score on one `parts:` line.
+- `--depth <n>` prints only the first `n` levels, with the root at level 0. It counts the nodes it hides.
 
 ## Which documents
 
