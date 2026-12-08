@@ -3,6 +3,16 @@
 `judy guide` is not only for a first run. Run it on a project that already has `judy.yaml` and graded sets, and it starts at the
 step that matters now.
 
+## Answers and defaults
+
+Press Enter to accept the default. Every yes or no defaults to yes, so Enter moves you forward. Each question that spends a model call or
+sends a question to the Elastic docs says what it does first, and `n` sends nothing.
+
+The guide trims what you type and checks it. For the index it lists the aliases and indices of your cluster to pick from (filter by
+typing), and asks again when a name does not exist. When `ES_URL` and `ES_API_KEY` are set, it uses them and does not ask.
+
+With `--no-input`, a question that spends, or that sends text outside your machine, or that changes your request, is answered **no**.
+
 ## Which step it starts at
 
 judy reads the files in the folder. It does not trust `.judy/guide.yaml` over them.

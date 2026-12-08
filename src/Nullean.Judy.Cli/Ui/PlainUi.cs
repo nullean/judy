@@ -27,6 +27,16 @@ internal sealed class PlainUi(TextWriter output, TextReader input, bool interact
 	public void Say(string text) => output.WriteLine(text);
 
 	/// <inheritdoc />
+	public void Panel(string title, string body)
+	{
+		output.WriteLine();
+		output.WriteLine(title);
+		foreach (var line in body.Split('\n'))
+			output.WriteLine("  " + line);
+		output.WriteLine();
+	}
+
+	/// <inheritdoc />
 	public void Warn(string text) => output.WriteLine("warning: " + text);
 
 	/// <inheritdoc />
@@ -53,17 +63,57 @@ internal sealed class PlainUi(TextWriter output, TextReader input, bool interact
 	}
 
 	/// <inheritdoc />
-	public Task<string> AskAsync(string question, string? fallback, CancellationToken cancellationToken)
+	public async Task<string> AskAsync(string question, string? fallback, CancellationToken cancellationToken, Func<string, Task<string?>>? validate = null)
 	{
-		output.Write(fallback is null ? $"{question} " : $"{question} [{fallback}] ");
-		var answer = ReadAnswer();
-		if (answer is null)
-			output.WriteLine();
-		return Task.FromResult(string.IsNullOrEmpty(answer) ? fallback ?? "" : answer);
+		while (true)
+		{
+			output.Write(fallback is null ? $"{question} " : $"{question} [{fallback}] ");
+			var answer = ReadAnswer();
+			if (answer is null)
+				output.WriteLine();
+			var value = string.IsNullOrEmpty(answer) ? fallback ?? "" : answer;
+			if (answer is null || validate is null || value.Length == 0)
+				return value;
+			var problem = await validate(value).ConfigureAwait(false);
+			if (problem is null)
+				return value;
+			output.WriteLine(problem);
+		}
 	}
 
 	/// <inheritdoc />
-	public Task<bool> ConfirmAsync(string question, bool fallback, CancellationToken cancellationToken)
+	public async Task<string> PickOrAskAsync(
+		string question,
+		IReadOnlyList<string> candidates,
+		string? fallback,
+		CancellationToken cancellationToken,
+		Func<string, Task<string?>>? validate = null
+	)
+	{
+		if (candidates.Count > 0)
+		{
+			output.WriteLine("Some you may mean:");
+			for (var i = 0; i < Math.Min(candidates.Count, 9); i++)
+				output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {i + 1}) {candidates[i]}"));
+			output.WriteLine("Type a number, or a name.");
+		}
+
+		var shown = Math.Min(candidates.Count, 9);
+
+		string Resolve(string answer) =>
+			int.TryParse(answer, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= shown ? candidates[n - 1] : answer;
+
+		var picked = await AskAsync(
+			question,
+			fallback,
+			cancellationToken,
+			async answer => validate is null ? null : await validate(Resolve(answer)).ConfigureAwait(false)
+		).ConfigureAwait(false);
+		return Resolve(picked);
+	}
+
+	/// <inheritdoc />
+	public Task<bool> ConfirmAsync(string question, bool fallback, CancellationToken cancellationToken, bool spends = false)
 	{
 		while (true)
 		{
@@ -72,7 +122,8 @@ internal sealed class PlainUi(TextWriter output, TextReader input, bool interact
 			if (answer is null)
 			{
 				output.WriteLine();
-				return Task.FromResult(fallback);
+				// nobody answered: a step that spends is never taken on a default
+				return Task.FromResult(!spends && fallback);
 			}
 
 			if (answer.Length == 0)

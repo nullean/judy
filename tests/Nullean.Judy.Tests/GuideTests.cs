@@ -328,7 +328,7 @@ public class GuideTests
 		);
 
 		code.Should().Be(ExitCode.Ok);
-		output.ToString().Should().Contain("I need an index name");
+		output.ToString().Should().Contain("are not set").And.Contain("Nothing was written");
 		docs.Asked.Should().BeEmpty();
 		File.Exists(Path.Combine(dir, "judy.yaml")).Should().BeFalse();
 	}
