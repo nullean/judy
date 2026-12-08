@@ -13,8 +13,12 @@ public sealed class DslTarget(
 	string index,
 	JsonNode template,
 	DocFields fields
-) : ISearchTarget, IDocLookup, IIndexInfo, IDocExplain
+) : ISearchTarget, IDocLookup, IIndexInfo, IDocExplain, IDocEvidence
 {
+	/// <inheritdoc />
+	public Task<string> GatherAsync(JsonNode query, DocExplanation? doc, EvidenceOptions options, CancellationToken cancellationToken) =>
+		EsEvidence.GatherAsync(client, index, query, doc, options, cancellationToken);
+
 	/// <inheritdoc />
 	public Task<DocExplanation> ExplainAsync(JsonNode query, string docId, CancellationToken cancellationToken) =>
 		EsExplain.ExplainAsync(client, index, fields, query, docId, cancellationToken);
@@ -124,7 +128,7 @@ public sealed record DerivedTemplate(string Index, string Template);
 /// <c>"retries":[{...}]</c>: the requests the search sends after the first when a page comes back empty. judy runs them in order
 /// until one returns hits, and scores and records the last one it ran.
 /// </summary>
-public sealed class BuilderTarget : ISearchTarget, IIndexInfo, IDocLookup, IDocExplain
+public sealed class BuilderTarget : ISearchTarget, IIndexInfo, IDocLookup, IDocExplain, IDocEvidence
 {
 	private readonly string _name;
 	private readonly EsClient _client;
@@ -227,6 +231,15 @@ public sealed class BuilderTarget : ISearchTarget, IIndexInfo, IDocLookup, IDocE
 			["query"] = new JsonObject { ["terms"] = new JsonObject { [_fields.Id] = new JsonArray([.. ids.Select(i => (JsonNode?)JsonValue.Create(i))]) } },
 		};
 		return (await EsExecutor.RunDslAsync(_client, index, body, ids.Count, _fields, cancellationToken).ConfigureAwait(false)).Hits;
+	}
+
+	/// <inheritdoc />
+	public async Task<string> GatherAsync(JsonNode query, DocExplanation? doc, EvidenceOptions options, CancellationToken cancellationToken)
+	{
+		var answer = await AnswerAsync(new SearchRequest(StandInQuery, 1, new Dictionary<string, string>()), cancellationToken).ConfigureAwait(false);
+		var index = answer["index"]?.GetValue<string>() ?? _defaultIndex ??
+			throw new InvalidOperationException($"{_name} names no index, so evidence cannot be gathered.");
+		return await EsEvidence.GatherAsync(_client, index, query, doc, options, cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />

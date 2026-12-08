@@ -491,6 +491,8 @@ namespace Nullean.Judy.Cli
 		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
 		/// <param name="output">The folder for the model's answer. Defaults to the set's folder.</param>
 		/// <param name="dryRun">With --llm, say what would be sent, and send nothing.</param>
+		/// <param name="noAnalyze">Skip the evidence calls _analyze, _termvectors and _validate/query. Query rules and synonym sets are still checked when the request or index names them.</param>
+		/// <param name="maxFields">The most fields to run _analyze on.</param>
 		public static async Task<int> Why(
 			[Argument] string set,
 			string target,
@@ -505,10 +507,30 @@ namespace Nullean.Judy.Cli
 			string? model = null,
 			string? config = null,
 			string? output = null,
-			bool dryRun = false
+			bool dryRun = false,
+			bool noAnalyze = false,
+			int maxFields = 4
 		) =>
 			await Cli()
-				.WhyAsync(set, target, config, query, doc, against, depth, collapse, llm, noIndexInfo, provider, model, output, dryRun, CancellationToken.None)
+				.WhyAsync(
+					set,
+					target,
+					config,
+					query,
+					doc,
+					against,
+					depth,
+					collapse,
+					llm,
+					noIndexInfo,
+					provider,
+					model,
+					output,
+					dryRun,
+					CancellationToken.None,
+					noAnalyze,
+					maxFields
+				)
 				.ConfigureAwait(false);
 
 		/// <summary>

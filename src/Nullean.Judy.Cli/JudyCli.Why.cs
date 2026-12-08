@@ -28,10 +28,14 @@ internal sealed partial class JudyCli
 		string? model,
 		string? outputDirectory,
 		bool dryRun,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool noAnalyze = false,
+		int maxFields = 4
 	) =>
 		await Guard(async () =>
 		{
+			if (maxFields < 1)
+				throw new FormatException("--max-fields must be 1 or more.");
 			if (depth < 0)
 				throw new FormatException("--depth must be 0 or more.");
 			var (config, set, _) = Load(setPath, configPath);
@@ -130,6 +134,24 @@ internal sealed partial class JudyCli
 				output.Write(Indent(table));
 			}
 
+			string? evidence = null;
+			if (target is IDocEvidence gatherer)
+			{
+				evidence = (await gatherer.GatherAsync(
+					explainable.Query,
+					docExplanation,
+					new EvidenceOptions(!noAnalyze, maxFields),
+					cancellationToken
+				).ConfigureAwait(false)).TrimEnd();
+				if (evidence.Length > 0)
+				{
+					output.WriteLine("Evidence for the wanted document:");
+					output.Write(Indent(evidence + "\n"));
+				}
+				else
+					evidence = null;
+			}
+
 			if (!llm)
 			{
 				Next(
@@ -152,7 +174,8 @@ internal sealed partial class JudyCli
 				againstText,
 				table,
 				notes,
-				await IndexInfoAsync(target, noIndexInfo, cancellationToken).ConfigureAwait(false)
+				await IndexInfoAsync(target, noIndexInfo, cancellationToken).ConfigureAwait(false),
+				evidence
 			);
 			if (dryRun)
 			{

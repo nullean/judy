@@ -34,7 +34,7 @@ judy measures a search against judged queries and shows what to fix. Follow the 
 5. **Diagnose real misses only** (not retrieved, ranked low): `judy diagnose SET --target T --query ID --dry-run`, then without
    `--dry-run`. The report is a lead. Check each claim against the request and the code before acting on it. For one query and one
    document, `judy why SET --target T --query ID [--doc DOC]` prints Elasticsearch's `_explain` for that document and for the top result,
-   and the clauses that differ. It needs no model. Add `--llm` (after `--dry-run`) for a model's reading, which is also a lead.
+   and the clauses that differ. For a page that does not match it also shows the analyzed query tokens against the page's indexed terms, the Lucene rewrite, query rules and synonyms (`--no-analyze` skips the extra calls). It needs no model. Add `--llm` (after `--dry-run`) for a model's reading, which is also a lead.
 6. **Change one thing**, then `judy compare BASELINE.results.yaml T --set SET`. Read better/same/worse, `most regressed`, and `p`.
    Repeat on every other set and path. If `judged@k` fell, judge and compare again.
 
