@@ -41,10 +41,12 @@ judy asks for five things:
 
 It writes `judy.yaml` and keeps your answers in `.judy/guide.yaml`.
 
-With a static request, judy can also ask the Elastic documentation for a good first request. It shows you the exact question first
-and asks before it sends it. The question names nothing of your project: not the index, not a field, not a query, not the cluster.
-If the docs are down, or the draft cannot run, judy keeps the starter request and says so. The starter stays on disk as
-`queries/lexical.starter.json`.
+With a static request, judy drafts a better first request. It ships with a few proven recipes: a title boost, typo tolerance, a phrase
+boost, a semantic search and a hybrid search. The judge model you chose writes a draft from the recipes and your brief. You see the
+draft and accept or refuse it. The starter stays on disk as `queries/lexical.starter.json`. If the draft cannot run, judy keeps the starter.
+
+Optionally, judy can add advice from the Elastic documentation. It shows you the one general question first and asks before it
+sends it. The question names nothing of your project. If the docs are down, judy goes on with its own recipes.
 
 ### 2. Queries
 
@@ -67,9 +69,9 @@ approved grades count. To trust the model in bulk, see [Trust the model's labels
 judy scores your queries, and tells you what to try next. It runs the free steps for you. It stops before a step that spends model calls
 or needs you.
 
-When the Elastic docs are allowed, judy can also ask them for other ways to write the request, run each beside your current request on
-your graded queries, and show whether it is better on queries the model did not see. See
-[Try request ideas from the Elastic docs](../howto/use-the-guide.md#try-alternatives-from-the-elastic-docs).
+judy can also try other ways to write the request. The judge model proposes alternatives from judy's recipes, judy runs each beside your
+current request on your graded queries, and shows whether it is better on queries the model did not see. See
+[Try request ideas](../howto/use-the-guide.md#try-alternatives).
 
 ## What it writes
 

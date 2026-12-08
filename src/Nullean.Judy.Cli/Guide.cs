@@ -357,37 +357,25 @@ internal sealed partial class JudyCli
 
 	internal async Task GuideDocsRequestAsync(IUi ui, IElasticDocs docs, string folder, GuideState state, CancellationToken cancellationToken)
 	{
-		if (state.DocsAllowed is false)
-			return;
-		ui.Panel(
-			"Start from Elastic's own advice?",
-			"Why: judy does not know how your index is best searched. Elastic's documentation does, so the first request can start from its advice instead of a bare template.\n" +
-				"Sent: this one general question, and nothing else:\n  " + DocsQuestions[0] + "\n" +
-				"Not sent: your index, fields, queries, brief or cluster.\n" +
-				"You get: a draft request that you accept or refuse. Your starter request is kept either way.\n" +
-				"Optional: answer n and the starter request stays."
-		);
-		if (!await ui.ConfirmAsync("Ask the Elastic docs?", true, cancellationToken, spends: true).ConfigureAwait(false))
-		{
-			(state with { DocsAllowed = false }).Save(folder);
-			ui.Hint("I keep the starter request. Run judy guide again if you change your mind: delete the docs line in .judy/guide.yaml.");
-			return;
-		}
-
-		state = state with { DocsAllowed = true };
-		state.Save(folder);
-		var answer = await ui.WorkAsync("Asking the Elastic docs", () => docs.AskAsync(DocsQuestions[0], cancellationToken)).ConfigureAwait(false);
-		if (!answer.Available || string.IsNullOrWhiteSpace(answer.Value))
-		{
-			ui.Warn($"The Elastic docs did not answer ({answer.Unavailable ?? "empty answer"}). I keep the starter request; it works without them.");
-			return;
-		}
-
-		if (answer.Partial)
-			ui.Warn("The answer was cut short. I use what arrived.");
 		var templatePath = Path.Combine(folder, "queries", "lexical.json");
 		if (!File.Exists(templatePath))
 			return;
+		ui.Panel(
+			"A better first request",
+			"judy ships with a few proven ways to write a search request (a title boost, typo tolerance, a semantic or hybrid search).\n" +
+				"The judge model you chose drafts a first request from them and your brief. Nothing leaves your machine for that, except what the judge model gets.\n" +
+				"You see the draft and accept or refuse it. Your starter request is kept either way."
+		);
+		var advice = await ExtraAdviceAsync(
+			ui,
+			docs,
+			folder,
+			state,
+			"Add advice from the Elastic docs?",
+			DocsQuestions[0],
+			"The recipes are judy's own. The Elastic docs can add current advice. Optional: it is one general question, and you can skip it.",
+			cancellationToken
+		).ConfigureAwait(false);
 		var current = File.ReadAllText(templatePath);
 		var config = JudyConfig.Load(Path.Combine(folder, "judy.yaml"));
 		string reply;
@@ -395,8 +383,8 @@ internal sealed partial class JudyCli
 		{
 			var chat = _createChat(config, null, null, 4096);
 			reply = await ui.WorkAsync(
-				"Drafting a request from the docs",
-				() => chat.CompleteAsync(DraftSystem, DraftPrompt(state.Brief, current, answer.Value), cancellationToken)
+				"Drafting a request",
+				() => chat.CompleteAsync(DraftSystem, DraftPrompt(GuideState.Load(folder).Brief, current, advice), cancellationToken)
 			).ConfigureAwait(false);
 		}
 		catch (Exception e) when (e is FormatException or HttpRequestException or InvalidOperationException or JudgeTruncatedException)
@@ -413,7 +401,7 @@ internal sealed partial class JudyCli
 			return;
 		}
 
-		ui.Say("The draft, written from the Elastic docs answer and your brief:");
+		ui.Say("The draft, written from judy's recipes and your brief" + (advice is null ? ":" : " and the Elastic docs advice:"));
 		ui.Say(draft!);
 		if (
 			!await ui.ConfirmAsync(
@@ -429,12 +417,54 @@ internal sealed partial class JudyCli
 		ui.Say("queries/lexical.json now holds the draft. Judging later tells you whether it beats the starter.");
 	}
 
+	/// <summary>
+	/// Asks the person whether the Elastic docs may be asked one general question, and asks it. Returns the answer, or null when the person
+	/// said no, said no before, or the docs gave nothing: the guide goes on with its own recipes in every case.
+	/// </summary>
+	private static async Task<string?> ExtraAdviceAsync(
+		IUi ui,
+		IElasticDocs docs,
+		string folder,
+		GuideState state,
+		string title,
+		string question,
+		string why,
+		CancellationToken cancellationToken
+	)
+	{
+		if (state.DocsAllowed is false)
+			return null;
+		ui.Panel(title, why + "\nSent: this one question, and nothing else:\n  " + question + "\nNot sent: your index, fields, queries, brief or cluster.");
+		if (!await ui.ConfirmAsync("Ask the Elastic docs?", true, cancellationToken, spends: true).ConfigureAwait(false))
+		{
+			(state with { DocsAllowed = false }).Save(folder);
+			ui.Hint("I go on with judy's own recipes. To be asked again, delete the docs line in .judy/guide.yaml.");
+			return null;
+		}
+
+		(state with { DocsAllowed = true }).Save(folder);
+		var answer = await ui.WorkAsync("Asking the Elastic docs", () => docs.AskAsync(question, cancellationToken)).ConfigureAwait(false);
+		if (!answer.Available || string.IsNullOrWhiteSpace(answer.Value))
+		{
+			ui.Warn($"The Elastic docs did not answer ({answer.Unavailable ?? "empty answer"}). I go on with judy's own recipes.");
+			return null;
+		}
+
+		if (answer.Partial)
+			ui.Warn("The answer was cut short. I use what arrived.");
+		return answer.Value;
+	}
+
 	internal const string DraftSystem =
 		"You write Elasticsearch search request bodies as Query DSL JSON. Keep the placeholders {{query}} and {{size}} and any {{params.NAME}} exactly as in the current request. Change the query, the fields and the boosts, not the placeholders. Reply with one JSON object only, no prose.";
 
-	internal static string DraftPrompt(string? brief, string current, string docsAnswer) =>
-		"What the search is for:\n" + (brief ?? "(not given)") + "\n\nThe current request:\n" + current +
-			"\n\nWhat the Elastic docs say about a good first request:\n" + docsAnswer + "\n\nWrite an improved request that uses the same fields.";
+	internal static string DraftPrompt(string? brief, string current, string? docsAdvice) =>
+		"What the search is for:\n" + (brief ?? "(not given)") + "\n\nThe current request:\n" + current + "\n\nSearch recipes from judy:\n" + Nullean
+			.Judy
+			.Knowledge
+			.SearchRecipes
+			.ForPrompt() + (docsAdvice is null ? "" : "\n\nAdvice from the Elastic docs:\n" + docsAdvice) +
+			"\n\nWrite an improved request that uses the same fields.";
 
 	/// <summary>The first JSON object in a model's text, which may sit in a code fence.</summary>
 	internal static string? ExtractJson(string text)
@@ -668,35 +698,41 @@ internal sealed partial class JudyCli
 	internal async Task GuideAlternativesAsync(IUi ui, IElasticDocs docs, string folder, CancellationToken cancellationToken)
 	{
 		var state = GuideState.Load(folder);
-		if (state.DocsAllowed is false)
-			return;
 		var configPath = Path.Combine(folder, "judy.yaml");
 		var config = JudyConfig.Load(configPath);
 		var targetConfig = config.Targets.Values.FirstOrDefault(t => t.Kind == "dsl");
 		var setFile = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).FirstOrDefault();
 		if (targetConfig is null || setFile is null)
 		{
-			ui.Hint("alternatives from the docs need a Query DSL target. For a builder target, judy suggest tries variants of its request.");
+			ui.Hint("alternatives need a Query DSL target. For a builder target, judy suggest tries variants of its request.");
 			return;
 		}
 
 		ui.Panel(
 			"Try other ways to write your request?",
-			"Why: your score is measured, so another request can be tried and kept only if it is better on queries it was not tuned on.\n" +
-				"Sent to the Elastic docs: this one general question, and nothing else:\n  " + AlternativeQuestion + "\n" +
-				"Not sent: your index, fields, queries, brief or cluster.\n" +
-				"You get: up to three alternatives in queries/alternatives/, each measured beside your current request. Nothing is adopted without your yes."
+			"Why: your score is measured, so another request can be tried, and kept only if it is better on queries it was not tuned on.\n" +
+				"How: the judge model proposes up to three alternatives from judy's search recipes. Each is saved in queries/alternatives/ and measured beside your current request.\n" +
+				"Nothing is adopted without your yes."
 		);
-		if (!await ui.ConfirmAsync("Ask the Elastic docs?", true, cancellationToken, spends: true).ConfigureAwait(false))
+		if (
+			!await ui.ConfirmAsync(
+				CallsQuestion(folder).Replace("Send those calls", "Ask the judge model for alternatives", StringComparison.Ordinal),
+				true,
+				cancellationToken,
+				spends: true
+			).ConfigureAwait(false)
+		)
 			return;
-		(state with { DocsAllowed = true }).Save(folder);
-		var answer = await ui.WorkAsync("Asking the Elastic docs", () => docs.AskAsync(AlternativeQuestion, cancellationToken)).ConfigureAwait(false);
-		if (!answer.Available || string.IsNullOrWhiteSpace(answer.Value))
-		{
-			ui.Warn($"The Elastic docs did not answer ({answer.Unavailable ?? "empty answer"}). Your current request stays as it is.");
-			return;
-		}
-
+		var answer = await ExtraAdviceAsync(
+			ui,
+			docs,
+			folder,
+			state,
+			"Add advice from the Elastic docs?",
+			AlternativeQuestion,
+			"The recipes are judy's own. The Elastic docs can add current advice. Optional.",
+			cancellationToken
+		).ConfigureAwait(false);
 		var current = Factories.TemplateOf(config, targetConfig)!;
 		IReadOnlyList<Variant> proposed;
 		try
@@ -704,7 +740,7 @@ internal sealed partial class JudyCli
 			var chat = _createChat(config, null, null, 8192);
 			var reply = await ui.WorkAsync(
 				"Writing alternatives",
-				() => chat.CompleteAsync(AlternativesSystem, DraftPrompt(state.Brief, current, answer.Value), cancellationToken)
+				() => chat.CompleteAsync(AlternativesSystem, DraftPrompt(state.Brief, current, answer), cancellationToken)
 			).ConfigureAwait(false);
 			proposed = Suggester.Parse(reply, "dsl", current, out var rejected);
 			foreach (var why in rejected)
