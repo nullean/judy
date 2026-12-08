@@ -19,6 +19,7 @@ namespace Nullean.Judy.Advising;
 /// <param name="ClauseTable">The clauses that score the two differently, as printed.</param>
 /// <param name="Notes">What the explanation does not cover.</param>
 /// <param name="IndexInfo">A summary of the index mapping and settings, when available.</param>
+/// <param name="ShardNote">The note on clauses whose idf rests on different statistics in the two explanations, measured by judy. Null when they agree.</param>
 /// <param name="Evidence">The text of the evidence calls: analyzed query tokens, the document's indexed terms, the Lucene rewrite, query rules and synonyms.</param>
 public sealed record WhyContext(
 	string Query,
@@ -35,7 +36,8 @@ public sealed record WhyContext(
 	string? ClauseTable,
 	IReadOnlyList<string> Notes,
 	string? IndexInfo,
-	string? Evidence = null
+	string? Evidence = null,
+	string? ShardNote = null
 );
 
 /// <summary>Asks an LLM to read two <c>_explain</c> trees and say what causes the gap. Its answer is a hypothesis to check.</summary>
@@ -46,7 +48,7 @@ public static class WhyAdvisor
 		"""
 		You are a search relevance engineer. You are given one search query, the request that ran it, and Elasticsearch _explain output for a document the searcher wants (it ranks too low or is missing) and, when there is one, for the document that ranks above it. Relevance grades are human or reviewed: grade 3 is a perfect result, 2 relevant, 1 related, 0 irrelevant.
 		Say why the wanted document scores as it does. Cite the clause, field, boost or analyzer that causes the gap, using the names in the explanation and the index mapping. If the document does not match, say which term or field fails to match and the analyzer or field type that explains it, using the analyzed query tokens and the document's indexed terms when they are given. Then propose one small, concrete change to the request or the index, and say what it might hurt.
-		Treat your answer as a hypothesis, not a finding. Say what you cannot see: the other queries in the set, the text of the documents, vector or rank-fusion scores, and anything the notes say the explanation leaves out. Do not invent facts about the index you were not shown. Answer in markdown, in under 400 words.
+		When a shard statistics note is given, judy measured it from the two explanations: take it as a fact, and do not guess at corpus sizes. Treat your answer as a hypothesis, not a finding. Say what you cannot see: the other queries in the set, the text of the documents, vector or rank-fusion scores, and anything the notes say the explanation leaves out. Do not invent facts about the index you were not shown. Answer in markdown, in under 400 words.
 		""";
 
 	/// <summary>Builds the user prompt.</summary>
@@ -62,6 +64,13 @@ public static class WhyAdvisor
 		Section(sb, "Wanted document", c.DocId, c.DocGrade, c.DocStatus, c.DocExplanation);
 		if (c.AgainstId is not null)
 			Section(sb, "Document ranked above it", c.AgainstId, c.AgainstGrade, c.AgainstStatus ?? "", c.AgainstExplanation);
+		if (!string.IsNullOrWhiteSpace(c.ShardNote))
+			sb
+				.AppendLine()
+				.AppendLine("Measured from the two explanations (a fact, not a guess):")
+				.AppendLine("```")
+				.AppendLine(c.ShardNote.TrimEnd())
+				.AppendLine("```");
 		if (c.ClauseTable is not null)
 			sb.AppendLine().AppendLine("Clauses that score the two differently:").AppendLine("```").Append(c.ClauseTable).AppendLine("```");
 		if (c.Notes.Count > 0)
