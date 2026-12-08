@@ -30,13 +30,12 @@ judy reads the files in the folder. It does not trust `.judy/guide.yaml` over th
 judy guide path/to/project
 ```
 
-## Try alternatives from the Elastic docs
+## Try alternatives
 
-On a graded project, the improve step can ask the Elastic documentation for other ways to write your request.
+On a graded project, the improve step can try other ways to write your request.
 
-1. judy shows the question and asks. It sends nothing else. Answer no, and it never asks again (delete the `docs:` line in
-   `.judy/guide.yaml` to be asked again).
-2. A model turns the answer and your brief into up to three alternative requests. judy drops any that cannot run.
+1. judy asks. The judge model proposes up to three alternatives from judy's search recipes. Answer n and nothing is sent.
+2. judy drops any alternative that cannot run.
 3. judy writes each to `queries/alternatives/NAME.json` and runs it beside your current request on your graded queries.
 4. judy shows two columns: queries the model saw, and held-out queries it did not. It offers to adopt an alternative only when it
    is better on both.
@@ -45,7 +44,8 @@ On a graded project, the improve step can ask the Elastic documentation for othe
 
 An alternative that is no better is a result. Your request stays.
 
-This needs a `dsl` target. For a builder target, [`judy suggest`](../llm/suggest.md) tries variants of the request instead.
+Optionally, judy can add advice from the Elastic docs to that proposal. See the next section. This needs a `dsl` target. For a builder
+target, [`judy suggest`](../llm/suggest.md) tries variants of the request instead.
 
 ## What leaves your machine
 
@@ -53,13 +53,13 @@ This needs a `dsl` target. For a builder target, [`judy suggest`](../llm/suggest
 |---|---|---|
 | the judge | page text and queries, to the model you chose | yes, with the cost |
 | the brief | your own words | no: it needs your judge model, which you chose |
-| the Elastic docs | one general question about Elasticsearch, shown to you | yes |
+| the Elastic docs (optional) | one general question about Elasticsearch, shown to you | yes |
 
 The Elastic docs never see your index name, fields, queries, brief or cluster URL.
 
 ## When the docs or the model are down
 
-The guide does not stop. If the Elastic docs time out or return an error, judy says so in one line and keeps your current request. If the
+The guide does not stop. The recipes are inside judy, so a first request and alternatives need no network. If the optional Elastic docs advice times out or returns an error, judy says so in one line and goes on with its recipes. If the
 judge model is not ready when it writes the brief, judy keeps your own words as the brief.
 
 ## Scripts and agents

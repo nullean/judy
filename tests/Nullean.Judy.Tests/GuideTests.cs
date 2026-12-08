@@ -186,7 +186,7 @@ public class GuideTests
 		var cli = Measuring(dir, output, Alternative, ["/good"]);
 
 		await cli.GuideAlternativesAsync(
-			new PlainUi(output, new StringReader("y\ny\n")),
+			new PlainUi(output, new StringReader("y\ny\ny\n")),
 			new Docs(DocsOutcome.Ok("boost titles")),
 			dir,
 			CancellationToken.None
@@ -331,5 +331,74 @@ public class GuideTests
 		output.ToString().Should().Contain("are not set").And.Contain("Nothing was written");
 		docs.Asked.Should().BeEmpty();
 		File.Exists(Path.Combine(dir, "judy.yaml")).Should().BeFalse();
+	}
+
+	private sealed class Recording(string answer) : IChatClient
+	{
+		public List<string> Prompts { get; } = [];
+
+		public string Model => "rec";
+
+		public Task<string> CompleteAsync(string system, string user, CancellationToken cancellationToken)
+		{
+			Prompts.Add(user);
+			return Task.FromResult(answer);
+		}
+	}
+
+	[Test]
+	public void Every_shipped_recipe_is_a_request_that_can_run()
+	{
+		Nullean.Judy.Knowledge.SearchRecipes.All.Should().HaveCountGreaterThan(4);
+		foreach (var recipe in Nullean.Judy.Knowledge.SearchRecipes.All)
+			Nullean.Judy.Advising.Suggester.Check("dsl", recipe.Request).Should().BeNull(recipe.Name);
+		Nullean.Judy.Knowledge.SearchRecipes.All.Select(r => r.Name).Should().OnlyHaveUniqueItems();
+	}
+
+	[Test]
+	public async Task The_first_request_is_drafted_from_the_recipes_even_when_the_docs_are_declined_or_down()
+	{
+		foreach (var answers in new[] { "n\ny\n", "y\ny\n" })
+		{
+			var dir = Project();
+			var chat = new Recording(Draft);
+			var output = new StringWriter();
+			var cli = new JudyCli(output, new StringWriter(), dir, _ => null, createChat: (_, _, _, _) => chat);
+			var docs = new Docs(DocsOutcome.Down<string>("timed out"));
+
+			await cli.GuideDocsRequestAsync(new PlainUi(output, new StringReader(answers)), docs, dir, new GuideState("brief"), CancellationToken.None);
+
+			chat
+				.Prompts
+				.Should()
+				.ContainSingle()
+				.Which
+				.Should()
+				.Contain("Recipe hybrid-rrf")
+				.And
+				.Contain("Recipe title-boost")
+				.And
+				.NotContain("Advice from the Elastic docs");
+			File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Contain("title^3");
+		}
+	}
+
+	[Test]
+	public async Task Advice_from_the_docs_is_added_to_the_prompt_when_the_person_allows_it()
+	{
+		var dir = Project();
+		var chat = new Recording(Draft);
+		var output = new StringWriter();
+		var cli = new JudyCli(output, new StringWriter(), dir, _ => null, createChat: (_, _, _, _) => chat);
+
+		await cli.GuideDocsRequestAsync(
+			new PlainUi(output, new StringReader("y\ny\n")),
+			new Docs(DocsOutcome.Ok("use cross_fields")),
+			dir,
+			new GuideState("brief"),
+			CancellationToken.None
+		);
+
+		chat.Prompts.Single().Should().Contain("Advice from the Elastic docs:\nuse cross_fields").And.Contain("Recipe semantic");
 	}
 }
