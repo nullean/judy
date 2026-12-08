@@ -688,7 +688,7 @@ internal sealed partial class JudyCli(
 	/// Reviews a stratified sample of the labels nobody has looked at and reports, per grade the model gave, how often the person
 	/// agreed. A grade with enough agreement can then be approved in bulk with <see cref="ApproveGrade"/>.
 	/// </summary>
-	public int Calibrate(string setPath, int sample, TextReader input) =>
+	public int Calibrate(string setPath, int sample, TextReader input, bool report = true) =>
 		GuardSync(() =>
 		{
 			if (sample < 1)
@@ -743,6 +743,8 @@ internal sealed partial class JudyCli(
 			}
 
 			cache.Save(path);
+			if (!report)
+				return ExitCode.Ok;
 			output.WriteLine();
 			var fresh = cache.Entries.Where(e => cache.Current(e.QueryId, e.DocId) == e);
 			output.Write(Calibration.Text(Calibration.Agreement(fresh), Relative(set.SourcePath ?? Resolve(setPath))));

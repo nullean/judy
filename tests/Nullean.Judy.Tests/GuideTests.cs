@@ -401,4 +401,58 @@ public class GuideTests
 
 		chat.Prompts.Single().Should().Contain("Advice from the Elastic docs:\nuse cross_fields").And.Contain("Recipe semantic");
 	}
+
+	private static (string Dir, string Set) PendingProject(int zeros, int threes)
+	{
+		var dir = RatedProject();
+		var set = Path.Combine(dir, "docs.judgements.yaml");
+		var labels = Enumerable
+			.Range(0, zeros)
+			.Select(n => new LlmLabel("q1", $"/z{n}", 0, "m", "v1", $"z{n:000}", "no", "t", "s"))
+			.Concat(Enumerable.Range(0, threes).Select(n => new LlmLabel("q1", $"/t{n}", 3, "m", "v1", $"t{n:000}", "yes", "t", "s")));
+		new JudgeCache(labels).Save(JudgeCache.PathFor(set));
+		return (dir, set);
+	}
+
+	[Test]
+	public async Task A_sample_the_person_agrees_with_lets_the_rest_of_that_grade_be_approved_in_bulk()
+	{
+		var (dir, set) = PendingProject(40, 4);
+		var output = new StringWriter();
+		var cli = new JudyCli(output, new StringWriter(), dir, _ => null);
+		// the sample is 24: 20 of grade 0 and the 4 of grade 3, all approved; then a yes to the bulk approval
+		var sampleAnswers = string.Concat(Enumerable.Repeat("a\n", 24));
+
+		await cli.GuideJudgeAsync(new PlainUi(output, new StringReader("y\ny\n")), dir, new StringReader(sampleAnswers), CancellationToken.None);
+
+		var cache = JudgeCache.Load(JudgeCache.PathFor(set));
+		cache.Entries.Count(e => e.Status == LabelStatus.Approved).Should().Be(44);
+		cache.Entries.Should().NotContain(e => e.Status == LabelStatus.Pending);
+		output.ToString().Should().Contain("safe to approve in bulk");
+	}
+
+	[Test]
+	public async Task A_grade_the_person_disagrees_with_too_often_is_never_approved_in_bulk()
+	{
+		var (dir, set) = PendingProject(40, 4);
+		var output = new StringWriter();
+		var cli = new JudyCli(output, new StringWriter(), dir, _ => null);
+		var sampleAnswers = string.Concat(["r\n", "a\n", "r\n", "a\n", "r\n", "a\n", "a\n", "a\n"]) + string.Concat(Enumerable.Repeat("a\n", 16));
+
+		await cli.GuideJudgeAsync(new PlainUi(output, new StringReader("y\ny\ny\n")), dir, new StringReader(sampleAnswers), CancellationToken.None);
+
+		var cache = JudgeCache.Load(JudgeCache.PathFor(set));
+		cache.Entries.Count(e => e.Status == LabelStatus.Pending).Should().Be(20);
+		cache.Entries.Count(e => e.Status == LabelStatus.Rejected).Should().Be(3);
+		output.ToString().Should().Contain("the model is wrong too often");
+	}
+
+	[Test]
+	public void The_sample_gives_every_grade_the_model_gave_room_to_reach_the_bar()
+	{
+		var labels = Enumerable.Range(0, 100).Select(n => new LlmLabel("q", $"/{n}", n % 4, "m", "v", $"k{n}", null, null, null)).ToList();
+
+		JudyCli.SampleSize(labels).Should().Be(48);
+		JudyCli.SampleSize(labels.Take(10)).Should().Be(10);
+	}
 }

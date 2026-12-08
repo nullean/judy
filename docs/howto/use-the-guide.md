@@ -24,6 +24,18 @@ judy reads the files in the folder. It does not trust `.judy/guide.yaml` over th
 | grades waiting for review, or queries with no graded page | judge and review |
 | graded queries | improve |
 
+## Review many grades
+
+With more than 30 grades waiting, the guide offers to check a sample before you read them all.
+
+1. You answer y. judy picks a sample from every grade the model gave, at least 12 checked per grade where it can.
+2. You approve or reject each sampled grade.
+3. judy shows a table: for each grade, how often you agreed, and how many still wait.
+4. For a grade you agreed with at least 95% of the time, judy asks to approve the rest of that grade. Answer n and nothing changes.
+5. judy shows the number left and offers to review them.
+
+A grade you disagreed with too often is never offered. Reading those is the part of the work that stays yours.
+
 ## Run it from another folder
 
 ```sh

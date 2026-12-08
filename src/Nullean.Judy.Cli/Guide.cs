@@ -604,7 +604,7 @@ internal sealed partial class JudyCli
 
 	// ------------------------------------------------------------ judge and review
 
-	private async Task<bool> GuideJudgeAsync(IUi ui, string folder, TextReader input, CancellationToken cancellationToken)
+	internal async Task<bool> GuideJudgeAsync(IUi ui, string folder, TextReader input, CancellationToken cancellationToken)
 	{
 		var config = Path.Combine(folder, "judy.yaml");
 		foreach (var file in Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal))
@@ -623,17 +623,84 @@ internal sealed partial class JudyCli
 			}
 
 			if (pending > 0)
-			{
-				ui.Panel(
-					"Your turn: approve the grades",
-					$"{pending} grades wait for you. The model only proposes; a grade counts once you approve it.\nFor each: a approves, r rejects, s skips, q stops."
-				);
-				if (!await ui.ConfirmAsync("Review them now?", true, cancellationToken).ConfigureAwait(false))
+				if (!await GuideReviewAsync(ui, file, config, input, pending, cancellationToken).ConfigureAwait(false))
 					return false;
-				Review(file, config, input);
+		}
+
+		return true;
+	}
+
+	/// <summary>Above this many waiting grades, the guide offers to check a sample instead of every grade.</summary>
+	internal const int CalibrateAbove = 30;
+
+	/// <summary>How many grades to check so that each grade the model gave can reach the number calibration needs (and a little more).</summary>
+	internal static int SampleSize(IEnumerable<LlmLabel> pending)
+	{
+		var list = pending.ToList();
+		return Math.Min(list.Count, (Calibration.MinReviewed + 2) * list.Select(l => l.Grade).Distinct().Count());
+	}
+
+	/// <summary>
+	/// The person's part of grading. With many grades waiting it checks a sample first and measures how often the person agrees with the model,
+	/// per grade; the grades the person agreed with often enough are approved in bulk on a yes, and only the rest are read one by one.
+	/// </summary>
+	private async Task<bool> GuideReviewAsync(IUi ui, string file, string config, TextReader input, int pending, CancellationToken cancellationToken)
+	{
+		if (pending > CalibrateAbove)
+		{
+			var sample = SampleSize(JudgeCache.Load(JudgeCache.PathFor(file)).Entries.Where(e => e.Status == LabelStatus.Pending));
+			ui.Panel(
+				$"{pending} grades wait for you. Check a sample, not all of them",
+				$"You check {sample} grades, one key each: a if the model is right, r if it is wrong.\n" +
+					$"judy measures how often you agree, for each grade the model gave. For a grade you agree with at least {Calibration.TrustedRate * 100:0}% of the time (over {Calibration.MinReviewed} or more checked), it offers to approve the rest of that grade at once.\n" +
+					"You read only the grades the model gets wrong too often. Nothing is approved without your yes."
+			);
+			if (await ui.ConfirmAsync($"Check a sample of {sample} grades?", true, cancellationToken).ConfigureAwait(false))
+			{
+				Calibrate(file, sample, input, report: false);
+				var cache = JudgeCache.Load(JudgeCache.PathFor(file));
+				var agreement = Calibration.Agreement(cache.Entries.Where(e => cache.Current(e.QueryId, e.DocId) == e));
+				ui.Table(
+					["the model said", "you agreed", "still waiting", "what now"],
+					[
+						.. agreement.Select<GradeAgreement, IReadOnlyList<string>>(
+							a =>
+								[
+									$"{a.Grade} ({GradeMeaning(a.Grade)})",
+									a.Reviewed == 0 ? "-" : $"{a.Approved} of {a.Reviewed}",
+									a.Pending.ToString(CultureInfo.InvariantCulture),
+									a.Pending == 0
+										? "done"
+										: a.Trusted
+											? "safe to approve in bulk"
+											: a.Reviewed < Calibration.MinReviewed ? "too few checked to say" : "the model is wrong too often: read these",
+								]
+						),
+					]
+				);
+				foreach (var a in agreement.Where(a => a.Pending > 0 && a.Trusted))
+					if (
+						await ui.ConfirmAsync(
+							$"Approve the other {a.Pending} grade-{a.Grade} ({GradeMeaning(a.Grade)}) grades? You agreed with {a.Approved} of {a.Reviewed}.",
+							true,
+							cancellationToken,
+							spends: true
+						).ConfigureAwait(false)
+					)
+						ApproveGrade(file, a.Grade, force: false);
+				pending = JudgeCache.Load(JudgeCache.PathFor(file)).Entries.Count(e => e.Status == LabelStatus.Pending);
 			}
 		}
 
+		if (pending == 0)
+			return true;
+		ui.Panel(
+			"Your turn: approve the grades",
+			$"{pending} grades wait for you. The model only proposes; a grade counts once you approve it.\nFor each: a approves, r rejects, s skips, q stops."
+		);
+		if (!await ui.ConfirmAsync($"Read the {pending} that are left now?", true, cancellationToken).ConfigureAwait(false))
+			return false;
+		Review(file, config, input);
 		return true;
 	}
 
