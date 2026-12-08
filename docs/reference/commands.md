@@ -323,7 +323,8 @@ that did not and the index mapping and settings. Writes `{set}.{target}.diagnosi
 
 Says why a document is not the top result for a query, or why it does not appear at all. It runs the one query. It takes the `query`
 of the request the target sent and calls Elasticsearch `_explain` for the document and for the result above it. It prints both
-explanations and the clauses that score the two differently. It needs no model. See [Why is a document not the top result](../llm/why.md).
+explanations and the clauses that score the two differently. It also gathers evidence for a document that does not match: the query
+tokens, the terms the document has, the Lucene rewrite, query rules and synonyms. It needs no model. See [Why is a document not the top result](../llm/why.md).
 
 | Option | Meaning |
 |---|---|
@@ -333,6 +334,8 @@ explanations and the clauses that score the two differently. It needs no model. 
 | `--against <id>` | the document to compare it with. It defaults to the top result |
 | `--depth <n>` | print each explanation only down to level `n`. The root is level 0. Without it, every level prints |
 | `--collapse` | show the boost, idf and tf of each BM25 term score on one line. Without it, every node prints |
+| `--no-analyze` | skip the evidence calls `_analyze`, `_termvectors` and `_validate/query`. Query rules and synonym sets are still checked when the request or index names them |
+| `--max-fields <n>` | the most field and text pairs to analyze (default 4) |
 | `--llm` | have a model read the explanations and propose a change. It writes `{set}.{target}.why.md` |
 | `--dry-run` | with `--llm`, say how many characters would be sent, and send nothing |
 | `--no-index-info` | with `--llm`, do not send the index mapping and settings |

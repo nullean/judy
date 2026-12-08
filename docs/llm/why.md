@@ -105,7 +105,55 @@ results, but judy does not undo them for the lookup.
 vector score. judy prints a note for each of these that the request has, and a note when the request is hybrid or semantic. The
 explanation of such a request is thin. A request with no `query` at all, such as a pure `knn` search, exits with code 2.
 
-judy does not run `_analyze` on the query text. To see how an analyzer reads a query, call `_analyze` on the field yourself.
+judy does not look at the content of vector or fusion scores. The evidence in the next section covers the matching side.
+
+## Evidence for a document that does not match
+
+An explanation shows how a matching document scores. For a document that does not match, judy gathers more evidence, for `dsl` and
+`builder` targets. It needs no model. Each call runs on its own. When the cluster refuses one, judy prints a note under
+`Not checked or refused` and goes on.
+
+| Call | What it shows |
+|---|---|
+| `_analyze` with `field` and the query text | The tokens the query becomes in each field the request names. Elasticsearch picks the search analyzer of that field. |
+| `_termvectors` of the document | The terms indexed for the document in those fields. judy then lists which query tokens are present and which are absent. |
+| `_validate/query` with `explain` and `rewrite` | The Lucene query that runs: synonym expansion, `minimum_should_match` and boosts. It needs no document. |
+| `GET _query_rules/{ruleset}` | Only when the request has a `rule` query. judy lists the rules that match the `match_criteria`, and whether one pins or excludes the document. |
+| `GET _synonyms/{set}` | Only when a synonym filter in the index settings uses `synonyms_set`. judy lists the rules that mention a word of the query. |
+
+The comparison of tokens and terms is the mechanical answer to "does not match". A query for "beds that have leds" becomes the
+tokens `bed` and `led`. A document that indexes `bed` and `frame` has `bed` present and `led` absent:
+
+```text
+Evidence for the wanted document:
+  The query text as the search analyzer of each field reads it (_analyze with the field; Elasticsearch picks the field's search analyzer):
+    body: "beds that have leds" -> bed, led
+
+  The query tokens against the terms indexed for the document (_termvectors):
+    body: present bed; absent led
+
+  What the query rewrites to (_validate/query, the Lucene query that runs):
+    +body:bed +body:led #*:*
+```
+
+The example shows the format. It comes from the tests, not from a live cluster.
+
+Two options control the cost:
+
+- `--no-analyze` skips `_analyze`, `_termvectors` and `_validate/query`. judy still checks a `rule` query and a synonym set when the request or index names one, and that reads the index settings.
+- `--max-fields <n>` limits how many field and text pairs judy analyzes. The default is 4.
+
+judy takes the fields from `match`, `match_phrase`, `match_phrase_prefix`, `match_bool_prefix`, `multi_match`, `combined_fields`,
+`query_string` and `simple_query_string` clauses. It does not expand wildcard fields. It does not resolve the default fields of an
+index. It does not pass `explain` to `_analyze`, so it shows the final tokens and not each filter's step.
+
+### What judy does not check
+
+- Query rule criteria of type `fuzzy`, `gt`, `gte`, `lt` and `lte`. judy marks such a rule as possibly matching.
+- Synonyms written inline in the index settings. judy reads only `synonyms_set`.
+- Strings in rule criteria compare as written, and case matters. Elasticsearch may differ.
+- A synonym set of more than 1,000 rules.
+- The index-time analyzer. The terms of a document come from `_termvectors`, and the query tokens come from the search analyzer.
 
 ## With a model
 
@@ -121,6 +169,7 @@ With `--llm`, judy sends the model:
 - the judged grade of both documents;
 - both explanation trees, as printed, and the clause table;
 - the notes about what the explanation leaves out;
+- the evidence above: query tokens, the document's terms, the rewrite, rules and synonyms;
 - the index mapping and settings, unless you pass `--no-index-info`.
 
 Like [diagnose](diagnose.md), and unlike the [judge](judging.md), this advisor sees the request. The prompt asks the model to name
