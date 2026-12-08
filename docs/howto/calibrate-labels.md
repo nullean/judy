@@ -3,6 +3,8 @@
 `judy judge` can rate hundreds of pages. Reading every one is slow, and most of them are easy. Calibration tells you which grades
 the model gets right, so you read only where it does not. It sends no model call.
 
+`judy guide` does these steps for you when more than 30 grades wait. See [Review many grades](use-the-guide.md#review-many-grades).
+
 ## 1. Review a sample
 
 ```sh

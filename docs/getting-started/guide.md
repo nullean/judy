@@ -61,8 +61,10 @@ A [query](../concepts/judgements.md) is what a person types. judy needs some, to
 The judge model rates each page your search returns for each query: 0 (not relevant) to 3 (a perfect answer). The grades belong to
 the set, so every target shares them. judy shows the cost first, and you confirm.
 
-Then you review. The model only proposes. For each grade you press `a` to approve, `r` to reject, `s` to skip or `q` to stop. Only
-approved grades count. To trust the model in bulk, see [Trust the model's labels in bulk](../howto/calibrate-labels.md).
+Then you review. The model only proposes, and only approved grades count. When more than 30 grades wait, judy offers to check a
+sample first. You press `a` to approve, `r` to reject, `s` to skip or `q` to stop. judy then shows how often you agreed with the
+model for each grade. It offers to approve the rest of a grade at once only when you agreed at least 95% of the time. You read the
+grades that are left. The steps are the ones in [Trust the model's labels in bulk](../howto/calibrate-labels.md).
 
 ### 4. Improve
 
