@@ -62,7 +62,7 @@ internal sealed partial class JudyCli
 					GuideStage.SetUp => await GuideSetUpAsync(ui, docs, folder, state, cancellationToken).ConfigureAwait(false),
 					GuideStage.Queries => await GuideQueriesAsync(ui, folder, cancellationToken).ConfigureAwait(false),
 					GuideStage.Judge => await GuideJudgeAsync(ui, folder, input, cancellationToken).ConfigureAwait(false),
-					_ => await GuideImproveAsync(ui, docs, folder, cancellationToken).ConfigureAwait(false),
+					_ => await GuideImproveAsync(ui, docs, folder, input, cancellationToken).ConfigureAwait(false),
 				};
 				if (!progressed)
 					break;
@@ -90,18 +90,41 @@ internal sealed partial class JudyCli
 
 	private async Task<bool> GuideSetUpAsync(IUi ui, IElasticDocs docs, string folder, GuideState state, CancellationToken cancellationToken)
 	{
-		var index = await ui.AskAsync("Which index, alias or data stream should I search?", state.Index, cancellationToken).ConfigureAwait(false);
+		ui.Panel(
+			"What I need first",
+			"A cluster to reach, and the index to search.\nI keep only the names of environment variables in judy.yaml, never their values."
+		);
+		var urlVar = "ES_URL";
+		var keyVar = "ES_API_KEY";
+		if (string.IsNullOrEmpty(environment(urlVar)) || string.IsNullOrEmpty(environment(keyVar)))
+		{
+			ui.Say("ES_URL and ES_API_KEY are not both set in this shell. Name the variables that hold your cluster URL and API key.");
+
+			Task<string?> IsSet(string name) =>
+				Task.FromResult<string?>(string.IsNullOrEmpty(environment(name)) ? $"{name} is not set in this shell. Set it, or name another variable." : null);
+
+			urlVar = await ui.AskAsync("Environment variable with the cluster URL", "ES_URL", cancellationToken, IsSet).ConfigureAwait(false);
+			keyVar = await ui.AskAsync("Environment variable with the API key", "ES_API_KEY", cancellationToken, IsSet).ConfigureAwait(false);
+			if (string.IsNullOrEmpty(environment(urlVar)) || string.IsNullOrEmpty(environment(keyVar)))
+			{
+				ui.Warn("Those variables are not set. Set them, then run judy guide again. Nothing was written.");
+				return false;
+			}
+		}
+		else
+			ui.Say("Using ES_URL and ES_API_KEY from your environment.");
+
+		var candidates = await IndexCandidatesAsync(ui, urlVar, keyVar, cancellationToken).ConfigureAwait(false);
+		var index = await ui.PickOrAskAsync(
+			"Which index, alias or data stream should I search?",
+			candidates,
+			state.Index,
+			cancellationToken,
+			name => IndexProblemAsync(urlVar, keyVar, name, candidates, cancellationToken)
+		).ConfigureAwait(false);
 		if (string.IsNullOrWhiteSpace(index))
 		{
 			ui.Warn("I need an index name to go on.");
-			return false;
-		}
-
-		var urlVar = await ui.AskAsync("Which environment variable holds the cluster URL?", "ES_URL", cancellationToken).ConfigureAwait(false);
-		var keyVar = await ui.AskAsync("Which environment variable holds the API key?", "ES_API_KEY", cancellationToken).ConfigureAwait(false);
-		if (string.IsNullOrEmpty(environment(urlVar)))
-		{
-			ui.Warn($"{urlVar} is not set in this shell. Set it, then run judy guide again. Nothing was written.");
 			return false;
 		}
 
@@ -140,6 +163,65 @@ internal sealed partial class JudyCli
 		if (mode == 0)
 			await GuideDocsRequestAsync(ui, docs, folder, state, cancellationToken).ConfigureAwait(false);
 		return true;
+	}
+
+	/// <summary>The aliases and indices of the cluster a person is likely to search: no dot-indices, aliases first, the biggest indices next. Empty when the cluster cannot say.</summary>
+	private static async Task<IReadOnlyList<string>> IndexCandidatesAsync(IUi ui, string urlVar, string keyVar, CancellationToken cancellationToken)
+	{
+		try
+		{
+			using var client = new EsClient(ConfigValue.Require("env:" + urlVar, "url"), ConfigValue.Resolve("env:" + keyVar, "api key"), null, null);
+			return await ui.WorkAsync("Looking at your cluster", async () =>
+			{
+				var aliases = await client.GetAsync("/_cat/aliases?format=json&h=alias", cancellationToken).ConfigureAwait(false);
+				var indices = await client.GetAsync("/_cat/indices?format=json&h=index,docs.count&s=docs.count:desc", cancellationToken).ConfigureAwait(false);
+				return (IReadOnlyList<string>)[
+					.. (aliases as JsonArray ?? [])
+						.Select(a => a?["alias"]?.GetValue<string>())
+						.Concat((indices as JsonArray ?? []).Select(i => i?["index"]?.GetValue<string>()))
+						.OfType<string>()
+						.Where(n => !n.StartsWith('.'))
+						.Distinct(StringComparer.Ordinal)
+						.Take(30),
+				];
+			}).ConfigureAwait(false);
+		}
+		catch (Exception e) when (e is HttpRequestException or InvalidOperationException or FormatException or IOException or TaskCanceledException)
+		{
+			return [];
+		}
+	}
+
+	/// <summary>Why an index name cannot be used, or null when the cluster knows it. A cluster that cannot be asked accepts the name, and the next step shows the problem.</summary>
+	private static async Task<string?> IndexProblemAsync(
+		string urlVar,
+		string keyVar,
+		string name,
+		IReadOnlyList<string> candidates,
+		CancellationToken cancellationToken
+	)
+	{
+		try
+		{
+			using var client = new EsClient(ConfigValue.Require("env:" + urlVar, "url"), ConfigValue.Resolve("env:" + keyVar, "api key"), null, null);
+			await client.GetAsync($"/{Uri.EscapeDataString(name).Replace("%2C", ",", StringComparison.Ordinal)}/_mapping", cancellationToken).ConfigureAwait(
+				false
+			);
+			return null;
+		}
+		catch (HttpRequestException e) when (e.Message.Contains("404", StringComparison.Ordinal))
+		{
+			var close = candidates
+				.Where(c => c.Contains(name, StringComparison.OrdinalIgnoreCase) || name.Contains(c, StringComparison.OrdinalIgnoreCase))
+				.Take(3)
+				.ToList();
+			return $"No index, alias or data stream is named '{name}'." + (close.Count > 0 ? " Did you mean " + string.Join(", ", close) + "?" : "") +
+				" Try again.";
+		}
+		catch (Exception e) when (e is HttpRequestException or InvalidOperationException or FormatException or IOException or TaskCanceledException)
+		{
+			return null;
+		}
 	}
 
 	private async Task<int> ChooseJudgeAsync(IUi ui, CancellationToken cancellationToken)
@@ -277,12 +359,15 @@ internal sealed partial class JudyCli
 	{
 		if (state.DocsAllowed is false)
 			return;
-		ui.Say(
-			"I can ask the Elastic documentation how to write a good first request. This sends it only the question below, nothing about your index, data or cluster:"
+		ui.Panel(
+			"Start from Elastic's own advice?",
+			"Why: judy does not know how your index is best searched. Elastic's documentation does, so the first request can start from its advice instead of a bare template.\n" +
+				"Sent: this one general question, and nothing else:\n  " + DocsQuestions[0] + "\n" +
+				"Not sent: your index, fields, queries, brief or cluster.\n" +
+				"You get: a draft request that you accept or refuse. Your starter request is kept either way.\n" +
+				"Optional: answer n and the starter request stays."
 		);
-		foreach (var q in DocsQuestions)
-			ui.Say("  " + q);
-		if (!await ui.ConfirmAsync("Ask the Elastic docs?", true, cancellationToken).ConfigureAwait(false))
+		if (!await ui.ConfirmAsync("Ask the Elastic docs?", true, cancellationToken, spends: true).ConfigureAwait(false))
 		{
 			(state with { DocsAllowed = false }).Save(folder);
 			ui.Hint("I keep the starter request. Run judy guide again if you change your mind: delete the docs line in .judy/guide.yaml.");
@@ -334,7 +419,8 @@ internal sealed partial class JudyCli
 			!await ui.ConfirmAsync(
 				"Use it as your first request? The starter is kept as queries/lexical.starter.json.",
 				true,
-				cancellationToken
+				cancellationToken,
+				spends: true
 			).ConfigureAwait(false)
 		)
 			return;
@@ -365,6 +451,18 @@ internal sealed partial class JudyCli
 		{
 			return null;
 		}
+	}
+
+	/// <summary>The question before model calls: which model, where it runs, and what an n does. The count is the line printed just above it.</summary>
+	private static string CallsQuestion(string folder)
+	{
+		var where = GuideState.Load(folder).Judge switch
+		{
+			"eis" => "the chat model on your Elasticsearch cluster (EIS)",
+			"anthropic" => "Anthropic's API",
+			_ => "your judge model",
+		};
+		return $"Send those calls to {where}? Answer n and nothing is sent; you can run judy guide again.";
 	}
 
 	// ------------------------------------------------------------ queries
@@ -411,7 +509,7 @@ internal sealed partial class JudyCli
 						index,
 						"live"
 					).ConfigureAwait(false);
-					if (!await ui.ConfirmAsync("Send those model calls?", false, cancellationToken).ConfigureAwait(false))
+					if (!await ui.ConfirmAsync(CallsQuestion(folder), true, cancellationToken, spends: true).ConfigureAwait(false))
 						return false;
 					return await SynthesizeAsync(
 						null,
@@ -485,11 +583,9 @@ internal sealed partial class JudyCli
 			var pending = cache.Entries.Count(e => e.Status == LabelStatus.Pending);
 			if (pending == 0)
 			{
-				ui.Say(
-					$"{Relative(file)} has queries with no rated pages. The judge model rates the pages your search returns, 0 (not relevant) to 3 (a perfect answer). Grades belong to the set, so every target shares them."
-				);
+				ui.Panel("What grading is", GradingExplanation + "\nSet: " + Relative(file));
 				await JudgePooledAsync(file, [], config, null, null, 500, true, 4, cancellationToken).ConfigureAwait(false);
-				if (!await ui.ConfirmAsync("Send those model calls?", false, cancellationToken).ConfigureAwait(false))
+				if (!await ui.ConfirmAsync(CallsQuestion(folder), true, cancellationToken, spends: true).ConfigureAwait(false))
 					return false;
 				if (await JudgePooledAsync(file, [], config, null, null, 500, false, 4, cancellationToken).ConfigureAwait(false) != ExitCode.Ok)
 					return false;
@@ -498,7 +594,10 @@ internal sealed partial class JudyCli
 
 			if (pending > 0)
 			{
-				ui.Say($"{pending} grades wait for you. You decide: the model only proposes. I show each one; a approves, r rejects, s skips, q stops.");
+				ui.Panel(
+					"Your turn: approve the grades",
+					$"{pending} grades wait for you. The model only proposes; a grade counts once you approve it.\nFor each: a approves, r rejects, s skips, q stops."
+				);
 				if (!await ui.ConfirmAsync("Review them now?", true, cancellationToken).ConfigureAwait(false))
 					return false;
 				Review(file, config, input);
@@ -510,13 +609,48 @@ internal sealed partial class JudyCli
 
 	// ------------------------------------------------------------ improve
 
-	private async Task<bool> GuideImproveAsync(IUi ui, IElasticDocs docs, string folder, CancellationToken cancellationToken)
+	internal const string GradingExplanation =
+		"Grading: for each query, a model rates every page your search returns, from 0 (not relevant) to 3 (a perfect answer).\nYou approve the ratings. Then the score is real, because it knows which pages are right.";
+
+	private async Task<bool> GuideImproveAsync(IUi ui, IElasticDocs docs, string folder, TextReader input, CancellationToken cancellationToken)
 	{
-		ui.Say("Your queries are rated. Here is the score and the one thing to try next:");
-		var code = await ImproveAsync(folder, null, Path.Combine(folder, "judy.yaml"), "text", 4, cancellationToken, true).ConfigureAwait(false);
-		await GuideAlternativesAsync(ui, docs, folder, cancellationToken).ConfigureAwait(false);
-		ui.Hint("run judy guide again after each change: it measures the new state from the files.");
-		return code == ExitCode.Ok;
+		var configPath = Path.Combine(folder, "judy.yaml");
+		var config = JudyConfig.Load(configPath);
+		var setFiles = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).ToList();
+		var runs = await ui.WorkAsync("Measuring your search", () => RunCellsAsync(config, setFiles, null, 4, cancellationToken)).ConfigureAwait(false);
+		var cells = runs.Select(c => c.Cell).ToList();
+		foreach (var cell in cells.Where(c => c.Error is not null))
+			ui.Warn($"{cell.Set} on {cell.Target}: {cell.Error}");
+		var verdict = GuideVerdict.Of(cells);
+		var first = cells.Where(c => c.Error is null && c.Metrics.ContainsKey("success@1")).Select(c => c.Metrics["success@1"]).DefaultIfEmpty(0).Average();
+		ui.Panel("What I found", verdict.Headline + "\n" + GuideVerdict.Bar(first) + "\n(" + verdict.Scale + ")\n\n" + verdict.Trust);
+
+		switch (verdict.Action)
+		{
+			case GuideAction.Judge:
+				ui.Panel("What grading is", GradingExplanation);
+				if (
+					!await ui.ConfirmAsync(
+						$"Rate the {verdict.UnratedPages} unrated pages now? " + CallsQuestion(folder),
+						true,
+						cancellationToken,
+						spends: true
+					).ConfigureAwait(false)
+				)
+					return false;
+				foreach (var file in setFiles)
+					if (await JudgePooledAsync(file, [], configPath, null, null, 1000, false, 4, cancellationToken).ConfigureAwait(false) != ExitCode.Ok)
+						return false;
+				// the grades now wait for the person: the review follows at once
+				return await GuideJudgeAsync(ui, folder, input, cancellationToken).ConfigureAwait(false);
+			case GuideAction.Review:
+				return await GuideJudgeAsync(ui, folder, input, cancellationToken).ConfigureAwait(false);
+			default:
+				var code = await ImproveAsync(folder, null, configPath, "text", 4, cancellationToken, true).ConfigureAwait(false);
+				await GuideAlternativesAsync(ui, docs, folder, cancellationToken).ConfigureAwait(false);
+				ui.Hint("run judy guide again after each change: it measures the new state from the files.");
+				return code == ExitCode.Ok;
+		}
 	}
 
 	/// <summary>The general question behind the alternatives. Like the first one, it names nothing of the person's project.</summary>
@@ -546,11 +680,14 @@ internal sealed partial class JudyCli
 			return;
 		}
 
-		ui.Say(
-			"I can ask the Elastic docs for other ways to write your request, and measure each beside the current one on your rated queries. It sends the question below and nothing of your project:"
+		ui.Panel(
+			"Try other ways to write your request?",
+			"Why: your score is measured, so another request can be tried and kept only if it is better on queries it was not tuned on.\n" +
+				"Sent to the Elastic docs: this one general question, and nothing else:\n  " + AlternativeQuestion + "\n" +
+				"Not sent: your index, fields, queries, brief or cluster.\n" +
+				"You get: up to three alternatives in queries/alternatives/, each measured beside your current request. Nothing is adopted without your yes."
 		);
-		ui.Say("  " + AlternativeQuestion);
-		if (!await ui.ConfirmAsync("Ask the Elastic docs?", state.DocsAllowed is true, cancellationToken).ConfigureAwait(false))
+		if (!await ui.ConfirmAsync("Ask the Elastic docs?", true, cancellationToken, spends: true).ConfigureAwait(false))
 			return;
 		(state with { DocsAllowed = true }).Save(folder);
 		var answer = await ui.WorkAsync("Asking the Elastic docs", () => docs.AskAsync(AlternativeQuestion, cancellationToken)).ConfigureAwait(false);
@@ -624,7 +761,7 @@ internal sealed partial class JudyCli
 		ui.Table(["alternative", "seen queries", "held-out queries", "verdict"], rows);
 		foreach (var (variant, file) in better)
 		{
-			if (!await ui.ConfirmAsync($"Adopt {variant.Name}? {variant.Rationale}", false, cancellationToken).ConfigureAwait(false))
+			if (!await ui.ConfirmAsync($"Adopt {variant.Name}? {variant.Rationale}", true, cancellationToken, spends: true).ConfigureAwait(false))
 				continue;
 			var templatePath = config.ResolvePath(targetConfig.Settings["file"].AsString("file")!);
 			File.Copy(templatePath, templatePath + ".before-" + variant.Name, true);

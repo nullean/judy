@@ -15,11 +15,21 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	public void Heading(string text)
 	{
 		console.WriteLine();
-		console.Write(new Rule($"[bold]{Markup.Escape(text)}[/]").LeftJustified());
+		console.Write(new Rule($"[bold blue]{Markup.Escape(text)}[/]").LeftJustified().RuleStyle("blue"));
+		console.WriteLine();
 	}
 
 	/// <inheritdoc />
 	public void Say(string text) => console.MarkupLine(Markup.Escape(text));
+
+	/// <inheritdoc />
+	public void Panel(string title, string body) =>
+		console.Write(new Panel(new Markup(Markup.Escape(body)))
+		{
+			Header = new PanelHeader($"[bold]{Markup.Escape(title)}[/]"),
+			Border = BoxBorder.Rounded,
+			Padding = new Padding(1, 0, 1, 0),
+		});
 
 	/// <inheritdoc />
 	public void Warn(string text) => console.MarkupLine("[yellow]warning:[/] " + Markup.Escape(text));
@@ -39,23 +49,70 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	}
 
 	/// <inheritdoc />
-	public Task<string> AskAsync(string question, string? fallback, CancellationToken cancellationToken)
+	public async Task<string> AskAsync(string question, string? fallback, CancellationToken cancellationToken, Func<string, Task<string?>>? validate = null)
 	{
-		var prompt = new TextPrompt<string>(Markup.Escape(question)).AllowEmpty();
-		if (fallback is not null)
-			prompt.DefaultValue(fallback).ShowDefaultValue();
-		return prompt.ShowAsync(console, cancellationToken);
+		while (true)
+		{
+			var prompt = new TextPrompt<string>("[bold]" + Markup.Escape(question) + "[/]").AllowEmpty();
+			if (fallback is not null)
+				prompt.DefaultValue(fallback).ShowDefaultValue();
+			var answer = (await prompt.ShowAsync(console, cancellationToken).ConfigureAwait(false)).Trim();
+			var value = answer.Length == 0 ? fallback ?? "" : answer;
+			var problem = validate is null || value.Length == 0 ? null : await validate(value).ConfigureAwait(false);
+			if (problem is null)
+			{
+				console.MarkupLine("[green]\u2713[/] [grey]" + Markup.Escape(value) + "[/]");
+				return value;
+			}
+
+			console.MarkupLine("[red]" + Markup.Escape(problem) + "[/]");
+		}
 	}
 
 	/// <inheritdoc />
-	public Task<bool> ConfirmAsync(string question, bool fallback, CancellationToken cancellationToken) =>
-		new ConfirmationPrompt(Markup.Escape(question)) { DefaultValue = fallback }.ShowAsync(console, cancellationToken);
+	public async Task<string> PickOrAskAsync(
+		string question,
+		IReadOnlyList<string> candidates,
+		string? fallback,
+		CancellationToken cancellationToken,
+		Func<string, Task<string?>>? validate = null
+	)
+	{
+		if (candidates.Count == 0)
+			return await AskAsync(question, fallback, cancellationToken, validate).ConfigureAwait(false);
+		const string other = "Type another name...";
+		while (true)
+		{
+			var prompt = new SelectionPrompt<string>()
+				.Title("[bold]" + Markup.Escape(question) + "[/]")
+				.PageSize(10)
+				.EnableSearch()
+				.SearchPlaceholderText("Type to filter")
+				.AddChoices(candidates.Select(Markup.Escape).Append(other));
+			var picked = await prompt.ShowAsync(console, cancellationToken).ConfigureAwait(false);
+			if (picked == other)
+				return await AskAsync(question, fallback, cancellationToken, validate).ConfigureAwait(false);
+			var value = candidates.First(c => Markup.Escape(c) == picked);
+			var problem = validate is null ? null : await validate(value).ConfigureAwait(false);
+			if (problem is null)
+			{
+				console.MarkupLine("[green]\u2713[/] [grey]" + Markup.Escape(value) + "[/]");
+				return value;
+			}
+
+			console.MarkupLine("[red]" + Markup.Escape(problem) + "[/]");
+		}
+	}
+
+	/// <inheritdoc />
+	public Task<bool> ConfirmAsync(string question, bool fallback, CancellationToken cancellationToken, bool spends = false) =>
+		new ConfirmationPrompt("[bold]" + Markup.Escape(question) + "[/]") { DefaultValue = fallback }.ShowAsync(console, cancellationToken);
 
 	/// <inheritdoc />
 	public async Task<int> ChooseAsync(string question, IReadOnlyList<Choice> choices, int fallback, CancellationToken cancellationToken)
 	{
 		var labels = choices.Select((c, i) => $"{c.Label}: {c.Benefit}").ToList();
-		var prompt = new SelectionPrompt<string>().Title(Markup.Escape(question)).AddChoices(labels.Select(Markup.Escape));
+		var prompt = new SelectionPrompt<string>().Title("[bold]" + Markup.Escape(question) + "[/]").AddChoices(labels.Select(Markup.Escape));
 		var picked = await prompt.ShowAsync(console, cancellationToken).ConfigureAwait(false);
 		var index = labels.FindIndex(l => Markup.Escape(l) == picked);
 		return index < 0 ? fallback : index;
