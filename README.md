@@ -640,6 +640,7 @@ All three queries improved, and judy still tells you three queries cannot prove 
 | `judy judge <set> --target t` | The LLM labels unjudged top-k documents into `{set}.llm.yaml`. `--dry-run`, `--max-calls`, `--provider`, `--model`. |
 | `judy review <set>` | Approve, reject or skip each LLM label. |
 | `judy diagnose <set> --target t` | An LLM explains why the worst queries rank badly. `--max-queries`, `--query`, `--dry-run`, `--no-index-info`. |
+| `judy why <set> --target t --query id` | Says why one document is not the top result: `_explain` for it and for the result above it, the clauses that differ, and with `--llm` a model's reading. `--doc`, `--against`, `--depth`, `--collapse`, `--dry-run`. |
 | `judy suggest <set> --target t` | An LLM proposes variants of a `dsl` or `esql` template; judy runs and checks them against a holdout. `--variants`, `--holdout`, `--dry-run`, `--no-index-info`. |
 | `judy modes <set> --target a --target b [--router r]` | Compares retrieval modes query by query, with the oracle, the length breakdown and the router's cost. |
 | `judy synthesize <corpus.ndjson> --id url --title title --text body` | An LLM writes keyword and question queries for each document, which is the perfect answer to its own queries. A first judgement set in minutes. |

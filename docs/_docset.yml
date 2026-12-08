@@ -65,6 +65,7 @@ toc:
       - file: judging.md
       - file: synthesize.md
       - file: diagnose.md
+      - file: why.md
       - file: suggest.md
       - file: trust.md
   - folder: reference

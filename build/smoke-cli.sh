@@ -125,6 +125,11 @@ case "$out" in *"nosuchquery"*) ;; *) fail "an unknown query id should be named"
 run "$@" run fruit.judgements.yaml --target baseline --tag mode:lexical
 [ "$code" -eq 2 ] || fail "a mode tag should exit 2"
 
+# why needs an index to ask: a run-file target exits 2 and says so, before any cluster call.
+run "$@" why fruit.judgements.yaml --target baseline --query q1
+[ "$code" -eq 2 ] || fail "why on a run-file target should exit 2"
+case "$out" in *"judy why works on dsl and builder targets"*) ;; *) fail "why should say which targets it works on" ;; esac
+
 # Grade recorded answers, with no model: q1 recalls half of its relevant pages, and q2 cites a page outside its context.
 cat > answers.set.yaml <<'EOF_SET'
 name: fruit

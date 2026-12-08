@@ -69,7 +69,7 @@ next: judy triage fruit.judgements.yaml --target candidate sorts the misses by c
 ```
 
 Follow the lines and you walk the loop in the right order: `run`, then `triage`, then `judge` and `review` if pages are unrated,
-then `diagnose` for the real misses, then a change, then `compare`. In text output they appear with the plain-words block, and
+then `diagnose` for the real misses (and [`why`](../llm/why.md) for one query and one document), then a change, then `compare`. In text output they appear with the plain-words block, and
 `--no-explain` leaves out the lines that `run` and `compare` print. `--format json` and `--format md` never have them. The JSON
 of `judy triage` carries the same commands as data, under `next`.
 

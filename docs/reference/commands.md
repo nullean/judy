@@ -319,6 +319,28 @@ that did not and the index mapping and settings. Writes `{set}.{target}.diagnosi
 | `--no-index-info` | do not send the index mapping and settings |
 | `--provider`, `--model`, `--output`, `--config`, `--concurrency` | as above |
 
+## `judy why <set>`
+
+Says why a document is not the top result for a query, or why it does not appear at all. It runs the one query. It takes the `query`
+of the request the target sent and calls Elasticsearch `_explain` for the document and for the result above it. It prints both
+explanations and the clauses that score the two differently. It needs no model. See [Why is a document not the top result](../llm/why.md).
+
+| Option | Meaning |
+|---|---|
+| `--target <name>` | **required.** A `dsl` or `builder` target. An `esql`, `http` or `run` target exits 2 |
+| `--query <id>` | **required.** The judged query to look at |
+| `--doc <id>` | the document that ranks too low or is missing. It defaults to the best-judged relevant document that is not the top result |
+| `--against <id>` | the document to compare it with. It defaults to the top result |
+| `--depth <n>` | print each explanation only down to level `n`. The root is level 0. Without it, every level prints |
+| `--collapse` | show the boost, idf and tf of each BM25 term score on one line. Without it, every node prints |
+| `--llm` | have a model read the explanations and propose a change. It writes `{set}.{target}.why.md` |
+| `--dry-run` | with `--llm`, say how many characters would be sent, and send nothing |
+| `--no-index-info` | with `--llm`, do not send the index mapping and settings |
+| `--provider`, `--model`, `--output`, `--config` | as above |
+
+Exit codes: 0 ok, 2 for a target that has no index to ask, an unknown query, or a request with no query to explain, 3 when the
+search or a cluster call failed. A document that is not in the index, or that the query does not match, is a result and exits 0.
+
 ## `judy suggest <set>`
 
 An LLM proposes variants of a `dsl` or `esql` target's template. judy runs each against the set and compares it with the
