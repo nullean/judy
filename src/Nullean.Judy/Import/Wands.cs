@@ -121,7 +121,8 @@ public static class Wands
 
 	/// <summary>The files that let judy run the WANDS example on a Turbopuffer namespace: a <c>judy.yaml</c> with a lexical target and its request.</summary>
 	/// <param name="ns">The namespace the products are loaded into.</param>
-	public static IReadOnlyList<(string Path, string Content)> TurbopufferStarterFiles(string ns)
+	/// <param name="semantic">Whether the namespace has the embedded <c>product_semantic</c> attribute, which adds a semantic and a hybrid target.</param>
+	public static IReadOnlyList<(string Path, string Content)> TurbopufferStarterFiles(string ns, bool semantic = false)
 	{
 		var yaml = new System.Text.StringBuilder();
 		yaml.AppendLine("# judy's configuration for the WANDS example (github.com/wayfair/WANDS, MIT), written by `judy import wands --backend turbopuffer`.");
@@ -130,11 +131,33 @@ public static class Wands
 		yaml.AppendLine("  live: {backend: turbopuffer, region: \"env:TURBOPUFFER_REGION\", api_key: \"env:TURBOPUFFER_API_KEY\"}");
 		yaml.AppendLine("targets:");
 		yaml.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  lexical: {{tpuf: {{connection: live, namespace: {ns}, file: queries/lexical.json}}}}"));
+		if (semantic)
+		{
+			yaml.AppendLine(
+				string.Create(CultureInfo.InvariantCulture, $"  semantic: {{tpuf: {{connection: live, namespace: {ns}, file: queries/semantic.json}}}}")
+			);
+			yaml.AppendLine(
+				string.Create(CultureInfo.InvariantCulture, $"  hybrid: {{tpuf: {{connection: live, namespace: {ns}, file: queries/hybrid.json}}}}")
+			);
+		}
+
 		yaml.AppendLine("docs: {id: _id, title: product_name, text: [product_description]}");
+		const string attributes = "\"include_attributes\":[\"product_name\",\"product_description\"]";
+		const string ann = "[\"product_semantic\",\"ANN\",[\"Embed\",\"{{query}}\"]]";
 		const string request = "{\"rank_by\":[\"Sum\",[[\"Product\",3,[\"product_name\",\"BM25\",\"{{query}}\"]],[\"Product\",2,[\"product_class\",\"BM25\",\"{{query}}\"]]," +
 			"[\"category_hierarchy\",\"BM25\",\"{{query}}\"],[\"product_description\",\"BM25\",\"{{query}}\"],[\"product_features\",\"BM25\",\"{{query}}\"]]]," +
 			"\"limit\":\"{{size}}\",\"include_attributes\":[\"product_name\",\"product_description\"]}\n";
-		return [("judy.yaml", yaml.ToString()), ("queries/lexical.json", request)];
+		List<(string, string)> files = [("judy.yaml", yaml.ToString()), ("queries/lexical.json", request)];
+		if (semantic)
+		{
+			files.Add(("queries/semantic.json", $"{{\"rank_by\":{ann},\"limit\":\"{{{{size}}}}\",{attributes}}}\n"));
+			var lexical = request[request.IndexOf("\"rank_by\":", StringComparison.Ordinal)..request.IndexOf(",\"limit\"", StringComparison.Ordinal)];
+			files.Add(
+				("queries/hybrid.json", $"{{\"queries\":[{{{lexical},\"limit\":\"{{{{size}}}}\",{attributes}}},{{\"rank_by\":{ann},\"limit\":\"{{{{size}}}}\",{attributes}}}],\"rerank_by\":[\"RRF\"]}}\n")
+			);
+		}
+
+		return files;
 	}
 
 	/// <summary>The files that let judy run the WANDS example the moment it is loaded: a <c>judy.yaml</c> and the request of each target.</summary>
@@ -213,7 +236,9 @@ public static class Wands
 	/// Converts product.csv to rows for an engine that takes JSON rows with a numeric <c>id</c> (Turbopuffer): the product id, and the five text fields.
 	/// Empty fields are left out.
 	/// </summary>
-	public static IEnumerable<System.Text.Json.Nodes.JsonObject> ToRows(string products)
+	/// <param name="products">The content of product.csv.</param>
+	/// <param name="semantic">Add <c>product_semantic</c>, the name, class and description joined, which the engine embeds. It mirrors the Elasticsearch field of the same name.</param>
+	public static IEnumerable<System.Text.Json.Nodes.JsonObject> ToRows(string products, bool semantic = false)
 	{
 		foreach (var (line, row) in Rows(products, 9, "product.csv"))
 		{
@@ -227,6 +252,13 @@ public static class Wands
 			{
 				if (!string.IsNullOrWhiteSpace(row[i + 1]))
 					doc[names[i]] = row[i + 1].Trim();
+			}
+
+			if (semantic)
+			{
+				var text = string.Join(". ", new[] { row[1], row[2], row[4] }.Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()));
+				if (text.Length > 0)
+					doc["product_semantic"] = text;
 			}
 
 			yield return doc;

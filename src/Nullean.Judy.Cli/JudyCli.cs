@@ -1192,10 +1192,13 @@ internal sealed partial class JudyCli(
 		bool recreate,
 		CancellationToken cancellationToken,
 		string backend = BackendRegistry.Elasticsearch,
-		string? region = null
+		string? region = null,
+		string? embedModel = null
 	) =>
 		await Guard(async () =>
 		{
+			if (embedModel is not null && backend != BackendRegistry.Turbopuffer)
+				throw new FormatException("--embed-model is for --backend turbopuffer. For Elasticsearch, --inference-id picks the model.");
 			if (BackendRegistry.Named(backend) is null)
 				throw new FormatException($"--backend '{backend}' is not known; use one of {string.Join(", ", BackendRegistry.All.Select(b => b.Name))}.");
 			var turbopuffer = backend == BackendRegistry.Turbopuffer;
@@ -1248,7 +1251,7 @@ internal sealed partial class JudyCli(
 					apiKey,
 					configPath,
 					region,
-					noSemantic,
+					embedModel,
 					recreate,
 					cancellationToken
 				).ConfigureAwait(false);
@@ -1319,29 +1322,32 @@ internal sealed partial class JudyCli(
 		string? apiKey,
 		string? configPath,
 		string? region,
-		bool noSemantic,
+		string? embedModel,
 		bool recreate,
 		CancellationToken cancellationToken
 	)
 	{
+		var semantic = embedModel is not null;
 		var configFile = Path.Combine(target, "judy.yaml");
 		if (File.Exists(configFile))
 			output.WriteLine($"{Relative(configFile)} already exists, so it is left as it is. The WANDS target is in the docs (Getting started, Turbopuffer).");
 		else
 		{
-			foreach (var (path, content) in Wands.TurbopufferStarterFiles(ns))
+			foreach (var (path, content) in Wands.TurbopufferStarterFiles(ns, semantic))
 			{
 				var full = Path.Combine(target, path);
 				Directory.CreateDirectory(Path.GetDirectoryName(full)!);
 				Write(full, content);
 			}
 
-			output.WriteLine($"{Relative(configFile)}: target lexical on {ns}. Set TURBOPUFFER_REGION and TURBOPUFFER_API_KEY, then: judy improve --run");
+			output.WriteLine(
+				$"{Relative(configFile)}: targets {(semantic ? "lexical, semantic and hybrid" : "lexical")} on {ns}. Set TURBOPUFFER_REGION and TURBOPUFFER_API_KEY, then: judy improve --run"
+			);
 		}
 
-		if (!noSemantic)
+		if (!semantic)
 			output.WriteLine(
-				"note: only the lexical target is written for Turbopuffer. A semantic or hybrid target needs a vector attribute and an embedding model, which this command does not set up yet."
+				"note: only the lexical target is written. Pass --embed-model (such as nvidia/nemotron-3-embed-8b) to add a semantic and a hybrid target; Turbopuffer then embeds every product, which it bills per token."
 			);
 		if (region is null && url is null && connectionName is null)
 		{
@@ -1368,14 +1374,17 @@ internal sealed partial class JudyCli(
 				ConfigValue.Require(apiKey ?? "env:TURBOPUFFER_API_KEY", "--api-key"),
 				timeout
 			);
-		var rows = Wands.ToRows(source.Products).ToList();
-		output.WriteLine($"loading {rows.Count} products into the namespace {ns} at {client.BaseUrl}{(recreate ? ", after deleting it if it exists" : "")}");
+		var rows = Wands.ToRows(source.Products, semantic).ToList();
+		output.WriteLine(
+			$"loading {rows.Count} products into the namespace {ns} at {client.BaseUrl}{(recreate ? ", after deleting it if it exists" : "")}" +
+				(semantic ? $", embedded by Turbopuffer with {embedModel}, which it bills per token" : "")
+		);
 		var tenth = Math.Max(rows.Count / 10, 1);
 		var reported = 0;
 		var (loaded, indexed) = await TpufLoader.LoadAsync(
 			client,
 			ns,
-			TpufLoader.WandsSchema(),
+			TpufLoader.WandsSchema(embedModel),
 			rows,
 			recreate,
 			500,
@@ -1388,7 +1397,8 @@ internal sealed partial class JudyCli(
 				}
 			},
 			TimeSpan.FromMinutes(10),
-			cancellationToken
+			cancellationToken,
+			semantic ? TpufLoader.DistanceMetric : null
 		).ConfigureAwait(false);
 		output.WriteLine($"{ns}: {loaded} products");
 		if (!indexed)

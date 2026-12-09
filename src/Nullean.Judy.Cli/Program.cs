@@ -721,6 +721,7 @@ namespace Nullean.Judy.Cli
 		/// <param name="recreate">Delete the index first when it already exists.</param>
 		/// <param name="backend">The search engine to load the products into: elasticsearch (the default) or turbopuffer. For turbopuffer, --index is the namespace, only the lexical target is written, and the load writes to a real namespace: pass --region (such as env:TURBOPUFFER_REGION), --url or --cluster to load; --api-key defaults to env:TURBOPUFFER_API_KEY; --recreate deletes the namespace first.</param>
 		/// <param name="region">For turbopuffer: the region to load into, as env:NAME or a literal such as gcp-us-central1.</param>
+		/// <param name="embedModel">For turbopuffer: an embedding model, such as nvidia/nemotron-3-embed-8b. Turbopuffer embeds every product at write time and bills it per token; judy then also writes a semantic and a hybrid target. Which models a region offers is in Turbopuffer's embedding docs.</param>
 		public static async Task<int> Wands(
 			[Argument] string? directory = null,
 			string? output = null,
@@ -734,7 +735,8 @@ namespace Nullean.Judy.Cli
 			string? inferenceId = null,
 			bool recreate = false,
 			string backend = "elasticsearch",
-			string? region = null
+			string? region = null,
+			string? embedModel = null
 		) =>
 			await Cli()
 				.ImportWandsAsync(
@@ -751,7 +753,8 @@ namespace Nullean.Judy.Cli
 					recreate,
 					CancellationToken.None,
 					backend,
-					region
+					region,
+					embedModel
 				)
 				.ConfigureAwait(false);
 

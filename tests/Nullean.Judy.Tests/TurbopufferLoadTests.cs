@@ -180,13 +180,140 @@ public class TurbopufferLoadTests
 		files["judy.yaml"].Should().NotContain("tpuf_");
 	}
 
+	[Test]
+	public void An_embedded_namespace_gets_a_semantic_attribute_in_the_rows_and_the_schema()
+	{
+		var rows = Wands.ToRows(Products, semantic: true).ToList();
+		var schema = TpufLoader.WandsSchema("nvidia/nemotron-3-embed-8b");
+
+		rows[0]["product_semantic"]!.GetValue<string>().Should().Be("chair. Chairs. a comfy chair");
+		rows[1]["product_semantic"]!.GetValue<string>().Should().Be("table");
+		schema["product_semantic"]!["embed"]!.GetValue<string>().Should().Be("nvidia/nemotron-3-embed-8b");
+		TpufLoader.WandsSchema().ContainsKey("product_semantic").Should().BeFalse();
+		Wands.ToRows(Products).First().ContainsKey("product_semantic").Should().BeFalse();
+	}
+
+	[Test]
+	public async Task The_distance_metric_goes_with_the_schema_on_the_first_write_only()
+	{
+		var fake = Server();
+		var rows = Enumerable.Range(1, 3).Select(i => new JsonObject { ["id"] = i });
+
+		await TpufLoader.LoadAsync(
+			Client(fake),
+			"w",
+			TpufLoader.WandsSchema("m"),
+			rows,
+			false,
+			2,
+			null,
+			TimeSpan.Zero,
+			CancellationToken.None,
+			TpufLoader.DistanceMetric
+		);
+
+		var writes = fake.Calls.Where(c => c.Method == "POST").ToList();
+		writes[0].Body!["distance_metric"]!.GetValue<string>().Should().Be("cosine_distance");
+		writes[1].Body!["distance_metric"].Should().BeNull();
+	}
+
+	[Test]
+	public async Task A_rate_limited_write_is_retried_and_a_bad_request_is_not()
+	{
+		var attempts = 0;
+		var limited = new Fake((request, _) =>
+		{
+			if (request.Method == HttpMethod.Get)
+				return attempts == 0 ? (HttpStatusCode.NotFound, "{}") : (HttpStatusCode.OK, """{"index":{"status":"up-to-date"}}""");
+			attempts++;
+			return attempts < 3 ? ((HttpStatusCode)429, """{"status":"error","error":"slow down"}""") : (HttpStatusCode.OK, "{}");
+		});
+
+		var (loaded, _) = await TpufLoader.LoadAsync(
+			Client(limited),
+			"w",
+			null,
+			[new JsonObject { ["id"] = 1 }],
+			false,
+			10,
+			null,
+			TimeSpan.Zero,
+			CancellationToken.None,
+			retryDelay: TimeSpan.FromMilliseconds(1)
+		);
+
+		loaded.Should().Be(1);
+		attempts.Should().Be(3);
+
+		var bad = new Fake(
+			(request, _) => request.Method == HttpMethod.Get ? (HttpStatusCode.NotFound, "{}") : (HttpStatusCode.BadRequest, """{"error":"no"}""")
+		);
+		var act =
+			() => TpufLoader.LoadAsync(
+				Client(bad),
+				"w",
+				null,
+				[new JsonObject { ["id"] = 1 }],
+				false,
+				10,
+				null,
+				TimeSpan.Zero,
+				CancellationToken.None,
+				retryDelay: TimeSpan.FromMilliseconds(1)
+			);
+		await act.Should().ThrowAsync<HttpRequestException>();
+		bad.Calls.Count(c => c.Method == "POST").Should().Be(1);
+	}
+
+	[Test]
+	public void The_semantic_starter_files_add_a_semantic_and_a_hybrid_target_that_render()
+	{
+		var files = Wands.TurbopufferStarterFiles("w", semantic: true).ToDictionary(f => f.Path, f => f.Content);
+
+		JudyConfig.Parse(files["judy.yaml"], ".").Targets.Keys.Should().BeEquivalentTo("lexical", "semantic", "hybrid");
+		var request = new Nullean.Judy.Running.SearchRequest("salon chair", 7, new Dictionary<string, string>());
+		var semantic = JsonTemplate.Render(JsonNode.Parse(files["queries/semantic.json"])!, request);
+		var hybrid = JsonTemplate.Render(JsonNode.Parse(files["queries/hybrid.json"])!, request);
+
+		semantic["rank_by"]!.ToJsonString().Should().Be("""["product_semantic","ANN",["Embed","salon chair"]]""");
+		semantic["limit"]!.GetValue<int>().Should().Be(7);
+		hybrid["rerank_by"]!.ToJsonString().Should().Be("""["RRF"]""");
+		hybrid["queries"]!.AsArray().Should().HaveCount(2);
+		hybrid["queries"]![0]!["rank_by"]![0]!.GetValue<string>().Should().Be("Sum");
+		hybrid["queries"]![1]!["limit"]!.GetValue<int>().Should().Be(7);
+		RankBy.Mode(hybrid).Should().Be("hybrid");
+		RankBy.Mode(semantic).Should().Be("semantic");
+		Wands.TurbopufferStarterFiles("w").Select(f => f.Path).Should().BeEquivalentTo("judy.yaml", "queries/lexical.json");
+	}
+
+	[Test]
+	public void An_embed_model_is_refused_for_elasticsearch_and_without_a_place_to_load_it_still_writes_three_targets()
+	{
+		var (code1, _, error1, dir1) = Import(o => o, backend: "elasticsearch", embedModel: "m");
+		var (code2, output2, _, dir2) = Import(o => o, embedModel: "m");
+		try
+		{
+			code1.Should().NotBe(ExitCode.Ok);
+			error1.Should().Contain("--embed-model is for --backend turbopuffer");
+			code2.Should().Be(ExitCode.Ok);
+			output2.Should().Contain("lexical, semantic and hybrid");
+			JudyConfig.Load(Path.Combine(dir2, "out", "judy.yaml")).Targets.Keys.Should().BeEquivalentTo("lexical", "semantic", "hybrid");
+		}
+		finally
+		{
+			Directory.Delete(dir1, true);
+			Directory.Delete(dir2, true);
+		}
+	}
+
 	// ---- the command ----
 
 	private static (int Code, string Out, string Err, string Dir) Import(
 		Func<string, string> args,
 		string? region = null,
 		string backend = "turbopuffer",
-		string? url = null
+		string? url = null,
+		string? embedModel = null
 	)
 	{
 		var dir = Directory.CreateTempSubdirectory("judy-wands-tpuf-").FullName;
@@ -196,7 +323,23 @@ public class TurbopufferLoadTests
 		var output = new StringWriter();
 		var error = new StringWriter();
 		var code = new JudyCli(output, error, dir, _ => null)
-			.ImportWandsAsync(".", args("out"), null, null, url, null, null, "judy-wands", false, null, false, CancellationToken.None, backend, region)
+			.ImportWandsAsync(
+				".",
+				args("out"),
+				null,
+				null,
+				url,
+				null,
+				null,
+				"judy-wands",
+				false,
+				null,
+				false,
+				CancellationToken.None,
+				backend,
+				region,
+				embedModel
+			)
 			.GetAwaiter()
 			.GetResult();
 		return (code, output.ToString(), error.ToString(), dir);
@@ -209,8 +352,8 @@ public class TurbopufferLoadTests
 		try
 		{
 			code.Should().Be(ExitCode.Ok);
-			output.Should().Contain("target lexical on judy-wands").And.Contain("nothing was loaded: pass --region");
-			output.Should().Contain("only the lexical target is written for Turbopuffer");
+			output.Should().Contain("targets lexical on judy-wands").And.Contain("nothing was loaded: pass --region");
+			output.Should().Contain("only the lexical target is written").And.Contain("--embed-model");
 			JudyConfig.Load(Path.Combine(dir, "out", "judy.yaml")).Targets.Keys.Should().BeEquivalentTo("lexical");
 			File.Exists(Path.Combine(dir, "out", "wands.judgements.yaml")).Should().BeTrue();
 			File.Exists(Path.Combine(dir, "out", "wands.products.ndjson")).Should().BeFalse("there is no Elasticsearch bulk file for Turbopuffer");

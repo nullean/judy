@@ -108,13 +108,29 @@ loads before it writes anything. It never deletes a namespace unless you pass `-
 it loads nothing and writes only the files.
 
 The product ids go in as `uint`. Each text field becomes an attribute with `full_text_search` and Turbopuffer's defaults, which are
-the same as Elasticsearch's standard analyzer: no stemming and no stop words. Only the lexical target is written. A semantic or hybrid
-target needs a vector attribute and an embedding model, which this command does not set up yet.
+the same as Elasticsearch's standard analyzer: no stemming and no stop words. By default only the lexical target is written.
+
+### Add a semantic and a hybrid target
+
+Pass an embedding model, and Turbopuffer makes the vectors for you:
+
+```sh
+judy import wands --backend turbopuffer --region env:TURBOPUFFER_REGION \
+  --index judy-wands-embedded --embed-model nvidia/nemotron-3-embed-8b
+```
+
+Each product gets a `product_semantic` attribute, which joins the name, class and description. The schema declares `"embed": "<model>"`
+on it, and the first write carries `distance_metric: cosine_distance`. Turbopuffer embeds the text as it writes and bills the tokens, so
+use a new namespace: it does not re-embed rows that are already there when you add `embed` later. Which models your region offers is in
+Turbopuffer's embedding documentation. judy retries a write that Turbopuffer rate limits with a 429.
+
+The command then writes three targets. `semantic` ranks by `["product_semantic", "ANN", ["Embed", "{{query}}"]]`. `hybrid` fuses the
+BM25 request and the semantic one with `"rerank_by": ["RRF"]`.
 
 ## What judy does not do for Turbopuffer yet
 
 | Command | Status |
 |---|---|
 | `judy suggest`, `judy tune` rewrites, the guide's template steps | They work on `dsl`, `esql` and `builder` targets only. |
-| `judy import wands` | It writes the lexical target only. A semantic and a hybrid target need an embedding setup. |
+| `judy import wands` | The semantic and hybrid targets need `--embed-model`. Without it, only the lexical target is written. |
 | Vector and fused scores in `judy why` | The table covers BM25 clauses. The plan covers the rest. |
