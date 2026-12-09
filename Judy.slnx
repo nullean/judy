@@ -3,6 +3,7 @@
     <Project Path="src/Nullean.Judy/Nullean.Judy.csproj" />
     <Project Path="src/Nullean.Judy.Cli/Nullean.Judy.Cli.csproj" />
     <Project Path="src/Nullean.Judy.Elasticsearch/Nullean.Judy.Elasticsearch.csproj" />
+    <Project Path="src/Nullean.Judy.Turbopuffer/Nullean.Judy.Turbopuffer.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Nullean.Judy.Tests/Nullean.Judy.Tests.csproj" />

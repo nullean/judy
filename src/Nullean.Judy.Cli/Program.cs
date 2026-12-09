@@ -389,6 +389,8 @@ namespace Nullean.Judy.Cli
 		/// <param name="directory">Where to write judy.yaml and queries/. Defaults to the current folder.</param>
 		/// <param name="force">Replace an existing judy.yaml.</param>
 		/// <param name="queries">A search log (see judy import queries) to turn into the first judgement set, named after the index.</param>
+		/// <param name="backend">The search engine: elasticsearch (the default) or turbopuffer. For turbopuffer the index is the namespace, the mapping file is a saved GET /v1/namespaces/NAME/metadata response, and the starter has a BM25 target.</param>
+		/// <param name="region">For turbopuffer: the region, as env:NAME or a literal such as gcp-us-central1. Defaults to env:TURBOPUFFER_REGION. --url replaces the host, and --api-key defaults to env:TURBOPUFFER_API_KEY.</param>
 		public static async Task<int> Init(
 			[Argument] string index,
 			string? url = null,
@@ -397,8 +399,13 @@ namespace Nullean.Judy.Cli
 			string? mappingFile = null,
 			string? directory = null,
 			bool force = false,
-			string? queries = null
-		) => await Cli().InitAsync(index, url, apiKey, clusterName, mappingFile, directory, force, CancellationToken.None, queries).ConfigureAwait(false);
+			string? queries = null,
+			string backend = "elasticsearch",
+			string? region = null
+		) =>
+			await Cli()
+				.InitAsync(index, url, apiKey, clusterName, mappingFile, directory, force, CancellationToken.None, queries, false, backend, region)
+				.ConfigureAwait(false);
 
 		/// <summary>
 		/// The one way to try a change. start runs every set on every target and records it as the baseline; change the search; check
@@ -712,6 +719,8 @@ namespace Nullean.Judy.Cli
 		/// <param name="noSemantic">Leave out the semantic_text field, so loading runs no inference.</param>
 		/// <param name="inferenceId">The inference endpoint for the semantic_text field. Defaults to the cluster's default.</param>
 		/// <param name="recreate">Delete the index first when it already exists.</param>
+		/// <param name="backend">The search engine to load the products into: elasticsearch (the default) or turbopuffer. For turbopuffer, --index is the namespace, only the lexical target is written, and the load writes to a real namespace: pass --region (such as env:TURBOPUFFER_REGION), --url or --cluster to load; --api-key defaults to env:TURBOPUFFER_API_KEY; --recreate deletes the namespace first.</param>
+		/// <param name="region">For turbopuffer: the region to load into, as env:NAME or a literal such as gcp-us-central1.</param>
 		public static async Task<int> Wands(
 			[Argument] string? directory = null,
 			string? output = null,
@@ -723,10 +732,27 @@ namespace Nullean.Judy.Cli
 			string index = "judy-wands",
 			bool noSemantic = false,
 			string? inferenceId = null,
-			bool recreate = false
+			bool recreate = false,
+			string backend = "elasticsearch",
+			string? region = null
 		) =>
 			await Cli()
-				.ImportWandsAsync(directory, output, commit, cluster, url, apiKey, config, index, noSemantic, inferenceId, recreate, CancellationToken.None)
+				.ImportWandsAsync(
+					directory,
+					output,
+					commit,
+					cluster,
+					url,
+					apiKey,
+					config,
+					index,
+					noSemantic,
+					inferenceId,
+					recreate,
+					CancellationToken.None,
+					backend,
+					region
+				)
 				.ConfigureAwait(false);
 
 		/// <summary>Convert TREC topics and qrels into a judgement set.</summary>

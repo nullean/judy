@@ -1,6 +1,6 @@
 # judy
 
-**Measure, judge and improve your Elasticsearch search.**
+**Measure, judge and improve your Elasticsearch or Turbopuffer search.**
 
 judy scores your search against queries that people have rated. It asks an LLM to rate the results nobody has rated. It tests
 every change before you ship it, and it tells you if the change is real. It runs on your laptop and in CI, as one native binary.
@@ -25,8 +25,8 @@ That is a real run on a public example dataset ([WANDS](#try-it-on-an-example-da
 Serverless project. judy works with any index, alias or data stream: WANDS only lets you try it in minutes. Every report ends with
 an `in plain words` block that says what the numbers mean. `--no-explain` leaves it out.
 
-judy is built for Elasticsearch: it sends Query DSL, ES|QL or your own query-building code. It also scores any search API over
-HTTP, and the run files that other tools write (TREC format).
+judy is built for Elasticsearch: it sends Query DSL, ES|QL or your own query-building code. It also searches a Turbopuffer
+namespace with a `rank_by` template. It scores any search API over HTTP too, and the run files that other tools write (TREC format).
 
 New to the terms? Read the [glossary](https://judy.nullean.net/concepts/glossary/) and the
 [metrics guide](https://judy.nullean.net/concepts/metrics/).

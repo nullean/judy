@@ -20,7 +20,8 @@ namespace Nullean.Judy.Advising;
 /// <param name="Notes">What the explanation does not cover.</param>
 /// <param name="IndexInfo">A summary of the index mapping and settings, when available.</param>
 /// <param name="ShardNote">The note on clauses whose idf rests on different statistics in the two explanations, measured by judy. Null when they agree.</param>
-/// <param name="Evidence">The text of the evidence calls: analyzed query tokens, the document's indexed terms, the Lucene rewrite, query rules and synonyms.</param>
+/// <param name="Evidence">The text of the evidence calls: analyzed query tokens, the document's indexed terms, the Lucene rewrite, query rules and synonyms. For Turbopuffer, its query plan.</param>
+/// <param name="Engine">The engine the target runs on, when it is not Elasticsearch: <c>turbopuffer</c>. Null means Elasticsearch.</param>
 public sealed record WhyContext(
 	string Query,
 	string? Intent,
@@ -37,7 +38,8 @@ public sealed record WhyContext(
 	IReadOnlyList<string> Notes,
 	string? IndexInfo,
 	string? Evidence = null,
-	string? ShardNote = null
+	string? ShardNote = null,
+	string? Engine = null
 );
 
 /// <summary>Asks an LLM to read two <c>_explain</c> trees and say what causes the gap. Its answer is a hypothesis to check.</summary>
@@ -50,6 +52,17 @@ public static class WhyAdvisor
 		Say why the wanted document scores as it does. Cite the clause, field, boost or analyzer that causes the gap, using the names in the explanation and the index mapping. If the document does not match, say which term or field fails to match and the analyzer or field type that explains it, using the analyzed query tokens and the document's indexed terms when they are given. Then propose one small, concrete change to the request or the index, and say what it might hurt.
 		When a shard statistics note is given, judy measured it from the two explanations: take it as a fact, and do not guess at corpus sizes. Treat your answer as a hypothesis, not a finding. Say what you cannot see: the other queries in the set, the text of the documents, vector or rank-fusion scores, and anything the notes say the explanation leaves out. Do not invent facts about the index you were not shown. Answer in markdown, in under 400 words.
 		""";
+
+	/// <summary>The instructions for a Turbopuffer target: a per-clause BM25 score table and a query plan, in place of an <c>_explain</c> tree.</summary>
+	public const string TurbopufferSystemPrompt =
+		"""
+		You are a search relevance engineer. You are given one search query, the Turbopuffer request that ran it, and for a document the searcher wants (it ranks too low or is missing) and, when there is one, for the document that ranks above it: where each ranks and the BM25 score of each clause of the request. A table lists the clauses that score the two differently. Relevance grades are human or reviewed: grade 3 is a perfect result, 2 relevant, 1 related, 0 irrelevant.
+		Say why the wanted document scores as it does. Cite the clause, attribute or weight that causes the gap, using the names in the table and the namespace schema. If the document scores zero or is excluded by a filter, say which attribute fails to match the query terms, or which filter removes it, and what in the schema (tokenizer, stemming, stopwords, language) could explain it. Then propose one small, concrete change to the request or the schema, and say what it might hurt.
+		The query plan, when given, shows how Turbopuffer ran the request; it does not explain scores. Treat your answer as a hypothesis, not a finding. Say what you cannot see: the other queries in the set, the text of the documents, vector or fused scores, and anything the notes say the breakdown leaves out. Do not invent facts about the namespace you were not shown. Answer in markdown, in under 400 words.
+		""";
+
+	/// <summary>The instructions for the engine of <paramref name="context"/>.</summary>
+	public static string SystemPromptFor(WhyContext context) => context.Engine == "turbopuffer" ? TurbopufferSystemPrompt : SystemPrompt;
 
 	/// <summary>Builds the user prompt.</summary>
 	public static string BuildPrompt(WhyContext c)
@@ -84,7 +97,11 @@ public static class WhyAdvisor
 		if (!string.IsNullOrWhiteSpace(c.Evidence))
 			sb
 				.AppendLine()
-				.AppendLine("Evidence read from the cluster (_analyze, _termvectors, _validate/query, query rules, synonym sets):")
+				.AppendLine(
+					c.Engine == "turbopuffer"
+						? "Query plan from Turbopuffer (explain_query):"
+						: "Evidence read from the cluster (_analyze, _termvectors, _validate/query, query rules, synonym sets):"
+				)
 				.AppendLine("```")
 				.AppendLine(c.Evidence.TrimEnd())
 				.AppendLine("```");
@@ -104,5 +121,5 @@ public static class WhyAdvisor
 
 	/// <summary>Asks the model.</summary>
 	public static Task<string> RunAsync(IChatClient chat, WhyContext context, CancellationToken cancellationToken) =>
-		chat.CompleteAsync(SystemPrompt, BuildPrompt(context), cancellationToken);
+		chat.CompleteAsync(SystemPromptFor(context), BuildPrompt(context), cancellationToken);
 }

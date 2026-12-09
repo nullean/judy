@@ -44,7 +44,7 @@ public class ConnectionsTests
 	{
 		var act = () => JudyConfig.Parse("connections:\n  main: {url: a}\n", ".");
 
-		act.Should().Throw<FormatException>().WithMessage("connections.main has no backend; use one of elasticsearch.");
+		act.Should().Throw<FormatException>().WithMessage("connections.main has no backend; use one of elasticsearch, turbopuffer.");
 	}
 
 	[Test]
@@ -52,7 +52,7 @@ public class ConnectionsTests
 	{
 		var act = () => JudyConfig.Parse("connections:\n  main: {backend: solr, url: a}\n", ".");
 
-		act.Should().Throw<FormatException>().WithMessage("*'solr' is not known; use one of elasticsearch.");
+		act.Should().Throw<FormatException>().WithMessage("*'solr' is not known; use one of elasticsearch, turbopuffer.");
 	}
 
 	[Test]
@@ -91,7 +91,7 @@ public class ConnectionsTests
 	{
 		var act = () => JudyConfig.Parse("targets:\n  t: {solr: {}}\n", ".");
 
-		act.Should().Throw<FormatException>().WithMessage("*needs exactly one of dsl, esql, builder, http or run.");
+		act.Should().Throw<FormatException>().WithMessage("*needs exactly one of dsl, esql, builder, tpuf, http or run.");
 	}
 
 	[Test]

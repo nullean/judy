@@ -6,6 +6,7 @@ using Nullean.Judy.Judging;
 using Nullean.Judy.Running;
 using Nullean.Judy.Targets;
 using Nullean.Judy.Trec;
+using Nullean.Judy.Turbopuffer;
 using Nullean.Judy.Yaml;
 
 namespace Nullean.Judy.Cli;
@@ -51,6 +52,10 @@ internal static class Factories
 					seconds is null ? null : TimeSpan.FromSeconds(seconds.Value),
 					lifetime == "process"
 				);
+			case "tpuf":
+				var tpufBody = JsonNode.Parse(File.ReadAllText(config.ResolvePath(Need(s, "file", what)))) ??
+					throw new FormatException($"{what}.file is empty.");
+				return new TpufTarget(target.Name, TpufConnection(config, s, what), Need(s, "namespace", what), tpufBody, config.Docs);
 			case "http":
 				return CreateHttp(config, target, s, what);
 			case "run":
@@ -89,6 +94,24 @@ internal static class Factories
 	{
 		var name = settings["connection"].AsString($"{what}.connection") ?? settings["cluster"].AsString($"{what}.cluster");
 		return CreateClient(config.Connection(name, what), $"clusters.{name}");
+	}
+
+	private static TpufClient TpufConnection(JudyConfig config, YamlMap settings, string what)
+	{
+		var name = settings["connection"].AsString($"{what}.connection");
+		return CreateTpufClient(config.Connection(name, what), $"connections.{name}");
+	}
+
+	/// <summary>Creates a client for a configured Turbopuffer connection, resolving its credentials.</summary>
+	/// <exception cref="FormatException">The connection is not a Turbopuffer one, or the key or region is missing.</exception>
+	public static TpufClient CreateTpufClient(ConnectionConfig connection, string what, TimeSpan? timeout = null)
+	{
+		if (connection.Backend != BackendRegistry.Turbopuffer)
+			throw new FormatException($"{what} is a {connection.Backend} connection, and this needs a turbopuffer one.");
+		var url = ConfigValue.Resolve(connection.Get("url"), $"{what}.url") ?? TpufClient.BaseUrlFor(
+			ConfigValue.Require(connection.Get("region"), $"{what}.region")
+		);
+		return new TpufClient(url, ConfigValue.Require(connection.Get("api_key") ?? "env:TURBOPUFFER_API_KEY", $"{what}.api_key"), timeout);
 	}
 
 	/// <summary>Creates a client for a configured Elasticsearch connection, resolving its credentials.</summary>

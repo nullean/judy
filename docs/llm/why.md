@@ -24,6 +24,14 @@ judy does not rebuild a query by hand. It takes the `query` of the request the [
 so the explanation matches what judy scored. A `dsl` target and a `builder` target work. An `esql` request has no Query DSL query,
 an `http` target hides its index, and a `run` file holds recorded results, so those three exit with code 2 and say why.
 
+## On Turbopuffer
+
+A `tpuf` target has no `_explain`. judy takes two views instead, from `compute_attributes` and `explain_query`. It scores each BM25 clause
+of the request for the wanted document and for the one above it, and it prints the clauses that differ, largest gap first. It also
+prints the query plan that `explain_query` returns. The plan shows how Turbopuffer ran the request, and the table shows why the scores
+differ. A vector or fused score has no breakdown, and the note under the table says so. With `--llm`, the model reads the table, the
+plan and the namespace summary. See [Against Turbopuffer](../getting-started/turbopuffer.md).
+
 ## What it prints
 
 ```text

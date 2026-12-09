@@ -21,7 +21,7 @@ public sealed record ConnectionConfig(string Name, string Backend, YamlMap Setti
 
 /// <summary>A search target as configured: its kind, its settings and its tuning parameters.</summary>
 /// <param name="Name">The name.</param>
-/// <param name="Kind">One of <c>dsl</c>, <c>esql</c>, <c>builder</c>, <c>http</c> or <c>run</c>.</param>
+/// <param name="Kind">One of <c>dsl</c>, <c>esql</c>, <c>builder</c>, <c>tpuf</c>, <c>http</c> or <c>run</c>.</param>
 /// <param name="Settings">The mapping under the kind.</param>
 /// <param name="Params">Tuning parameters passed to templates and builders.</param>
 public sealed record TargetConfig(string Name, string Kind, YamlMap Settings, IReadOnlyDictionary<string, string> Params)
@@ -220,6 +220,11 @@ public sealed class JudyConfig
 	{
 		if (connection.Backend == BackendRegistry.Elasticsearch && connection.Settings["url"].AsString($"{section}.url") is null)
 			throw new FormatException($"{section} has no url.");
+		if (
+			connection.Backend == BackendRegistry.Turbopuffer && connection.Settings["region"].AsString($"{section}.region") is null &&
+			connection.Settings["url"].AsString($"{section}.url") is null
+		)
+			throw new FormatException($"{section} needs a region, such as gcp-us-central1, or a url.");
 		return connection;
 	}
 

@@ -1,15 +1,17 @@
 # Targets
 
 A target is anything that answers a query with a ranked list of documents. You define targets in `judy.yaml` and pick one with
-`--target name`. There are five kinds; each says how to ask.
+`--target name`. There are six kinds; each says how to ask.
 
 ```yaml
-clusters:
-  dev: {url: env:ES_URL, api_key: env:ES_API_KEY}     # env:NAME reads an environment variable when used
+connections:
+  dev: {backend: elasticsearch, url: env:ES_URL, api_key: env:ES_API_KEY}     # env:NAME reads an environment variable when used
+  tp:  {backend: turbopuffer, region: gcp-us-central1, api_key: env:TURBOPUFFER_API_KEY}
 targets:
-  full:    {dsl:     {cluster: dev, index: docs, file: queries/full.json}}
-  esql:    {esql:    {cluster: dev, file: queries/full.esql}}
-  dynamic: {builder: {cluster: dev, index: docs, command: [node, build-query.js]}}
+  full:    {dsl:     {connection: dev, index: docs, file: queries/full.json}}
+  esql:    {esql:    {connection: dev, file: queries/full.esql}}
+  dynamic: {builder: {connection: dev, index: docs, command: [node, build-query.js]}}
+  puffer:  {tpuf:    {connection: tp, namespace: docs, file: queries/puffer.json}}
   api:     {http:    {url: "https://example.test/search?q={{query}}", hits: "$.results", id: url}}
   replay:  {run:     {file: earlier.run}}
 docs: {id: url, title: title, text: [summary, body]}   # how ids and text are read from hits
@@ -34,8 +36,16 @@ A JSON file with placeholders. judy renders it for each query and sends it to `{
  "query": {"multi_match": {"query": "{{query}}", "fields": ["product_name^3", "product_description"]}}}
 ```
 
-Settings: `cluster`, `index` and `file`. A template that sets its own `size` keeps it. Retrievers (`rrf`, `linear`) work like any
+Settings: `connection`, `index` and `file`. A template that sets its own `size` keeps it. Retrievers (`rrf`, `linear`) work like any
 other body, so hybrid search is just a template.
+
+## `tpuf`: a Turbopuffer request template
+
+A JSON file with the same placeholders as `dsl`. judy renders it for each query and sends it to the `query` endpoint of a Turbopuffer
+namespace. The template holds a `rank_by` for BM25, vector or hybrid search.
+
+Settings: `connection` (a `turbopuffer` connection), `namespace` and `file`. A template that sets its own `limit`, `top_k` or
+`include_attributes` keeps it. See [Against Turbopuffer](../getting-started/turbopuffer.md).
 
 ## `esql`: an ES|QL query
 

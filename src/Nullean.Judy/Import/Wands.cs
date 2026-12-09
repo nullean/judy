@@ -119,6 +119,24 @@ public static class Wands
 		"{\"multi_match\":{\"query\":\"{{query}}\",\"fields\":[\"product_name^3\",\"product_class^2\",\"category_hierarchy\",\"product_description\",\"product_features\"]}}";
 	private const string SemanticQuery = "{\"semantic\":{\"field\":\"product_semantic\",\"query\":\"{{query}}\"}}";
 
+	/// <summary>The files that let judy run the WANDS example on a Turbopuffer namespace: a <c>judy.yaml</c> with a lexical target and its request.</summary>
+	/// <param name="ns">The namespace the products are loaded into.</param>
+	public static IReadOnlyList<(string Path, string Content)> TurbopufferStarterFiles(string ns)
+	{
+		var yaml = new System.Text.StringBuilder();
+		yaml.AppendLine("# judy's configuration for the WANDS example (github.com/wayfair/WANDS, MIT), written by `judy import wands --backend turbopuffer`.");
+		yaml.AppendLine("# Set TURBOPUFFER_REGION and TURBOPUFFER_API_KEY for the namespace the products were loaded into, then run: judy improve --run");
+		yaml.AppendLine("connections:");
+		yaml.AppendLine("  live: {backend: turbopuffer, region: \"env:TURBOPUFFER_REGION\", api_key: \"env:TURBOPUFFER_API_KEY\"}");
+		yaml.AppendLine("targets:");
+		yaml.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  lexical: {{tpuf: {{connection: live, namespace: {ns}, file: queries/lexical.json}}}}"));
+		yaml.AppendLine("docs: {id: _id, title: product_name, text: [product_description]}");
+		const string request = "{\"rank_by\":[\"Sum\",[[\"Product\",3,[\"product_name\",\"BM25\",\"{{query}}\"]],[\"Product\",2,[\"product_class\",\"BM25\",\"{{query}}\"]]," +
+			"[\"category_hierarchy\",\"BM25\",\"{{query}}\"],[\"product_description\",\"BM25\",\"{{query}}\"],[\"product_features\",\"BM25\",\"{{query}}\"]]]," +
+			"\"limit\":\"{{size}}\",\"include_attributes\":[\"product_name\",\"product_description\"]}\n";
+		return [("judy.yaml", yaml.ToString()), ("queries/lexical.json", request)];
+	}
+
 	/// <summary>The files that let judy run the WANDS example the moment it is loaded: a <c>judy.yaml</c> and the request of each target.</summary>
 	/// <param name="index">The index the products are loaded into.</param>
 	/// <param name="semantic">Whether the index has the <c>product_semantic</c> field, which adds a semantic and a hybrid target.</param>
@@ -188,6 +206,30 @@ public static class Wands
 			}
 
 			yield return System.Text.Encoding.UTF8.GetString(stream.ToArray());
+		}
+	}
+
+	/// <summary>
+	/// Converts product.csv to rows for an engine that takes JSON rows with a numeric <c>id</c> (Turbopuffer): the product id, and the five text fields.
+	/// Empty fields are left out.
+	/// </summary>
+	public static IEnumerable<System.Text.Json.Nodes.JsonObject> ToRows(string products)
+	{
+		foreach (var (line, row) in Rows(products, 9, "product.csv"))
+		{
+			if (row[0] == "product_id")
+				continue;
+			if (!long.TryParse(row[0], NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+				throw new FormatException($"product.csv line {line}: the product id '{row[0]}' is not a whole number.");
+			var doc = new System.Text.Json.Nodes.JsonObject { ["id"] = id };
+			string[] names = ["product_name", "product_class", "category_hierarchy", "product_description", "product_features"];
+			for (var i = 0; i < names.Length; i++)
+			{
+				if (!string.IsNullOrWhiteSpace(row[i + 1]))
+					doc[names[i]] = row[i + 1].Trim();
+			}
+
+			yield return doc;
 		}
 	}
 
