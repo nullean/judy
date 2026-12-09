@@ -2439,7 +2439,7 @@ internal sealed partial class JudyCli(
 		}).ConfigureAwait(false);
 
 	/// <summary>
-	/// Has an LLM propose variants of a dsl or esql target's template, or of the template derived from a builder's request, runs each against the set and compares it with the
+	/// Has an LLM propose variants of a dsl, esql or tpuf target's template, or of the template derived from a builder's request, runs each against the set and compares it with the
 	/// current one. The model only sees queries outside the holdout, so the holdout shows whether a gain carries over.
 	/// </summary>
 	public async Task<int> SuggestAsync(
@@ -2492,7 +2492,7 @@ internal sealed partial class JudyCli(
 			}
 			else
 				template = Factories.TemplateOf(config, targetConfig) ??
-					throw new FormatException($"suggest works on dsl, esql and builder targets; {targetConfig.Name} is {targetConfig.Kind}.");
+					throw new FormatException($"suggest works on dsl, esql, tpuf and builder targets; {targetConfig.Name} is {targetConfig.Kind}.");
 			var baseline = await ExecuteOnAsync(config, set, cache, target, targetConfig.Params, "all", null, concurrency, cancellationToken).ConfigureAwait(
 				false
 			);

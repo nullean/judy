@@ -198,12 +198,13 @@ internal static class Factories
 			"dsl" => File.ReadAllText(config.ResolvePath(Need(s, "file", what))),
 			"esql" =>
 				s["query"].AsString($"{what}.query") ?? (s["file"].AsString($"{what}.file") is { } file ? File.ReadAllText(config.ResolvePath(file)) : null),
+			"tpuf" => File.ReadAllText(config.ResolvePath(Need(s, "file", what))),
 			_ => null,
 		};
 	}
 
-	/// <summary>Creates a dsl or esql target like <paramref name="target"/> but with another template.</summary>
-	/// <exception cref="FormatException">The target is not a dsl or esql target.</exception>
+	/// <summary>Creates a dsl, esql or tpuf target like <paramref name="target"/> but with another template.</summary>
+	/// <exception cref="FormatException">The target has no template to replace.</exception>
 	public static ISearchTarget CreateWithTemplate(JudyConfig config, TargetConfig target, string name, string template)
 	{
 		var s = target.Settings;
@@ -219,7 +220,15 @@ internal static class Factories
 					config.Docs
 				),
 			"esql" => new EsqlTarget(name, Cluster(config, s, what), template, config.Docs),
-			_ => throw new FormatException($"suggest works on dsl and esql targets here; {target.Name} is {target.Kind}."),
+			"tpuf" =>
+				new TpufTarget(
+					name,
+					TpufConnection(config, s, what),
+					Need(s, "namespace", what),
+					JsonNode.Parse(template) ?? throw new FormatException("The variant is empty."),
+					config.Docs
+				),
+			_ => throw new FormatException($"suggest works on dsl, esql, tpuf and builder targets; {target.Name} is {target.Kind}."),
 		};
 	}
 

@@ -127,10 +127,36 @@ Turbopuffer's embedding documentation. judy retries a write that Turbopuffer rat
 The command then writes three targets. `semantic` ranks by `["product_semantic", "ANN", ["Embed", "{{query}}"]]`. `hybrid` fuses the
 BM25 request and the semantic one with `"rerank_by": ["RRF"]`.
 
+## Improve a request
+
+`judy suggest` and `judy tune` work on a `tpuf` target.
+
+- **`judy tune`** sweeps the knobs of a target. A knob is a `{{params.name}}` in the request, for example the weight in
+  `["Product", "{{params.title_boost}}", ["title", "BM25", "{{query}}"]]`. `judy init` writes a `title_boost` knob when it finds a title
+  attribute. A value is taken only when it helps on the training and the held-out queries.
+- **`judy suggest`** asks a model for variants of the request. The model reads the `rank_by` vocabulary (BM25, `Sum`, `Max`, `Product`, ANN,
+  RRF) and the namespace schema, and judy keeps a variant only if it measurably helps. It drops a variant that has no `rank_by`, never uses
+  `{{query}}`, or fuses fewer than two queries.
+
+## Measure ANN recall
+
+```sh
+judy recall semantic --searches 25
+```
+
+Approximate search can miss neighbours that exact search finds. `judy recall` asks Turbopuffer to search with stored vectors,
+both ways, and reports the share of the exact results that the approximate search returned. A value near 1 means a poor semantic score comes
+from the vectors or the model, not from the index.
+
+Three limits apply. The sample is stored vectors, so the number describes the index and not your judged queries. The endpoint refuses a
+`rank_by` with `Embed`, so judy cannot measure one query. A namespace with no vector attribute returns 0, so judy refuses it before it asks.
+Turbopuffer bills a call as a few queries.
+
 ## What judy does not do for Turbopuffer yet
 
 | Command | Status |
 |---|---|
-| `judy suggest`, `judy tune` rewrites, the guide's template steps | They work on `dsl`, `esql` and `builder` targets only. |
+| The guide's template steps | They work on `dsl` targets only. |
+| `judy tune` on a schema setting | A knob is a request parameter. Changing `stemming` or the tokenizer is a schema write and a background index rebuild, which `tune` does not do. |
 | `judy import wands` | The semantic and hybrid targets need `--embed-model`. Without it, only the lexical target is written. |
 | Vector and fused scores in `judy why` | The table covers BM25 clauses. The plan covers the rest. |

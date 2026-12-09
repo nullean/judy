@@ -17,7 +17,26 @@ public sealed class SuggestFormatException(string message) : Exception(message);
 public static partial class Suggester
 {
 	/// <summary>The instructions.</summary>
-	public static string SystemPrompt(string kind) => (kind == "esql" ? EsqlPrompt : DslPrompt) + CommonPrompt;
+	public static string SystemPrompt(string kind) => kind switch
+	{
+		"esql" => EsqlPrompt + CommonPrompt,
+		"tpuf" => TpufPrompt + TpufCommonPrompt,
+		_ => DslPrompt + CommonPrompt,
+	};
+
+	private const string TpufPrompt =
+		"""
+		You are a search relevance engineer improving a Turbopuffer query request. You are given the current request, queries that rank their relevant documents badly, what the engine returned and what is missing. Relevance labels are human or reviewed: grade 3 perfect, 2 relevant, 1 related, 0 irrelevant, ? unjudged.
+		The request is a JSON object. Its "rank_by" expression scores documents and its optional "filters" decide which documents are eligible; they are separate. The expressions are: ["field","BM25","{{query}}"] for full-text search on an attribute that has full_text_search; ["Sum",[expr,...]] and ["Max",[expr,...]] to combine scores; ["Product",weight,expr] to weight one clause; ["attr","ANN",["Embed","{{query}}"]] for vector search on an embedded attribute; and, for hybrid, a top-level "queries" array of requests with "rerank_by":["RRF"] (or ["RRF",{"weights":[2,1]}]). A filter written inside rank_by, such as ["Product",2,["in_stock","Eq",true]], boosts the documents it matches. A document that scores zero is not returned.
+		Keep the placeholders "{{query}}" for the user's text and "{{size}}" for the number of results (as the value of "limit"); they are replaced for every query. Keep "include_attributes" as it is.
+		Answer with a JSON array and nothing else: [{"name": "short-slug", "rationale": "one or two sentences", "template": {the whole request as a JSON object}}]
+		""";
+
+	private const string TpufCommonPrompt =
+		"""
+
+		Propose variants that you expect to improve those queries without hurting the others. Change one idea per variant (a weight, a field added or removed, a clause moved into or out of a filter, the weights of an RRF fusion) so the effect can be told apart. Only use attributes that appear in the current request, the namespace schema or the documents shown, and respect what the schema says about each: an attribute without full_text_search cannot be searched with BM25, an embedded attribute is searched with ANN and Embed, and the stemming, language and stop word settings decide which terms match. The variants are run against a labelled set and kept only if they measurably help, so be specific and do not hedge.
+		""";
 
 	private const string DslPrompt =
 		"""
@@ -54,7 +73,12 @@ public static partial class Suggester
 		var sb = new StringBuilder();
 		sb
 			.Append("Current ")
-			.Append(kind == "esql" ? "ES|QL query" : "search body template")
+			.Append(kind switch
+			{
+				"esql" => "ES|QL query",
+				"tpuf" => "Turbopuffer request template",
+				_ => "search body template",
+			})
 			.AppendLine(":")
 			.AppendLine("```")
 			.AppendLine(template)
@@ -94,7 +118,7 @@ public static partial class Suggester
 
 	/// <summary>Reads the model's answer and drops variants that cannot be run or do not use the query.</summary>
 	/// <param name="answer">The model's text, a JSON array possibly in a code fence.</param>
-	/// <param name="kind">dsl or esql (the template derived from a builder is dsl).</param>
+	/// <param name="kind">dsl, esql or tpuf (the template derived from a builder is dsl).</param>
 	/// <param name="current">The current template, so a variant identical to it is dropped.</param>
 	/// <param name="rejected">Why each dropped variant was dropped.</param>
 	/// <exception cref="SuggestFormatException">The answer holds no JSON array of variants.</exception>
@@ -165,7 +189,17 @@ public static partial class Suggester
 
 		if (node is not JsonObject obj)
 			return "a search body must be a JSON object";
-		if (!obj.ContainsKey("query") && !obj.ContainsKey("retriever"))
+		if (kind == "tpuf")
+		{
+			if (obj["rank_by"] is not JsonArray && obj["queries"] is not JsonArray)
+				return "it has no rank_by expression or queries array";
+			if (
+				obj["queries"] is JsonArray subqueries &&
+				(subqueries.Count < 2 || subqueries.Any(q => q is not JsonObject { } sq || sq["rank_by"] is not JsonArray))
+			)
+				return "queries needs at least two requests, each with a rank_by expression";
+		}
+		else if (!obj.ContainsKey("query") && !obj.ContainsKey("retriever"))
 			return "it has no query or retriever";
 		if (!template.Contains("{{query}}", StringComparison.Ordinal) && !template.Contains("{{ query }}", StringComparison.Ordinal))
 			return "it never uses {{query}}";

@@ -6,7 +6,7 @@ namespace Nullean.Judy.Advising;
 /// <summary>What the advisor is told about a run.</summary>
 /// <param name="SetName">The judgement set.</param>
 /// <param name="TargetName">The target.</param>
-/// <param name="Kind">dsl, esql, builder, http or run.</param>
+/// <param name="Kind">dsl, esql, builder, tpuf, http or run.</param>
 /// <param name="Template">The query template or text, when judy has it.</param>
 /// <param name="Metric">The metric the failures are ranked by.</param>
 /// <param name="Mean">The mean of that metric over the set.</param>
@@ -118,5 +118,12 @@ public static class Diagnoser
 
 	/// <summary>Asks the model.</summary>
 	public static Task<string> RunAsync(IChatClient chat, DiagnoseContext context, CancellationToken cancellationToken) =>
-		chat.CompleteAsync(SystemPrompt, BuildPrompt(context), cancellationToken);
+		chat.CompleteAsync(SystemPromptFor(context.Kind), BuildPrompt(context), cancellationToken);
+
+	/// <summary>The instructions for a target kind. A Turbopuffer request has a <c>rank_by</c> expression where an Elasticsearch one has clauses and analyzers.</summary>
+	public static string SystemPromptFor(string kind) =>
+		kind == "tpuf"
+			? SystemPrompt +
+				"\nThe target is Turbopuffer. Its request has a rank_by expression (BM25 clauses combined with Sum, Max and Product weights, ANN over an embedded attribute, or several queries fused with RRF) and separate filters. Cite the clause, weight, attribute or schema setting (full_text_search, stemming, language, embed) that explains a ranking, not an analyzer or a boost."
+			: SystemPrompt;
 }

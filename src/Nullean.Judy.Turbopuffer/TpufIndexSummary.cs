@@ -10,7 +10,8 @@ namespace Nullean.Judy.Turbopuffer;
 /// <param name="FullText">Whether the attribute is full-text searchable.</param>
 /// <param name="Vector">Whether the attribute is a vector with an ANN index.</param>
 /// <param name="Settings">The full-text settings as written, such as <c>stemming=true</c>.</param>
-internal sealed record TpufAttribute(string Name, string Type, bool FullText, bool Vector, IReadOnlyList<string> Settings);
+/// <param name="Embeds">Whether Turbopuffer embeds this string attribute into a vector, so <c>["Embed", text]</c> can search it.</param>
+internal sealed record TpufAttribute(string Name, string Type, bool FullText, bool Vector, IReadOnlyList<string> Settings, bool Embeds = false);
 
 /// <summary>Reads a namespace's metadata response and says what text search can do on it.</summary>
 internal static class TpufIndexSummary
@@ -36,7 +37,8 @@ internal static class TpufIndexSummary
 			var fullText = fts is JsonObject || (fts is JsonValue flag && flag.TryGetValue<bool>(out var on) && on);
 			var vector = type.StartsWith('[') && type.Contains(']', StringComparison.Ordinal) &&
 				definition?["ann"] is not null && definition["ann"]?.ToJsonString() != "false";
-			attributes.Add(new TpufAttribute(name, type, fullText, vector, settings));
+			var embeds = definition?["embed"] is { } embed && embed is JsonObject or JsonValue;
+			attributes.Add(new TpufAttribute(name, type, fullText, vector, settings, embeds));
 		}
 
 		return attributes;

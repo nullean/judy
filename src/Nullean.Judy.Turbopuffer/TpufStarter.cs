@@ -42,9 +42,14 @@ public static class TpufStarter
 			);
 		notes.Add($"Attributes searched with BM25: {string.Join(", ", title is null ? body : [title, .. body])}.");
 		notes.Add("Documents are identified by their Turbopuffer id. Name an attribute under docs.id if your judgements use another one.");
-		if (attributes.FirstOrDefault(a => a.Vector) is { } vector)
+		var embedded = attributes.FirstOrDefault(a => a.Embeds);
+		if (embedded is not null)
 			notes.Add(
-				$"The attribute {vector.Name} has an ANN index. judy cannot guess an embedding model, so add a target whose rank_by is [\"{vector.Name}\", \"ANN\", [\"Embed\", \"{{{{query}}}}\", {{\"model\": ...}}]] to compare it with BM25."
+				$"{embedded.Name} is embedded by Turbopuffer, so a semantic target searches it with [\"{embedded.Name}\", \"ANN\", [\"Embed\", \"{{{{query}}}}\"]] and a hybrid target fuses that with the BM25 request using RRF. Check that it holds the text people search for."
+			);
+		else if (attributes.FirstOrDefault(a => a.Vector) is { } vector)
+			notes.Add(
+				$"The attribute {vector.Name} has an ANN index, but Turbopuffer does not embed text into it, so judy cannot make a query vector and writes no semantic target. Add one with a vector of your own in the rank_by, or enable embed on a text attribute."
 			);
 
 		List<JsonNode> clauses = [];
@@ -81,12 +86,59 @@ public static class TpufStarter
 		else
 			config.AppendLine("    params: {}");
 
+		if (embedded is not null)
+		{
+			config
+				.Append("  semantic:\n    tpuf: {connection: ")
+				.Append(connectionName)
+				.Append(", namespace: ")
+				.Append(ns)
+				.AppendLine(", file: queries/semantic.json}");
+			config
+				.Append("  hybrid:\n    tpuf: {connection: ")
+				.Append(connectionName)
+				.Append(", namespace: ")
+				.Append(ns)
+				.AppendLine(", file: queries/hybrid.json}");
+			if (title is not null)
+			{
+				config.AppendLine("    params: {title_boost: 3}");
+				config.AppendLine("    knobs: {title_boost: [1, 2, 3, 5, 8]}");
+			}
+			else
+				config.AppendLine("    params: {}");
+		}
+
 		config.Append("docs: {id: _id");
 		if (title is not null)
 			config.Append(", title: ").Append(title);
 		config.Append(", text: [").Append(string.Join(", ", body.Count == 0 && title is not null ? [title] : body)).AppendLine("]}");
 		config.AppendLine("judge: {provider: anthropic, model: claude-haiku-5-5}");
-		return new TpufStart(config.ToString(), new Dictionary<string, string> { ["queries/lexical.json"] = template + "\n" }, notes);
+		Dictionary<string, string> templates = new() { ["queries/lexical.json"] = template + "\n" };
+		if (embedded is not null)
+		{
+			JsonNode Ann() => new JsonArray(embedded.Name, "ANN", new JsonArray("Embed", "{{query}}"));
+
+			JsonArray Attributes() => [.. include.Select(i => (JsonNode)JsonValue.Create(i))];
+
+			var options = new JsonSerializerOptions { WriteIndented = true };
+			templates["queries/semantic.json"] = new JsonObject
+			{
+				["rank_by"] = Ann(),
+				["limit"] = "{{size}}",
+				["include_attributes"] = Attributes()
+			}.ToJsonString(options) + "\n";
+			templates["queries/hybrid.json"] = new JsonObject
+			{
+				["queries"] = new JsonArray(
+					new JsonObject { ["rank_by"] = rankBy.DeepClone(), ["limit"] = "{{size}}", ["include_attributes"] = Attributes() },
+					new JsonObject { ["rank_by"] = Ann(), ["limit"] = "{{size}}", ["include_attributes"] = Attributes() }
+				),
+				["rerank_by"] = new JsonArray("RRF"),
+			}.ToJsonString(options) + "\n";
+		}
+
+		return new TpufStart(config.ToString(), templates, notes);
 	}
 
 	private static int BodyRank(string field)

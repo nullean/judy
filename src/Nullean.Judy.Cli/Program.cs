@@ -249,6 +249,17 @@ namespace Nullean.Judy.Cli
 		) => await Cli().TriageAsync(set, target, config, format, maxListed, concurrency, CancellationToken.None).ConfigureAwait(false);
 
 		/// <summary>
+		/// Measure how closely a target's approximate vector search matches exact search (recall). It samples vectors stored in the index, so
+		/// it describes the index and not the queries of a judgement set. Today it works on tpuf targets whose namespace has a vector attribute.
+		/// </summary>
+		/// <param name="target">The target to measure.</param>
+		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
+		/// <param name="searches">How many stored vectors to search with.</param>
+		/// <param name="topK">How many neighbours each search asks for.</param>
+		public static async Task<int> Recall([Argument] string target, string? config = null, int searches = 25, int topK = 10) =>
+			await Cli().RecallAsync(target, config, searches, topK, CancellationToken.None).ConfigureAwait(false);
+
+		/// <summary>
 		/// Show every judgement set in a folder against the targets that apply to it as one matrix (success@1, a metric, the unjudged
 		/// share, the misses by cause), then the health lines: what makes the numbers untrustworthy, each with the command that fixes it.
 		/// Sends no model call. Start here when you do not know which set to look at.

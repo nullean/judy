@@ -14,7 +14,7 @@ public sealed class TpufTarget(
 	string ns,
 	JsonNode template,
 	DocFields fields
-) : ISearchTarget, IDocLookup, IIndexInfo, IDocScoreBreakdown
+) : ISearchTarget, IDocLookup, IIndexInfo, IDocScoreBreakdown, IAnnRecall
 {
 	private const int RrfK = 60;
 	private Task<JsonNode>? _metadata;
@@ -148,6 +148,24 @@ public sealed class TpufTarget(
 	}
 
 	private static double? Value(JsonObject? row, string key) => row?[key] is JsonValue v && v.TryGetValue<double>(out var d) ? d : null;
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// Turbopuffer answers a namespace with no vectors with a recall of 0 and no approximate results, which reads as a broken index. So the schema is checked first.
+	/// The endpoint samples stored vectors and refuses a <c>rank_by</c> with <c>Embed</c>, so this measures the index, not the target's own request.
+	/// </remarks>
+	public async Task<AnnRecall> MeasureRecallAsync(int searches, int topK, CancellationToken cancellationToken)
+	{
+		var metadata = await MetadataAsync(cancellationToken).ConfigureAwait(false);
+		if (!TpufIndexSummary.Attributes(metadata).Any(a => a.Vector))
+			throw new InvalidOperationException($"The namespace '{ns}' has no attribute with an ANN index, so there is no approximate search to measure.");
+		var reply = await client.RecallAsync(ns, new JsonObject { ["num"] = searches, ["top_k"] = topK }, cancellationToken).ConfigureAwait(false);
+
+		double Number(string key) =>
+			reply[key] is JsonValue v && v.TryGetValue<double>(out var d) ? d : throw new InvalidOperationException($"The recall answer has no number '{key}'.");
+
+		return new AnnRecall(searches, topK, Number("avg_recall"), Number("avg_exhaustive_count"), Number("avg_ann_count"));
+	}
 
 	private async Task<JsonNode> MetadataAsync(CancellationToken cancellationToken)
 	{

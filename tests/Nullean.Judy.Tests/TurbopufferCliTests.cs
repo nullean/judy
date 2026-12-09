@@ -149,12 +149,13 @@ public class TurbopufferCliTests
 		s.Out.ToString().Should().Contain("Nothing was sent.");
 	}
 
-	[Test]
-	public async Task Suggest_says_it_works_on_the_elasticsearch_kinds_only()
-	{
-		using var s = new Scratch();
-
-		var code = await s.Cli(s.Target(Server())).SuggestAsync(
+	private static Task<int> Suggest(
+		Scratch s,
+		ISearchTarget target,
+		Chat chat,
+		Func<JudyConfig, TargetConfig, string, string, ISearchTarget>? variant = null
+	) =>
+		new JudyCli(s.Out, s.Err, s.Dir, _ => null, (_, _) => target, null, (_, _, _, _) => chat, variant).SuggestAsync(
 			"s.judgements.yaml",
 			"t",
 			null,
@@ -170,8 +171,67 @@ public class TurbopufferCliTests
 			CancellationToken.None
 		);
 
+	[Test]
+	public async Task Suggest_sends_the_turbopuffer_prompt_and_runs_the_variant_as_a_tpuf_target()
+	{
+		using var s = new Scratch();
+		var chat = new Chat(
+			"""[{"name":"title-5","rationale":"titles win","template":{"rank_by":["Sum",[["Product",5,["title","BM25","{{query}}"]],["body","BM25","{{query}}"]]],"limit":"{{size}}"}}]"""
+		);
+		string? received = null;
+		string? receivedKind = null;
+
+		ISearchTarget Variant(JudyConfig c, TargetConfig t, string name, string template)
+		{
+			received = template;
+			receivedKind = t.Kind;
+			return s.Target(Server());
+		}
+
+		var code = await Suggest(s, s.Target(Server()), chat, Variant);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		var (system, user) = chat.Calls.Should().ContainSingle().Which;
+		system.Should().Contain("Turbopuffer query request").And.Contain("rank_by").And.NotContain("Elasticsearch");
+		user.Should().Contain("Turbopuffer request template").And.Contain("\"Product\"").And.Contain("Turbopuffer namespace docs");
+		receivedKind.Should().Be("tpuf");
+		JsonNode.Parse(received!)!["rank_by"]![1]![0]![1]!.GetValue<int>().Should().Be(5);
+		File.Exists(Path.Combine(s.Dir, "s.t.title-5.json")).Should().BeTrue();
+	}
+
+	[Test]
+	public async Task Suggest_drops_a_tpuf_variant_that_has_no_rank_by_or_an_unusable_fusion()
+	{
+		using var s = new Scratch();
+		var chat = new Chat(
+			"""
+			[{"name":"es-style","rationale":"r","template":{"query":{"match":{"title":"{{query}}"}}}},
+			 {"name":"one-query","rationale":"r","template":{"queries":[{"rank_by":["title","BM25","{{query}}"]}],"rerank_by":["RRF"]}},
+			 {"name":"no-query","rationale":"r","template":{"rank_by":["title","BM25","fixed text"]}}]
+			"""
+		);
+
+		var code = await Suggest(s, s.Target(Server()), chat);
+
 		code.Should().NotBe(ExitCode.Ok);
-		s.Err.ToString().Should().Contain("suggest works on dsl, esql and builder targets; t is tpuf");
+		var err = s.Err.ToString();
+		err.Should().Contain("es-style: it has no rank_by expression or queries array");
+		err.Should().Contain("one-query: queries needs at least two requests");
+		err.Should().Contain("no-query: it never uses {{query}}");
+	}
+
+	[Test]
+	public void The_tpuf_check_accepts_a_hybrid_request_and_an_order_by_free_bm25_request()
+	{
+		Nullean
+			.Judy
+			.Advising
+			.Suggester
+			.Check("tpuf", """{"queries":[{"rank_by":["a","BM25","{{query}}"]},{"rank_by":["v","ANN",["Embed","{{query}}"]]}],"rerank_by":["RRF"]}""")
+			.Should()
+			.BeNull();
+		Nullean.Judy.Advising.Suggester.Check("tpuf", """{"rank_by":["a","BM25","{{query}}"],"limit":"{{size}}"}""").Should().BeNull();
+		Nullean.Judy.Advising.Suggester.Check("dsl", """{"rank_by":["a","BM25","{{query}}"]}""").Should().Be("it has no query or retriever");
 	}
 
 	[Test]
@@ -202,6 +262,105 @@ public class TurbopufferCliTests
 		config.Targets["lexical"].Settings["namespace"].Should().NotBeNull();
 		File.ReadAllText(Path.Combine(s.Dir, "fresh", "queries", "lexical.json")).Should().Contain("BM25");
 		s.Out.ToString().Should().Contain("The region and key are written as env: references");
+	}
+
+	private const string EmbeddedMetadata =
+		"""{"schema":{"id":"uint","title":{"type":"string","full_text_search":true},"description":{"type":"string","full_text_search":true},"semantic":{"type":"string","filterable":false,"embed":{"attribute":"embed_semantic","model":"m"}},"embed_semantic":{"type":"[4096]f16","ann":{"distance_metric":"cosine_distance"}}}}""";
+
+	[Test]
+	public void Init_proposes_a_semantic_and_a_hybrid_target_when_turbopuffer_embeds_an_attribute()
+	{
+		var start = TpufStarter.Propose(JsonNode.Parse(EmbeddedMetadata)!, "docs", "live", "env:R", "env:K");
+
+		var config = JudyConfig.Parse(start.ConfigYaml, ".");
+		config.Targets.Keys.Should().BeEquivalentTo("lexical", "semantic", "hybrid");
+		config.Targets["hybrid"].Params.Should().ContainKey("title_boost");
+		var request = new SearchRequest("red shoes", 5, new Dictionary<string, string> { ["title_boost"] = "3" });
+		var semantic = Nullean.Judy.Targets.JsonTemplate.Render(JsonNode.Parse(start.Templates["queries/semantic.json"])!, request);
+		var hybrid = Nullean.Judy.Targets.JsonTemplate.Render(JsonNode.Parse(start.Templates["queries/hybrid.json"])!, request);
+		semantic["rank_by"]!.ToJsonString().Should().Be("""["semantic","ANN",["Embed","red shoes"]]""");
+		hybrid["rerank_by"]!.ToJsonString().Should().Be("""["RRF"]""");
+		hybrid["queries"]![0]!["limit"]!.GetValue<int>().Should().Be(5);
+		hybrid["queries"]![0]!["rank_by"]![1]![0]![1]!.GetValue<long>().Should().Be(3);
+		RankBy.Mode(hybrid).Should().Be("hybrid");
+		start.Notes.Should().Contain(n => n.Contains("semantic is embedded by Turbopuffer"));
+	}
+
+	[Test]
+	public void Init_writes_no_semantic_target_for_a_vector_attribute_turbopuffer_does_not_embed()
+	{
+		var metadata = """{"schema":{"title":{"type":"string","full_text_search":true},"vec":{"type":"[8]f32","ann":{"distance_metric":"cosine_distance"}}}}""";
+
+		var start = TpufStarter.Propose(JsonNode.Parse(metadata)!, "docs", "live", "env:R", "env:K");
+
+		JudyConfig.Parse(start.ConfigYaml, ".").Targets.Keys.Should().BeEquivalentTo("lexical");
+		start.Templates.Keys.Should().BeEquivalentTo("queries/lexical.json");
+		start.Notes.Should().Contain(n => n.Contains("vec has an ANN index, but Turbopuffer does not embed"));
+	}
+
+	private static Fake RecallServer(string metadata, string reply, List<(string Path, JsonNode? Body)> calls) =>
+		new((request, body) =>
+		{
+			calls.Add((request.RequestUri!.AbsolutePath, body));
+			return request.RequestUri.AbsolutePath.EndsWith("metadata", StringComparison.Ordinal) ? (HttpStatusCode.OK, metadata) : (HttpStatusCode.OK, reply);
+		});
+
+	[Test]
+	public async Task Recall_asks_turbopuffer_for_the_sampled_recall_and_reports_it()
+	{
+		using var s = new Scratch();
+		List<(string Path, JsonNode? Body)> calls = [];
+		var fake = RecallServer(EmbeddedMetadata, """{"avg_recall":0.97,"avg_exhaustive_count":10.0,"avg_ann_count":9.8}""", calls);
+
+		var code = await s.Cli(s.Target(fake)).RecallAsync("t", null, 12, 7, CancellationToken.None);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		var call = calls.Single(c => c.Path.EndsWith("_debug/recall", StringComparison.Ordinal));
+		call.Path.Should().Be("/v1/namespaces/docs/_debug/recall");
+		call.Body!["num"]!.GetValue<int>().Should().Be(12);
+		call.Body["top_k"]!.GetValue<int>().Should().Be(7);
+		s.Out.ToString().Should().Contain("recall@7 0.970").And.Contain("9.8 of the exact 10").And.Contain("comes from the vectors or the model");
+	}
+
+	[Test]
+	public async Task Recall_below_a_threshold_says_the_index_loses_results()
+	{
+		using var s = new Scratch();
+		var fake = RecallServer(EmbeddedMetadata, """{"avg_recall":0.6,"avg_exhaustive_count":10.0,"avg_ann_count":6.0}""", []);
+
+		await s.Cli(s.Target(fake)).RecallAsync("t", null, 5, 10, CancellationToken.None);
+
+		s.Out.ToString().Should().Contain("misses part of what exact search finds");
+	}
+
+	[Test]
+	public async Task Recall_on_a_namespace_without_vectors_refuses_instead_of_reporting_zero()
+	{
+		using var s = new Scratch();
+		List<(string Path, JsonNode? Body)> calls = [];
+		var fake = RecallServer(
+			"""{"schema":{"title":{"type":"string","full_text_search":true}}}""",
+			"""{"avg_recall":0.0,"avg_exhaustive_count":10.0,"avg_ann_count":0.0}""",
+			calls
+		);
+
+		var code = await s.Cli(s.Target(fake)).RecallAsync("t", null, 5, 10, CancellationToken.None);
+
+		code.Should().NotBe(ExitCode.Ok);
+		s.Err.ToString().Should().Contain("has no attribute with an ANN index");
+		calls.Should().NotContain(c => c.Path.EndsWith("_debug/recall", StringComparison.Ordinal));
+	}
+
+	[Test]
+	public async Task Recall_refuses_a_target_that_has_no_vector_search_to_measure()
+	{
+		using var s = new Scratch();
+		var plain = new DelegateTarget("t", (_, _) => Task.FromResult(new SearchOutcome([], "{}", "lexical")));
+
+		var code = await s.Cli(plain).RecallAsync("t", null, 5, 10, CancellationToken.None);
+
+		code.Should().NotBe(ExitCode.Ok);
+		s.Err.ToString().Should().Contain("recall measures approximate vector search");
 	}
 
 	[Test]

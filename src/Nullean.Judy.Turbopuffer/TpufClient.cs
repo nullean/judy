@@ -56,6 +56,11 @@ public sealed class TpufClient : IDisposable
 	public Task<JsonNode> WriteAsync(string ns, JsonNode body, CancellationToken cancellationToken) =>
 		SendJsonAsync(HttpMethod.Post, $"/v2/namespaces/{Escape(ns)}", body, cancellationToken, allowEmpty: true);
 
+	/// <summary>Measures ANN recall on a sample of stored vectors: <c>POST /v1/namespaces/{ns}/_debug/recall</c>.</summary>
+	/// <exception cref="HttpRequestException">Turbopuffer answered with an error; the message has its reason.</exception>
+	public Task<JsonNode> RecallAsync(string ns, JsonNode body, CancellationToken cancellationToken) =>
+		SendJsonAsync(HttpMethod.Post, $"/v1/namespaces/{Escape(ns)}/_debug/recall", body, cancellationToken);
+
 	/// <summary>Deletes a namespace and everything in it: <c>DELETE /v2/namespaces/{ns}</c>.</summary>
 	/// <exception cref="HttpRequestException">Turbopuffer answered with an error; the message has its reason.</exception>
 	public async Task DeleteNamespaceAsync(string ns, CancellationToken cancellationToken) =>
