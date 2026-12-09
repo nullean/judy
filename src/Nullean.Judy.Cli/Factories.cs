@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Nullean.Judy.Backends;
 using Nullean.Judy.Configuration;
 using Nullean.Judy.Elasticsearch;
 using Nullean.Judy.Judging;
@@ -86,19 +87,24 @@ internal static class Factories
 
 	private static EsClient Cluster(JudyConfig config, YamlMap settings, string what)
 	{
-		var name = settings["cluster"].AsString($"{what}.cluster");
-		return CreateClient(config.Cluster(name, what), $"clusters.{name}");
+		var name = settings["connection"].AsString($"{what}.connection") ?? settings["cluster"].AsString($"{what}.cluster");
+		return CreateClient(config.Connection(name, what), $"clusters.{name}");
 	}
 
-	/// <summary>Creates a client for a configured cluster, resolving its credentials.</summary>
-	public static EsClient CreateClient(ClusterConfig cluster, string what, TimeSpan? timeout = null) =>
-		new(
-			ConfigValue.Require(cluster.Url, $"{what}.url"),
-			ConfigValue.Resolve(cluster.ApiKey, $"{what}.api_key"),
-			ConfigValue.Resolve(cluster.Username, $"{what}.username"),
-			ConfigValue.Resolve(cluster.Password, $"{what}.password"),
+	/// <summary>Creates a client for a configured Elasticsearch connection, resolving its credentials.</summary>
+	/// <exception cref="FormatException">The connection is not an Elasticsearch one, or a credential is missing.</exception>
+	public static EsClient CreateClient(ConnectionConfig connection, string what, TimeSpan? timeout = null)
+	{
+		if (connection.Backend != BackendRegistry.Elasticsearch)
+			throw new FormatException($"{what} is a {connection.Backend} connection, and this needs an Elasticsearch one.");
+		return new EsClient(
+			ConfigValue.Require(connection.Get("url"), $"{what}.url"),
+			ConfigValue.Resolve(connection.Get("api_key"), $"{what}.api_key"),
+			ConfigValue.Resolve(connection.Get("username"), $"{what}.username"),
+			ConfigValue.Resolve(connection.Get("password"), $"{what}.password"),
 			timeout
 		);
+	}
 
 	/// <summary>Creates the LLM judge from the configuration, with optional overrides from the command line.</summary>
 	/// <exception cref="FormatException">The judge is not configured or lacks a credential or model.</exception>
@@ -153,7 +159,7 @@ internal static class Factories
 			case "eis":
 				var inference = j.InferenceId ??
 					throw new FormatException($"{name}.inference_id is required for eis, for example .anthropic-claude-4.5-haiku-chat_completion.");
-				return new EisChat(CreateClient(config.Cluster(j.Cluster, name), $"clusters.{j.Cluster}"), inference, modelName ?? inference, maxTokens);
+				return new EisChat(CreateClient(config.Connection(j.Cluster, name), $"clusters.{j.Cluster}"), inference, modelName ?? inference, maxTokens);
 			default:
 				throw new FormatException($"Unknown {name} provider '{kind}'; use anthropic, openai or eis.");
 		}

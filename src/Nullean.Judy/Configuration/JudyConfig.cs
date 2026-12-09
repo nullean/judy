@@ -1,16 +1,23 @@
+using Nullean.Judy.Backends;
 using Nullean.Judy.Model;
 using Nullean.Judy.Targets;
 using Nullean.Judy.Yaml;
 
 namespace Nullean.Judy.Configuration;
 
-/// <summary>An Elasticsearch cluster. Credentials are kept as written, usually <c>env:NAME</c>, and resolved when used.</summary>
+/// <summary>
+/// A connection to a search backend. The settings are kept as written; credentials are usually <c>env:NAME</c> and resolved when used.
+/// For Elasticsearch they are <c>url</c>, <c>api_key</c>, <c>username</c> and <c>password</c>.
+/// </summary>
 /// <param name="Name">The name in the configuration.</param>
-/// <param name="Url">The cluster URL.</param>
-/// <param name="ApiKey">An API key, or null.</param>
-/// <param name="Username">A user name for basic authentication, or null.</param>
-/// <param name="Password">A password for basic authentication, or null.</param>
-public sealed record ClusterConfig(string Name, string Url, string? ApiKey, string? Username, string? Password);
+/// <param name="Backend">The backend, such as <c>elasticsearch</c>.</param>
+/// <param name="Settings">The mapping under the name, without the <c>backend</c> key.</param>
+public sealed record ConnectionConfig(string Name, string Backend, YamlMap Settings)
+{
+	/// <summary>A setting as text, or null when it is absent.</summary>
+	/// <exception cref="FormatException">The setting is not a plain value.</exception>
+	public string? Get(string key) => Settings[key].AsString($"connections.{Name}.{key}");
+}
 
 /// <summary>A search target as configured: its kind, its settings and its tuning parameters.</summary>
 /// <param name="Name">The name.</param>
@@ -49,8 +56,8 @@ public sealed class JudyConfig
 	/// <summary>The folder relative file paths in the configuration resolve against.</summary>
 	public required string BaseDirectory { get; init; }
 
-	/// <summary>The clusters by name.</summary>
-	public required IReadOnlyDictionary<string, ClusterConfig> Clusters { get; init; }
+	/// <summary>The connections by name, from <c>connections:</c> and the older <c>clusters:</c>.</summary>
+	public required IReadOnlyDictionary<string, ConnectionConfig> Connections { get; init; }
 
 	/// <summary>The targets by name.</summary>
 	public required IReadOnlyDictionary<string, TargetConfig> Targets { get; init; }
@@ -92,26 +99,15 @@ public sealed class JudyConfig
 	{
 		var root = YamlText.Parse(yaml).AsMap("The configuration") ?? new YamlMap();
 
-		Dictionary<string, ClusterConfig> clusters = [];
-		foreach (var (name, node) in root["clusters"].AsMap("clusters")?.Entries ?? [])
-		{
-			var map = node.AsMap($"clusters.{name}") ?? throw new FormatException($"clusters.{name} is empty.");
-			clusters[name] = new ClusterConfig(
-				name,
-				map["url"].AsString($"clusters.{name}.url") ?? throw new FormatException($"clusters.{name} has no url."),
-				map["api_key"].AsString($"clusters.{name}.api_key"),
-				map["username"].AsString($"clusters.{name}.username"),
-				map["password"].AsString($"clusters.{name}.password")
-			);
-		}
+		var connections = ReadConnections(root);
 
 		Dictionary<string, TargetConfig> targets = [];
 		foreach (var (name, node) in root["targets"].AsMap("targets")?.Entries ?? [])
 		{
 			var map = node.AsMap($"targets.{name}") ?? throw new FormatException($"targets.{name} is empty.");
-			var kinds = map.Entries.Where(e => e.Key is "dsl" or "esql" or "builder" or "http" or "run").ToList();
+			var kinds = map.Entries.Where(e => BackendRegistry.Kinds.Contains(e.Key)).ToList();
 			if (kinds.Count != 1)
-				throw new FormatException($"targets.{name} (line {map.Line}) needs exactly one of dsl, esql, builder, http or run.");
+				throw new FormatException($"targets.{name} (line {map.Line}) needs exactly one of {BackendRegistry.KindList()}.");
 			Dictionary<string, string> parameters = [];
 			foreach (var (key, value) in map["params"].AsMap($"targets.{name}.params")?.Entries ?? [])
 				parameters[key] = value.AsString($"targets.{name}.params.{key}") ?? "";
@@ -137,7 +133,7 @@ public sealed class JudyConfig
 		return new JudyConfig
 		{
 			BaseDirectory = baseDirectory,
-			Clusters = clusters,
+			Connections = connections,
 			Targets = targets,
 			Docs = fields,
 			Normalizer = new IdNormalizer(docs?["normalize"].AsStringList("docs.normalize") ?? []),
@@ -169,15 +165,62 @@ public sealed class JudyConfig
 		return target with { Name = spec, Params = merged };
 	}
 
-	/// <summary>The cluster with this name.</summary>
-	/// <exception cref="FormatException">The cluster is not defined.</exception>
-	public ClusterConfig Cluster(string? name, string what)
+	/// <summary>The connection with this name.</summary>
+	/// <param name="name">The name, or null when the setting that names it is missing.</param>
+	/// <param name="what">Where the name was read, for the message.</param>
+	/// <exception cref="FormatException">The connection is not defined.</exception>
+	public ConnectionConfig Connection(string? name, string what)
 	{
 		if (name is null)
-			throw new FormatException($"{what} needs a cluster; set cluster: to one of {string.Join(", ", Clusters.Keys)}.");
-		return Clusters.TryGetValue(name, out var cluster)
-			? cluster
-			: throw new FormatException($"{what} names the cluster '{name}', which is not defined under clusters.");
+			throw new FormatException($"{what} needs a connection; set connection: to one of {string.Join(", ", Connections.Keys)}.");
+		return Connections.TryGetValue(name, out var connection)
+			? connection
+			: throw new FormatException($"{what} names the connection '{name}', which is not defined under connections.");
+	}
+
+	/// <summary>Reads <c>connections:</c> and, as an alias for Elasticsearch, <c>clusters:</c>.</summary>
+	private static Dictionary<string, ConnectionConfig> ReadConnections(YamlMap root)
+	{
+		Dictionary<string, ConnectionConfig> connections = [];
+		foreach (var (name, node) in root["connections"].AsMap("connections")?.Entries ?? [])
+		{
+			var map = node.AsMap($"connections.{name}") ?? throw new FormatException($"connections.{name} is empty.");
+			var backend = map["backend"].AsString($"connections.{name}.backend") ??
+				throw new FormatException($"connections.{name} has no backend; use one of {string.Join(", ", BackendRegistry.All.Select(b => b.Name))}.");
+			if (BackendRegistry.Named(backend) is null)
+				throw new FormatException(
+					$"connections.{name}.backend '{backend}' is not known; use one of {string.Join(", ", BackendRegistry.All.Select(b => b.Name))}."
+				);
+			connections[name] = Checked(new ConnectionConfig(name, backend, WithoutBackend(map)), $"connections.{name}");
+		}
+
+		foreach (var (name, node) in root["clusters"].AsMap("clusters")?.Entries ?? [])
+		{
+			var map = node.AsMap($"clusters.{name}") ?? throw new FormatException($"clusters.{name} is empty.");
+			if (connections.ContainsKey(name))
+				throw new FormatException(
+					$"'{name}' is defined under both connections and clusters; clusters is the older name for Elasticsearch connections."
+				);
+			connections[name] = Checked(new ConnectionConfig(name, BackendRegistry.Elasticsearch, map), $"clusters.{name}");
+		}
+
+		return connections;
+	}
+
+	private static YamlMap WithoutBackend(YamlMap map)
+	{
+		var copy = new YamlMap { Line = map.Line };
+		foreach (var (key, value) in map.Entries.Where(e => e.Key != "backend"))
+			copy.Add(key, value);
+		return copy;
+	}
+
+	/// <summary>Checks the settings every connection of a backend needs.</summary>
+	private static ConnectionConfig Checked(ConnectionConfig connection, string section)
+	{
+		if (connection.Backend == BackendRegistry.Elasticsearch && connection.Settings["url"].AsString($"{section}.url") is null)
+			throw new FormatException($"{section} has no url.");
+		return connection;
 	}
 
 	private static JudgeConfig? ReadJudge(YamlNode? node, string section)

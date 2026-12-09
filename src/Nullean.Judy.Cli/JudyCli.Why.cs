@@ -40,15 +40,15 @@ internal sealed partial class JudyCli
 				throw new FormatException("--depth must be 0 or more.");
 			var (config, set, _) = Load(setPath, configPath);
 			var targetConfig = config.Target(targetSpec);
-			if (targetConfig.Kind is not ("dsl" or "builder"))
+			// kinds that can never be explained get a reason; any other kind is asked for the IDocExplain capability below
+			if (targetConfig.Kind is "esql" or "http" or "run")
 				throw new FormatException(
 					$"judy why works on dsl and builder targets; {targetConfig.Name} is {targetConfig.Kind}. " +
 						(targetConfig.Kind switch
 						{
 							"esql" => "_explain explains a Query DSL query, and an ES|QL request has none.",
 							"http" => "judy cannot see the index behind an HTTP service, so it cannot call _explain.",
-							"run" => "a run file holds recorded results, with no index to ask.",
-							_ => "it has no Elasticsearch index to ask."
+							_ => "a run file holds recorded results, with no index to ask."
 						})
 				);
 			var subset = new QueryFilter { Ids = [queryId] }.Apply(set);
