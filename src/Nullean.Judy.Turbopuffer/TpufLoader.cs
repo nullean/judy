@@ -16,7 +16,8 @@ public static class TpufLoader
 		foreach (var name in new[] { "product_name", "product_class", "category_hierarchy", "product_description", "product_features" })
 			schema[name] = new JsonObject { ["type"] = "string", ["full_text_search"] = true };
 		if (embedModel is not null)
-			schema["product_semantic"] = new JsonObject { ["type"] = "string", ["embed"] = embedModel };
+			// not filterable: Turbopuffer caps a filterable string at 4096 bytes, and long product descriptions exceed that
+			schema["product_semantic"] = new JsonObject { ["type"] = "string", ["filterable"] = false, ["embed"] = embedModel };
 		return schema;
 	}
 
@@ -98,10 +99,18 @@ public static class TpufLoader
 		var deadline = DateTime.UtcNow + wait;
 		while (true)
 		{
-			var metadata = await client.MetadataAsync(ns, cancellationToken).ConfigureAwait(false);
-			// a namespace that does not report an index status has nothing to wait for
-			if (metadata["index"]?["status"]?.GetValue<string>() is null or "up-to-date")
-				return true;
+			try
+			{
+				var metadata = await client.MetadataAsync(ns, cancellationToken).ConfigureAwait(false);
+				// a namespace that does not report an index status has nothing to wait for
+				if (metadata["index"]?["status"]?.GetValue<string>() is null or "up-to-date")
+					return true;
+			}
+			catch (HttpRequestException e) when (e.StatusCode is null || (int)e.StatusCode >= 500 || (int)e.StatusCode == 429)
+			{
+				// the rows are written; a blip while polling must not fail the load, so poll again until the deadline
+			}
+
 			if (DateTime.UtcNow >= deadline)
 				return false;
 			await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);

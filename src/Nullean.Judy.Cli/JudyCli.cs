@@ -1387,7 +1387,8 @@ internal sealed partial class JudyCli(
 			TpufLoader.WandsSchema(embedModel),
 			rows,
 			recreate,
-			500,
+			// Turbopuffer refuses to embed more than 256 documents in one write (the default limit)
+			semantic ? 200 : 500,
 			n =>
 			{
 				if (n == rows.Count || n / tenth > reported)

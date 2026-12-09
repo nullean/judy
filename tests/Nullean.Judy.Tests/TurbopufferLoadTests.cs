@@ -189,6 +189,7 @@ public class TurbopufferLoadTests
 		rows[0]["product_semantic"]!.GetValue<string>().Should().Be("chair. Chairs. a comfy chair");
 		rows[1]["product_semantic"]!.GetValue<string>().Should().Be("table");
 		schema["product_semantic"]!["embed"]!.GetValue<string>().Should().Be("nvidia/nemotron-3-embed-8b");
+		schema["product_semantic"]!["filterable"]!.GetValue<bool>().Should().BeFalse("long descriptions exceed the 4096 byte limit on a filterable string");
 		TpufLoader.WandsSchema().ContainsKey("product_semantic").Should().BeFalse();
 		Wands.ToRows(Products).First().ContainsKey("product_semantic").Should().BeFalse();
 	}
@@ -263,6 +264,40 @@ public class TurbopufferLoadTests
 			);
 		await act.Should().ThrowAsync<HttpRequestException>();
 		bad.Calls.Count(c => c.Method == "POST").Should().Be(1);
+	}
+
+	[Test]
+	public async Task A_failed_status_check_after_the_last_write_does_not_fail_the_load()
+	{
+		// seen live: the rows were written, then the index-status request could not reach Turbopuffer
+		var polls = 0;
+		var fake = new Fake((request, _) =>
+		{
+			if (request.Method == HttpMethod.Post)
+				return (HttpStatusCode.OK, "{}");
+			polls++;
+			return polls switch
+			{
+				1 => (HttpStatusCode.NotFound, "{}"),
+				2 => (HttpStatusCode.ServiceUnavailable, """{"error":"unavailable"}"""),
+				_ => (HttpStatusCode.OK, """{"index":{"status":"up-to-date"}}"""),
+			};
+		});
+
+		var (loaded, indexed) = await TpufLoader.LoadAsync(
+			Client(fake),
+			"w",
+			null,
+			[new JsonObject { ["id"] = 1 }],
+			false,
+			10,
+			null,
+			TimeSpan.FromSeconds(30),
+			CancellationToken.None
+		);
+
+		loaded.Should().Be(1);
+		indexed.Should().BeTrue();
 	}
 
 	[Test]
