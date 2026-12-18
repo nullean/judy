@@ -115,7 +115,7 @@ jobs:
   aot-pack:
     needs: main-green
     if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request'
+      ${{ !cancelled()
         && (github.event_name != 'release' || needs.main-green.result == 'success') }}
     strategy:
       fail-fast: false
@@ -175,7 +175,7 @@ jobs:
   tool-pack:
     needs: main-green
     if: >-
-      ${{ !cancelled() && github.event_name != 'pull_request'
+      ${{ !cancelled()
         && (github.event_name != 'release' || needs.main-green.result == 'success') }}
     runs-on: ubuntu-latest
     name: Pack the root and portable tool packages
