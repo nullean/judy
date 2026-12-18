@@ -4,12 +4,12 @@ judy reads `judy.yaml` from the current folder, or the file named by `--config`.
 folder.
 
 ```yaml
-clusters:
-  dev: {url: env:ES_URL, api_key: env:ES_API_KEY}
+connections:
+  dev: {backend: elasticsearch, url: env:ES_URL, api_key: env:ES_API_KEY}
 targets:
-  full:    {dsl:     {cluster: dev, index: docs, file: queries/full.json}, params: {title_boost: 3}}
-  esql:    {esql:    {cluster: dev, file: queries/full.esql}}
-  dynamic: {builder: {cluster: dev, index: docs, command: [node, build-query.js]}}
+  full:    {dsl:     {connection: dev, index: docs, file: queries/full.json}, params: {title_boost: 3}}
+  esql:    {esql:    {connection: dev, file: queries/full.esql}}
+  dynamic: {builder: {connection: dev, index: docs, command: [node, build-query.js]}}
   api:     {http:    {url: "https://example.test/search?q={{query}}", hits: "$.results", id: url}}
   replay:  {run:     {file: earlier.run}}
 docs: {id: url, title: title, text: [summary, body], normalize: [trailing-slash]}
@@ -23,15 +23,25 @@ modes: {semantic_fields: [body_semantic]}
 A value that starts with `env:` reads an environment variable when it is used, so the file can be committed. judy also accepts a
 secret written inline, so nothing stops you committing one: use `env:`.
 
-## `clusters`
+## `connections`
 
-A map of names to Elasticsearch clusters.
+A map of names to connections. Each connection names its `backend`, the search engine it reaches. Today the only backend is
+`elasticsearch`.
+
+| Key | Meaning |
+|---|---|
+| `backend` | the search engine: `elasticsearch` |
+
+An `elasticsearch` connection also takes these keys:
 
 | Key | Meaning |
 |---|---|
 | `url` | the cluster URL |
 | `api_key` | an API key (`ApiKey` authentication) |
 | `username`, `password` | basic authentication, as an alternative |
+
+`clusters` is the older name for a map of Elasticsearch connections, and judy still reads it. A `clusters` entry needs no `backend`.
+A name cannot appear in both sections.
 
 ## `targets`
 
@@ -40,9 +50,9 @@ A map of names to a target. Each has one kind key (`dsl`, `esql`, `builder`, `ht
 
 | Kind | Settings |
 |---|---|
-| `dsl` | `cluster`, `index`, `file` (a Query DSL template) |
-| `esql` | `cluster`, and exactly one of `query` (inline) or `file` |
-| `builder` | `command` (a list), `cluster`, `index`, `cwd`, `timeout_seconds`, `lifetime` (`query`, the default, or `process`) |
+| `dsl` | `connection`, `index`, `file` (a Query DSL template) |
+| `esql` | `connection`, and exactly one of `query` (inline) or `file` |
+| `builder` | `command` (a list), `connection`, `index`, `cwd`, `timeout_seconds`, `lifetime` (`query`, the default, or `process`) |
 | `http` | `url`, `method`, `headers`, `body_file`, `hits`, `id`, `title`, `text`, `score` |
 | `run` | `file` (a TREC run file) |
 
@@ -73,7 +83,7 @@ The LLM behind `judge`, `diagnose`, `suggest` and `synthesize`.
 | `model` | the model (for `eis`, the name recorded with labels) |
 | `api_key` | `env:NAME`; Anthropic defaults to `env:ANTHROPIC_API_KEY` |
 | `base_url` | for OpenAI-compatible endpoints and proxies |
-| `cluster`, `inference_id` | for `eis`: the cluster and the chat-completion endpoint, such as `.anthropic-claude-4.5-haiku-chat_completion` |
+| `cluster`, `inference_id` | for `eis`: the connection (`cluster`) and the chat-completion endpoint, such as `.anthropic-claude-4.5-haiku-chat_completion` |
 | `effort` | an optional effort level for Anthropic models that accept one |
 | `batch_size` | documents graded per model call |
 

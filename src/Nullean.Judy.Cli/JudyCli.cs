@@ -286,7 +286,7 @@ internal sealed partial class JudyCli(
 		new()
 		{
 			BaseDirectory = ".",
-			Clusters = new Dictionary<string, ClusterConfig>(),
+			Connections = new Dictionary<string, ConnectionConfig>(),
 			Targets = new Dictionary<string, TargetConfig>(),
 			Docs = new DocFields("_id", null, []),
 			Normalizer = IdNormalizer.None,
@@ -1099,8 +1099,8 @@ internal sealed partial class JudyCli(
 		var config = JudyConfig.Load(configFile);
 		if (config.Docs.Text.Count == 0 && config.Docs.Title is null)
 			throw new FormatException("judy.yaml has no docs: mapping with a title or text, so there is nothing to write queries from.");
-		var cluster = clusterName ?? (config.Clusters.Count == 1 ? config.Clusters.Keys.First() : null);
-		using var client = Factories.CreateClient(config.Cluster(cluster, "--cluster"), $"clusters.{cluster}", TimeSpan.FromMinutes(2));
+		var cluster = clusterName ?? (config.Connections.Count == 1 ? config.Connections.Keys.First() : null);
+		using var client = Factories.CreateClient(config.Connection(cluster, "--cluster"), $"clusters.{cluster}", TimeSpan.FromMinutes(2));
 		var path = Uri.EscapeDataString(index).Replace("%2C", ",", StringComparison.Ordinal);
 		var count = (await client.GetAsync($"/{path}/_count", cancellationToken).ConfigureAwait(false))["count"]?.GetValue<long>() ?? 0;
 		if (count == 0)
@@ -1247,7 +1247,7 @@ internal sealed partial class JudyCli(
 				: Factories.CreateClient(
 					(File.Exists(Resolve(configPath ?? "judy.yaml"))
 						? JudyConfig.Load(Resolve(configPath ?? "judy.yaml"))
-						: throw new FormatException($"No configuration at {Relative(Resolve(configPath ?? "judy.yaml"))}. Pass --config, or use --url.")).Cluster(
+						: throw new FormatException($"No configuration at {Relative(Resolve(configPath ?? "judy.yaml"))}. Pass --config, or use --url.")).Connection(
 						clusterName,
 						"--cluster"
 					),
