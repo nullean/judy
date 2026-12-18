@@ -348,7 +348,8 @@ public class TurbopufferLoadTests
 		string? region = null,
 		string backend = "turbopuffer",
 		string? url = null,
-		string? embedModel = null
+		string? embedModel = null,
+		string? apiKey = null
 	)
 	{
 		var dir = Directory.CreateTempSubdirectory("judy-wands-tpuf-").FullName;
@@ -364,7 +365,7 @@ public class TurbopufferLoadTests
 				null,
 				null,
 				url,
-				null,
+				apiKey,
 				null,
 				"judy-wands",
 				false,
@@ -402,11 +403,11 @@ public class TurbopufferLoadTests
 	[Test]
 	public void A_region_with_no_key_in_the_environment_stops_before_any_write_and_names_the_variable()
 	{
-		var (code, _, error, dir) = Import(o => o, region: "gcp-us-central1");
+		var (code, _, error, dir) = Import(o => o, region: "gcp-us-central1", apiKey: "env:JUDY_TEST_KEY_THAT_IS_NEVER_SET");
 		try
 		{
 			code.Should().NotBe(ExitCode.Ok);
-			error.Should().Contain("TURBOPUFFER_API_KEY").And.Contain("not set");
+			error.Should().Contain("JUDY_TEST_KEY_THAT_IS_NEVER_SET").And.Contain("not set");
 		}
 		finally
 		{
