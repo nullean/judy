@@ -410,7 +410,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-packages
-          path: npm
+          path: ${{ runner.temp }}/npm # absolute: npm reads a relative 'npm/x.tgz' as the GitHub repository npm/x.tgz
 
       - name: Check every package has the tag's version
         shell: bash
@@ -423,7 +423,7 @@ jobs:
               *) echo "::error::$(basename "$package") does not have version $version"; exit 1 ;;
             esac
           done
-          for package in npm/*.tgz; do
+          for package in "$RUNNER_TEMP"/npm/*.tgz; do
             case "$(basename "$package")" in
               *"-$version.tgz") ;;
               *) echo "::error::$(basename "$package") does not have version $version"; exit 1 ;;
@@ -460,7 +460,7 @@ jobs:
       - uses: nullean/.github/actions/npm-publish@6cc1a2323158b7d8ee4447d816c3fb0fa2b585ca # v1.8.0
         with:
           tool: judy
-          packages-path: npm
+          packages-path: ${{ runner.temp }}/npm
           enabled: ${{ vars.NPM_PUBLISH == 'true' }}
 
       # The release and its notes already exist: publishing the draft created them. Attach the packages, as releases
