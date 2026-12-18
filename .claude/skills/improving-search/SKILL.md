@@ -97,13 +97,17 @@ overfit" is not a result. If it drops every variant, the model's answer is saved
 The loop above is the same for a Turbopuffer namespace: a `tpuf` target takes a JSON `rank_by` request template where an Elasticsearch `dsl` target takes
 Query DSL. What differs:
 
-- **Start:** `judy init NAMESPACE --backend turbopuffer` reads the namespace metadata and writes `judy.yaml` and a BM25 template. Add a semantic and a hybrid
-  target by itself when an attribute is embedded. The region and key stay `env:TURBOPUFFER_REGION` and `env:TURBOPUFFER_API_KEY` references. Never print them.
+- **Start:** `judy init NAMESPACE --backend turbopuffer` reads the namespace metadata and writes `judy.yaml` and a BM25 `rank_by` template (and a semantic and a
+  hybrid target when an attribute is embedded). It writes no secret: the region and key stay `env:TURBOPUFFER_REGION` and `env:TURBOPUFFER_API_KEY` references
+  in `judy.yaml`, and you never print them. The queries have no rated page yet, so the order is: `judy improve --run`, then `judy judge SET --target T --dry-run`
+  (counts model calls), then a person runs `judy review SET`.
 - **`judy why`** prints a per-clause score table and the query plan, since Turbopuffer has no explain tree. A fused request (`queries` with `rerank_by: ["RRF"]`)
-  shows `weight / (rank constant + rank)` for each query. A vector request shows the negative distance.
+  shows `weight / (rank constant + rank)` for each query. A vector request shows the negative distance. RRF fuses ranks, not scores. A page that is below the
+  depth (`limit`) of every fused query scores zero: the fix is to retrieve it (deeper `limit`, a better query), not to reweight.
 - **`judy tune`** works unchanged: knobs are `{{params.x}}` in the template. A schema setting (stemming, tokenizer) is not a knob.
 - **`judy suggest`** works, and validates that a variant keeps a `rank_by` or `queries`.
-- **`judy recall TARGET`** measures how closely the approximate vector index matches exact search. Run it before blaming the model when a semantic target
-  ranks badly: a recall below about 0.95 means the index loses results.
+- **`judy recall TARGET`** measures how closely the approximate vector index matches exact search. It samples vectors stored in the namespace, so it describes
+  the index and **not the judged queries**. Run it before blaming the model when a semantic target ranks badly: a recall near 1 means the index is faithful and
+  the limit is the model or the text that was embedded; below about 0.95 the index loses results.
 - **Embedding costs money.** `judy import wands --backend turbopuffer --embed-model M` embeds every product and bills the tokens. Say so before running it.
 - A hybrid request fuses ranks, so a weight on one query changes the other's share. Change weights with `judy tune` and `judy compare`, not by reasoning.
