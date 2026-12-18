@@ -10,6 +10,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      release_dry_run:
+        description: "Dry run of the release's packaging: build the archives for every RID including osx-arm64, sign and notarize the macOS one, build the deb and rpm, write the Homebrew formula to the log. Publishes and pushes nothing."
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -121,12 +126,14 @@ jobs:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON((github.event_name == 'push' || github.event_name == 'release')
+          ${{ fromJSON((github.event_name == 'push' || github.event_name == 'release' || inputs.release_dry_run)
             && '[{"rid":"linux-x64","runner":"ubuntu-latest"},{"rid":"linux-arm64","runner":"ubuntu-24.04-arm"},{"rid":"win-x64","runner":"windows-latest"},{"rid":"win-arm64","runner":"windows-11-arm"},{"rid":"osx-arm64","runner":"macos-latest"}]'
             || '[{"rid":"linux-x64","runner":"ubuntu-latest"},{"rid":"linux-arm64","runner":"ubuntu-24.04-arm"},{"rid":"win-x64","runner":"windows-latest"},{"rid":"win-arm64","runner":"windows-11-arm"}]') }}
     runs-on: ${{ matrix.runner }}
     name: AOT pack (${{ matrix.rid }})
-    timeout-minutes: 20
+    timeout-minutes: 90 # notarization is usually minutes, but a team's first submissions can take far longer
+    env:
+      NOTARIZE: ${{ secrets.DEVELOPER_ID_P12 != '' && secrets.NOTARY_KEY_P8 != '' }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -158,11 +165,97 @@ jobs:
           mkdir -p .artifacts/native-binary
           cp "$BINARY" ".artifacts/native-binary/judy${EXT}"
 
+      # The standalone archive every non-NuGet channel installs from (Homebrew, winget, deb/rpm): the bare native binary,
+      # judy-<version>-<rid>.tar.gz (.zip on Windows and macOS). The tag is the version, as the nupkg check in the release
+      # job assumes. The nupkg above keeps the unsigned binary; only this archive is signed.
+      - name: Stage the native binary (release)
+        if: (github.event_name == 'release' || inputs.release_dry_run)
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          EXT=""
+          [[ "$RUNNER_OS" == "Windows" ]] && EXT=".exe"
+          BINARY=$(find .artifacts/bin/Nullean.Judy.Cli -path "*release_${RID}/native/judy${EXT}" -type f | head -1)
+          [[ -n "$BINARY" ]] || { echo "no native binary found"; exit 1; }
+          mkdir -p .artifacts/archives .artifacts/stage
+          cp "$BINARY" ".artifacts/stage/judy${EXT}"
+          [[ "$RUNNER_OS" == "Windows" ]] || chmod +x .artifacts/stage/judy
+
+      # Signing and notarizing need the secrets build/release-secrets.sh stores; without them the macOS archive is ad-hoc
+      # signed, which Homebrew still runs (a formula is not quarantined) but a browser download would not.
+      - name: Sign with the Developer ID (macOS)
+        if: (github.event_name == 'release' || inputs.release_dry_run) && runner.os == 'macOS' && env.NOTARIZE == 'true'
+        env:
+          P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          # A keychain of its own, deleted by the last step.
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          base64 --decode <<<"$P12" >"$RUNNER_TEMP/developer-id.p12"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/developer-id.p12"
+          # The intermediate certificate, so codesign can build the chain to Apple.
+          curl -fsSL -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" \
+            | grep -o '"Developer ID Application: [^"]*"' | tr -d '"' | head -1)"
+          [ -n "$identity" ] || { echo "No Developer ID Application identity in DEVELOPER_ID_P12" >&2; exit 1; }
+          build/sign-macos.sh .artifacts/stage/judy "$identity" "$keychain"
+
+      - name: Archive the native binary (release)
+        if: (github.event_name == 'release' || inputs.release_dry_run)
+        shell: bash
+        env:
+          VERSION: ${{ github.event.release.tag_name || '0.0.0-dryrun' }}
+          RID: ${{ matrix.rid }}
+        run: |
+          name="judy-${VERSION}-${RID}"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path .artifacts/stage/judy.exe -DestinationPath .artifacts/archives/${name}.zip"
+          elif [[ "$RUNNER_OS" == "macOS" ]]; then
+            ditto -c -k .artifacts/stage ".artifacts/archives/${name}.zip" # ditto keeps the signature; notarytool wants a zip
+          else
+            tar -czf ".artifacts/archives/${name}.tar.gz" -C .artifacts/stage judy
+          fi
+          ls -la .artifacts/archives
+
+      - name: Notarize (macOS)
+        if: (github.event_name == 'release' || inputs.release_dry_run) && runner.os == 'macOS' && env.NOTARIZE == 'true'
+        env:
+          KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          ISSUER: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: build/notarize-macos.sh .artifacts/archives/judy-*-osx-arm64.zip
+
+      - name: No notarization without the secrets (macOS)
+        if: (github.event_name == 'release' || inputs.release_dry_run) && runner.os == 'macOS' && env.NOTARIZE != 'true'
+        run: |
+          echo "::warning::No signing secrets (build/release-secrets.sh), so the macOS archive is ad-hoc signed and not notarized."
+
+      - name: Remove the signing keychain
+        if: always() && runner.os == 'macOS'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nupkg-cli-${{ matrix.rid }}
           path: .artifacts/package-output/*.nupkg
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: (github.event_name == 'release' || inputs.release_dry_run)
+        with:
+          name: archive-cli-${{ matrix.rid }}
+          path: .artifacts/archives/*
+          if-no-files-found: error
+          retention-days: 1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -409,6 +502,12 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: archive-*
+          path: archives
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: npm-packages
           path: ${{ runner.temp }}/npm # absolute: npm reads a relative 'npm/x.tgz' as the GitHub repository npm/x.tgz
 
@@ -471,6 +570,66 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: gh release upload "$TAG" packages/*.nupkg --clobber --repo "$GITHUB_REPOSITORY"
+
+      # The standalone archives and their checksums, for the Homebrew tap, winget and the Linux packages to point at.
+      - name: Attach the archives and SHA256SUMS to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          ls archives
+          (cd archives && sha256sum judy-* > SHA256SUMS && cat SHA256SUMS)
+          gh release upload "$TAG" archives/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  # What the release does with the archives, minus the publishing: SHA256SUMS and the formula the tap would get, printed. The
+  # archives themselves stay on the run for download.
+  release-dry-run:
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.release_dry_run && needs.aot-pack.result == 'success' }}
+    needs: aot-pack
+    runs-on: ubuntu-latest
+    name: Release dry run (checksums and formula)
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*
+          path: archives
+          merge-multiple: true
+
+      - name: Checksums and formula
+        run: |
+          ls -la archives
+          (cd archives && sha256sum judy-* > SHA256SUMS && cat SHA256SUMS)
+          TAP_DRY_RUN=1 SHA256SUMS_FILE=archives/SHA256SUMS build/bump-tap.sh 0.0.0-dryrun
+
+  # Writes the published release's formula to nullean/homebrew-tap, once the archives and SHA256SUMS are on the release. Needs
+  # the HOMEBREW_TAP_TOKEN secret (build/release-secrets.sh --tap); without it the tap is simply not updated.
+  tap:
+    if: github.event_name == 'release'
+    needs: release
+    runs-on: ubuntu-latest
+    name: Update the Homebrew tap
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the formula
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::No HOMEBREW_TAP_TOKEN: the tap was not updated."
+            exit 0
+          fi
+          build/bump-tap.sh "$TAG"
 
   # Static analysis of these workflows (nullean/.github).
   zizmor:
