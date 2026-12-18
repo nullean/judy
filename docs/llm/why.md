@@ -29,8 +29,22 @@ an `http` target hides its index, and a `run` file holds recorded results, so th
 A `tpuf` target has no `_explain`. judy takes two views instead, from `compute_attributes` and `explain_query`. It scores each BM25 clause
 of the request for the wanted document and for the one above it, and it prints the clauses that differ, largest gap first. It also
 prints the query plan that `explain_query` returns. The plan shows how Turbopuffer ran the request, and the table shows why the scores
-differ. A vector or fused score has no breakdown, and the note under the table says so. With `--llm`, the model reads the table, the
-plan and the namespace summary. See [Against Turbopuffer](../getting-started/turbopuffer.md).
+differ. With `--llm`, the model reads the table, the plan and the namespace summary. See [Against Turbopuffer](../getting-started/turbopuffer.md).
+
+The table depends on the request:
+
+| Request | Each clause is | Total |
+|---|---|---|
+| BM25 only | the BM25 score of one field | the score of the whole `rank_by` |
+| One `ANN` or `kNN` clause | the negative distance, so a bigger number is closer | the same number |
+| `queries` with `rerank_by: ["RRF"]` | `weight / (rank constant + rank)` for one query | the sum, which is the fused score |
+
+RRF fuses ranks, not scores. So judy runs each query alone, takes the rank of each document in it, and applies the formula with the
+weights and `rank_constant` of the request. A document outside the depth of a query (its `limit`) gets nothing from that query. The note
+under the table gives each document's rank in each query.
+
+The clause scores come from a second call, so they can differ a little from the score in the result. A WANDS check gave 49.8 for a total
+against 50.6 in the result. A vector result prints the distance, and the table prints its negative.
 
 ## What it prints
 

@@ -319,6 +319,106 @@ public class TurbopufferTests
 		breakdown.Notes.Should().ContainSingle().Which.Should().StartWith("explain_query gave no plan").And.Contain("404");
 	}
 
+	private const string FusedRequest =
+		"""{"queries":[{"rank_by":["title","BM25","shoes"],"limit":3},{"rank_by":["emb","ANN",["Embed","shoes"]],"limit":2}],"rerank_by":["RRF",{"weights":[2,1],"rank_constant":10}],"limit":5}""";
+
+	private static Fake FusedServer() =>
+		new((request, body) =>
+		{
+			var path = request.RequestUri!.AbsolutePath;
+			if (path.EndsWith("metadata", StringComparison.Ordinal))
+				return Metadata("string");
+			if (path.EndsWith("explain_query", StringComparison.Ordinal))
+				return (HttpStatusCode.OK, $$"""{"plan_text":"plan of {{body!["rank_by"]![1]}}"}""");
+			if (body!["rank_by"]![0]!.GetValue<string>() == "id")
+				return (HttpStatusCode.OK, Rows("""{"id":"a"}""", """{"id":"c"}"""));
+			return body["rank_by"]![1]!.GetValue<string>() == "BM25"
+				? (HttpStatusCode.OK, Rows("""{"id":"a","$dist":5.0}""", """{"id":"b","$dist":4.0}""", """{"id":"c","$dist":3.0}"""))
+				: (HttpStatusCode.OK, Rows("""{"id":"c","$dist":0.1}""", """{"id":"a","$dist":0.2}"""));
+		});
+
+	[Test]
+	public async Task A_fused_request_is_scored_from_the_rank_of_each_document_in_each_query()
+	{
+		var fake = FusedServer();
+
+		var breakdown = await ((IDocScoreBreakdown)Target(fake)).BreakdownAsync(FusedRequest, ["a", "c", "z"], CancellationToken.None);
+
+		breakdown.Clauses.Should().Equal("q1 title BM25 x2", "q2 emb ANN");
+		// a is first in q1 and second in q2; c is third in q1 and first in q2; z is in neither list
+		breakdown.Docs[0].Total.Should().BeApproximately(2.0 / 11 + 1.0 / 12, 1e-9);
+		breakdown.Docs[1].Total.Should().BeApproximately(2.0 / 13 + 1.0 / 11, 1e-9);
+		breakdown.Docs[1].Clauses[0].Should().BeApproximately(2.0 / 13, 1e-9);
+		breakdown.Docs[2].Total.Should().Be(0.0);
+		breakdown.Docs.Select(d => d.InIndex).Should().Equal(true, true, false);
+		breakdown.Notes.Should().Contain(n => n.StartsWith("RRF fuses ranks", StringComparison.Ordinal) && n.Contains("(10 + rank)", StringComparison.Ordinal));
+		breakdown.Notes.Should().Contain("a: q1 title BM25 x2 rank 1, q2 emb ANN rank 2");
+		breakdown.Notes.Should().Contain("z: q1 title BM25 x2 not in its top 3, q2 emb ANN not in its top 2");
+	}
+
+	[Test]
+	public async Task A_fused_request_runs_each_query_alone_at_its_own_depth_and_explains_each_one()
+	{
+		var fake = FusedServer();
+
+		var breakdown = await ((IDocScoreBreakdown)Target(fake)).BreakdownAsync(FusedRequest, ["a"], CancellationToken.None);
+
+		var runs = fake.Calls.Where(c => c.Path.EndsWith("/query", StringComparison.Ordinal) && c.Body!["rank_by"]![0]!.GetValue<string>() != "id").ToList();
+		runs.Select(r => r.Body!["limit"]!.GetValue<int>()).Should().Equal(3, 2);
+		runs.Should().OnlyContain(r => r.Body!["queries"] == null && r.Body["rerank_by"] == null);
+		breakdown.Plan.Should().Contain("q1 title BM25 x2:").And.Contain("q2 emb ANN:").And.Contain("plan of BM25").And.Contain("plan of ANN");
+	}
+
+	[Test]
+	public async Task A_fused_request_does_not_ask_its_queries_for_attributes_because_the_id_would_come_back_twice()
+	{
+		var fake = FusedServer();
+		var request = """{"queries":[{"rank_by":["title","BM25","x"],"limit":3,"include_attributes":["id","title"]}],"rerank_by":["RRF"]}""";
+
+		await ((IDocScoreBreakdown)Target(fake)).BreakdownAsync(request, ["a"], CancellationToken.None);
+
+		fake.Calls.Where(c => c.Path.EndsWith("/query", StringComparison.Ordinal)).Should().OnlyContain(c => c.Body!["include_attributes"] == null);
+	}
+
+	[Test]
+	public async Task A_fused_request_without_options_uses_equal_weights_and_the_default_rank_constant()
+	{
+		var fake = FusedServer();
+		var request = """{"queries":[{"rank_by":["title","BM25","x"],"limit":3},{"rank_by":["emb","ANN",["Embed","x"]],"limit":2}],"rerank_by":["RRF"]}""";
+
+		var breakdown = await ((IDocScoreBreakdown)Target(fake)).BreakdownAsync(request, ["a"], CancellationToken.None);
+
+		breakdown.Docs[0].Total.Should().BeApproximately(1.0 / 61 + 1.0 / 62, 1e-9);
+		breakdown.Clauses.Should().Equal("q1 title BM25", "q2 emb ANN");
+	}
+
+	[Test]
+	public async Task A_vector_request_shows_the_negative_distance_so_a_bigger_number_is_closer()
+	{
+		var fake = new Fake((request, body) =>
+		{
+			var path = request.RequestUri!.AbsolutePath;
+			if (path.EndsWith("metadata", StringComparison.Ordinal))
+				return Metadata("string");
+			if (path.EndsWith("explain_query", StringComparison.Ordinal))
+				return (HttpStatusCode.OK, """{"plan_text":"ann plan"}""");
+			return (HttpStatusCode.OK, Rows("""{"id":"near","$dist":0.25}""", """{"id":"far","$dist":0.75}"""));
+		});
+		var request = """{"rank_by":["emb","ANN",["Embed","shoes"]],"limit":5}""";
+
+		var breakdown = await ((IDocScoreBreakdown)Target(fake)).BreakdownAsync(request, ["near", "far", "ghost"], CancellationToken.None);
+
+		breakdown.Clauses.Should().Equal("emb ANN (-distance)");
+		breakdown.Docs[0].Total.Should().Be(-0.25);
+		breakdown.Docs[1].Clauses.Should().Equal(-0.75);
+		breakdown.Docs[2].Should().Match<BreakdownDoc>(d => !d.InIndex && d.Total == null);
+		breakdown.Plan.Should().Be("ann plan");
+		breakdown.Notes.Should().Contain(n => n.Contains("negative of the distance", StringComparison.Ordinal));
+		var scoring = fake.Calls.First(c => c.Path.EndsWith("/query", StringComparison.Ordinal)).Body!;
+		scoring["rank_by"]!.ToJsonString().Should().Be("""["emb","ANN",["Embed","shoes"]]""");
+		scoring["filters"]!.ToJsonString().Should().Be("""["id","In",["near","far","ghost"]]""");
+	}
+
 	[Test]
 	public async Task A_document_the_filters_exclude_is_told_apart_from_one_that_scores_zero()
 	{
@@ -343,11 +443,15 @@ public class TurbopufferTests
 	}
 
 	[Test]
-	public async Task A_vector_only_request_has_nothing_to_break_down_and_says_so()
+	public async Task A_request_of_several_vector_clauses_has_nothing_to_break_down_and_says_so()
 	{
 		var fake = BreakdownServer();
 
-		var breakdown = await ((IDocScoreBreakdown)Target(fake)).BreakdownAsync("""{"rank_by":["v","ANN",[1,2]]}""", ["a"], CancellationToken.None);
+		var breakdown = await ((IDocScoreBreakdown)Target(fake)).BreakdownAsync(
+			"""{"rank_by":["Sum",[["v","ANN",[1,2]],["w","ANN",[1,2]]]]}""",
+			["a"],
+			CancellationToken.None
+		);
 
 		breakdown.Clauses.Should().BeEmpty();
 		breakdown.Notes.Should().Contain(n => n.Contains("no BM25 clause"));
