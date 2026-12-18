@@ -14,7 +14,7 @@ _.file = { path = "mise.local.env", redact = true }
 dotnet = ["""{{ read_file(path='global.json') | split(pat='"version"') | nth(n=1) | split(pat='"') | nth(n=1) }}"""]
 gh = "latest"
 zizmor = "1"
-node = "24" # npm packaging: build/npm-pack.sh, the npm smoke test and the publish step
+node = "24" # npm packaging: the shared npm-pack, npm-smoke and npm-publish actions (nullean/.github)
 
 [tasks.setup]
 description = "Restore the local .NET tools (curb)"
