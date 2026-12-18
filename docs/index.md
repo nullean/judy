@@ -1,6 +1,6 @@
 # judy
 
-**Measure, judge and improve your Elasticsearch search.**
+**Measure, judge and improve your Elasticsearch or Turbopuffer search.**
 
 judy scores your search against queries that people have rated. It asks an LLM to rate the results nobody has rated. It tests
 every change before you ship it, and it tells you if the change is real. It runs on your laptop and in CI, as one native binary.
@@ -45,5 +45,5 @@ HTTP and the run files that other tools write (TREC format). New terms? See the 
 | look up a command or an option | [Reference](reference/index.md) |
 
 :::{note}
-judy is a 0.x release. Install it with `dotnet tool install --global Nullean.Judy.Cli`: see [Getting started](getting-started/index.md).
+judy is a 0.x release. Install it with `brew install nullean/tap/judy`, `npm install -g @nullean/judy` or `dotnet tool install -g Nullean.Judy.Cli`: see [Getting started](getting-started/index.md).
 :::

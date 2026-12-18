@@ -54,8 +54,25 @@ code once per query, so a shell script can try it. If your application builds qu
   `compare --max-regression`.
 - **One binary, no runtime.** About 9 MB, native AOT. No Python environment, no notebook, no service to run.
 
-Install it with `dotnet tool install --global Nullean.Judy.Cli`, or build it from a checkout with
-`dotnet build -c Release src/Nullean.Judy.Cli` (.NET 11 SDK). The rest of this page assumes `judy` is on your `PATH`.
+## Install
+
+```sh
+brew install nullean/tap/judy                 # macOS (Apple silicon) and Linux
+npm install -g @nullean/judy                  # any OS, no .NET needed; or once: npx @nullean/judy version
+dotnet tool install -g Nullean.Judy.Cli       # any OS; or once: dotnet dnx Nullean.Judy.Cli --yes -- version
+```
+
+Debian, Ubuntu, Fedora and RHEL packages (amd64, arm64) and the plain archives for every platform are on the
+[releases page](https://github.com/nullean/judy/releases/latest), with `SHA256SUMS`:
+
+```sh
+gh release download -R nullean/judy -p 'judy_*_amd64.deb' && sudo apt install ./judy_*_amd64.deb
+gh release download -R nullean/judy -p 'judy-*.x86_64.rpm' && sudo dnf install ./judy-*.x86_64.rpm   # dnf, not rpm -i: unsigned
+```
+
+The macOS binary is signed with a Developer ID and notarized. Every channel installs the same native binary; `judy version` checks
+it. To build from a checkout: `dotnet build -c Release src/Nullean.Judy.Cli` (.NET 11 SDK). The rest of this page assumes `judy` is
+on your `PATH`. Start with `judy guide`: it asks one question at a time and walks you from an index to a measured search.
 
 ## Against your own index
 
@@ -635,6 +652,12 @@ All three queries improved, and judy still tells you three queries cannot prove 
 
 | Command | What it does |
 |---|---|
+| `judy guide [dir]` | A person's way in: it finds the step from the files in the folder (set up, queries, judge and review, improve), asks one question at a time and asks before every model call. |
+| `judy init <index>` | Reads an index's mapping and writes a starter `judy.yaml`, query templates and notes on what it assumed. No model call, no secrets. |
+| `judy improve [dir]` | Reads the state of every set and target and prints the plan an expert would follow, in order, with the cost of each step. `--run` adds a score line. |
+| `judy status [dir]` | Runs every set on the targets that apply and prints one matrix, then health lines: what makes a number untrustworthy and the command that fixes it. |
+| `judy triage <set> --target t` | Sorts every query without a relevant result into a bucket and prints what to run next. No model call. |
+| `judy issues [dir]` | Runs every set on every target, groups the real misses by cause and by how the query is written, and ranks the groups by impact. No model call. |
 | `judy run <set> --target t` | Runs the set and prints the scorecard (`--format text\|md\|json`). Writes `{set}.{target}.results.yaml` and, when judy built the request, `.requests.jsonl`. `--k`, `--labels all\|human`, `--concurrency`. |
 | `judy compare <baseline> <candidate>` | Each side is a results file, or a target to run now (needs `--set`). Paired deltas, wins and losses, a randomization test, `--metric`, `--max-regression`. |
 | `judy judge <set> --target t` | The LLM labels unjudged top-k documents into `{set}.llm.yaml`. `--dry-run`, `--max-calls`, `--provider`, `--model`. |
@@ -642,6 +665,11 @@ All three queries improved, and judy still tells you three queries cannot prove 
 | `judy diagnose <set> --target t` | An LLM explains why the worst queries rank badly. `--max-queries`, `--query`, `--dry-run`, `--no-index-info`. |
 | `judy why <set> --target t --query id` | Says why one document is not the top result: `_explain` for it and for the result above it, the clauses that differ, and with `--llm` a model's reading. `--doc`, `--against`, `--depth`, `--collapse`, `--no-analyze`, `--dry-run`. |
 | `judy suggest <set> --target t` | An LLM proposes variants of a `dsl` or `esql` template; judy runs and checks them against a holdout. `--variants`, `--holdout`, `--dry-run`, `--no-index-info`. |
+| `judy grade <set>` | Checks the answers a chat or RAG system recorded: recall and citations with no model, facts, clean, abstain, grounded and cited with an LLM grader. |
+| `judy add <query>` | Adds one query to a set as text, keeping the comments and layout of the file. No model call. |
+| `judy tune <set>` | Tries the values a target lists under `knobs:`, one knob at a time, on training queries, and says which value also wins on held-out ones. |
+| `judy experiment start\|check\|adopt\|reject` | The one way to try a change and keep the evidence. No model call. |
+| `judy recall <target>` | Turbopuffer: how closely approximate vector search matches exact search. No model call. |
 | `judy modes <set> --target a --target b [--router r]` | Compares retrieval modes query by query, with the oracle, the length breakdown and the router's cost. |
 | `judy synthesize <corpus.ndjson> --id url --title title --text body` | An LLM writes keyword and question queries for each document, which is the perfect answer to its own queries. A first judgement set in minutes. |
 | `judy import docs-builder\|website-search\|trec\|wands` | Converts older judgement lists and TREC qrels. `import wands` also downloads the example dataset and, with `--url` or `--cluster`, creates the index and loads it. |
@@ -682,6 +710,7 @@ Queries with no relevant document are counted and left out of the means.
 ```yaml
 connections:
   dev: {backend: elasticsearch, url: env:ES_URL, api_key: env:ES_API_KEY}     # env:NAME reads an environment variable when used
+  # a Turbopuffer connection is {backend: turbopuffer, ...} with a `tpuf:` target; see docs/reference/configuration.md
 targets:
   full:    {dsl:     {connection: dev, index: docs, file: queries/full.json}}   # {{query}} {{size}} {{params.x}}
   esql:    {esql:    {connection: dev, file: queries/full.esql}}                # ?query ?size ?x
@@ -726,7 +755,7 @@ NFCorpus and SciFact were considered and left out: NFCorpus has no clear licence
 
 - Documents that are judged but absent from the index are not detected; they count as misses (`diagnose` flags them on `dsl` targets).
 - Imported alternates (website-search) all get grade 3.
-- No JUnit output or `--calibrate` yet.
+- No JUnit output yet.
 - `diagnose` and `suggest` do not know which retrieval mode a query used.
 - `judged@k` for semantic and hybrid targets is understated until `judy judge` fills the holes.
 - A variant that scores better is a hypothesis. With a small set the p-values stay high: check it on queries the set does not hold.
