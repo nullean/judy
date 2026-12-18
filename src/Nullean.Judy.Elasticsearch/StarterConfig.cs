@@ -63,11 +63,11 @@ public static class StarterConfig
 		Dictionary<string, string> templates = new() { ["queries/lexical.json"] = lexical + "\n" };
 
 		var config = new StringBuilder();
-		config.AppendLine("clusters:");
-		config.Append("  ").Append(clusterName).Append(": {url: ").Append(url).Append(", api_key: ").Append(apiKey).AppendLine("}");
+		config.AppendLine("connections:");
+		config.Append("  ").Append(clusterName).Append(": {backend: elasticsearch, url: ").Append(url).Append(", api_key: ").Append(apiKey).AppendLine("}");
 		config.AppendLine("targets:");
 		config.Append("  lexical:").AppendLine();
-		config.Append("    dsl: {cluster: ").Append(clusterName).Append(", index: ").Append(index).AppendLine(", file: queries/lexical.json}");
+		config.Append("    dsl: {connection: ").Append(clusterName).Append(", index: ").Append(index).AppendLine(", file: queries/lexical.json}");
 		if (title is not null)
 		{
 			config.AppendLine("    params: {title_boost: 3}");
@@ -84,7 +84,7 @@ public static class StarterConfig
 			var semanticTemplate = Template(source, new JsonObject { ["semantic"] = new JsonObject { ["field"] = semantic[0], ["query"] = "{{query}}" } });
 			templates["queries/semantic.json"] = semanticTemplate + "\n";
 			config.AppendLine("  semantic:");
-			config.Append("    dsl: {cluster: ").Append(clusterName).Append(", index: ").Append(index).AppendLine(", file: queries/semantic.json}");
+			config.Append("    dsl: {connection: ").Append(clusterName).Append(", index: ").Append(index).AppendLine(", file: queries/semantic.json}");
 			notes.Add($"A semantic_text field ({semantic[0]}) exists, so there is a semantic target beside the lexical one. Compare them with judy modes.");
 			config.AppendLine("modes: {semantic_fields: [" + string.Join(", ", semantic) + "]}");
 		}

@@ -169,16 +169,16 @@ public static class Wands
 		var yaml = new System.Text.StringBuilder();
 		yaml.AppendLine("# judy's configuration for the WANDS example (github.com/wayfair/WANDS, MIT), written by `judy import wands`.");
 		yaml.AppendLine("# Set ES_URL and ES_API_KEY to the cluster the products were loaded into, then run: judy improve --run");
-		yaml.AppendLine("clusters:");
-		yaml.AppendLine("  live: {url: \"env:ES_URL\", api_key: \"env:ES_API_KEY\"}");
+		yaml.AppendLine("connections:");
+		yaml.AppendLine("  live: {backend: elasticsearch, url: \"env:ES_URL\", api_key: \"env:ES_API_KEY\"}");
 		yaml.AppendLine("targets:");
-		yaml.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  lexical: {{dsl: {{cluster: live, index: {index}, file: queries/lexical.json}}}}"));
+		yaml.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  lexical: {{dsl: {{connection: live, index: {index}, file: queries/lexical.json}}}}"));
 		if (semantic)
 		{
 			yaml.AppendLine(
-				string.Create(CultureInfo.InvariantCulture, $"  semantic: {{dsl: {{cluster: live, index: {index}, file: queries/semantic.json}}}}")
+				string.Create(CultureInfo.InvariantCulture, $"  semantic: {{dsl: {{connection: live, index: {index}, file: queries/semantic.json}}}}")
 			);
-			yaml.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  hybrid: {{dsl: {{cluster: live, index: {index}, file: queries/hybrid.json}}}}"));
+			yaml.AppendLine(string.Create(CultureInfo.InvariantCulture, $"  hybrid: {{dsl: {{connection: live, index: {index}, file: queries/hybrid.json}}}}"));
 		}
 
 		yaml.AppendLine("docs: {id: product_id, title: product_name, text: [product_description]}");

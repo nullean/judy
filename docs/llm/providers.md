@@ -13,7 +13,7 @@ judge: {provider: eis, cluster: live, inference_id: .anthropic-claude-4.5-haiku-
 
 | Provider | Where the model runs | You need |
 |---|---|---|
-| [`eis`](#the-elastic-inference-service) | on the Elasticsearch cluster you already search, through its inference API | a `cluster` from `clusters:` and a chat-completion `inference_id` |
+| [`eis`](#the-elastic-inference-service) | on the Elasticsearch cluster you already search, through its inference API | a `cluster` naming a connection from `connections:` and a chat-completion `inference_id` |
 | [`anthropic`](#anthropic) | Anthropic's API | `ANTHROPIC_API_KEY` |
 | [`openai`](#openai-compatible-endpoints) | any server that speaks the OpenAI chat completions API | a `base_url` and a `model`; an `api_key` if the server wants one |
 
@@ -25,8 +25,8 @@ If your cluster has chat-completion endpoints, judy can use them. There is no se
 model through the cluster connection it already has.
 
 ```yaml
-clusters:
-  live: {url: env:ES_URL, api_key: env:ES_API_KEY}
+connections:
+  live: {backend: elasticsearch, url: env:ES_URL, api_key: env:ES_API_KEY}
 judge: {provider: eis, cluster: live, inference_id: .anthropic-claude-4.5-haiku-chat_completion}
 ```
 
@@ -36,7 +36,7 @@ List what your cluster offers with `GET _inference/_all` and look for `chat_comp
 
 | Key | Meaning |
 |---|---|
-| `cluster` | a cluster from `clusters:` |
+| `cluster` | a connection from `connections:` |
 | `inference_id` | the chat-completion endpoint |
 | `batch_size` | documents graded per model call (default 5) |
 

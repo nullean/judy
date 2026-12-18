@@ -11,6 +11,19 @@ public class ConnectionsTests
 	private const string Targets = "targets:\n  t: {dsl: {connection: main, index: docs, file: q.json}}\n";
 
 	[Test]
+	public void The_starter_judy_init_writes_for_elasticsearch_uses_connections_and_loads_back_as_one()
+	{
+		var mapping = System.Text.Json.Nodes.JsonNode.Parse("""{"docs":{"mappings":{"properties":{"title":{"type":"text"},"body":{"type":"text"}}}}}""")!;
+
+		var start = StarterConfig.Propose(mapping, "docs", "live", "env:ES_URL", "env:ES_API_KEY");
+
+		start.ConfigYaml.Should().Contain("connections:").And.NotContain("clusters:");
+		var config = JudyConfig.Parse(start.ConfigYaml, ".");
+		config.Connections["live"].Backend.Should().Be("elasticsearch");
+		config.Targets["lexical"].Kind.Should().Be("dsl");
+	}
+
+	[Test]
 	public void A_connection_names_its_backend()
 	{
 		var config = JudyConfig.Parse("connections:\n  main: {backend: elasticsearch, url: 'env:ES_URL', api_key: 'env:ES_API_KEY'}\n" + Targets, ".");
