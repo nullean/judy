@@ -1,6 +1,6 @@
 ---
 name: improving-search
-description: Improve an Elasticsearch search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (guide, init, import queries, add, synthesize, status, improve, issues, run, triage, judge, review, diagnose, why, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
+description: Improve an Elasticsearch or Turbopuffer search with judy. Use when the user has a judy judgement set or wants to know why a query ranks the right page too low or misses it, whether a search change helped, or what to run next with judy (guide, init, import queries, add, synthesize, status, improve, issues, run, triage, judge, review, diagnose, why, tune, suggest, experiment, compare). Also use when a relevance score looks wrong or many results are unjudged, and whenever the user mentions judy's model grades or labels, a `.llm.yaml` file, or approving, rejecting or reviewing grades.
 ---
 
 # Improve a search with judy
@@ -9,7 +9,7 @@ Start with the scope. **A person who is new, or asks to be walked through it: re
 start:** `judy improve DIR --config judy.yaml` prints the steps in order (it runs none of them), then work through them. `--run` runs the free steps at the start of the plan
 (searches only) and stops at the first model or person step; it never judges, approves or changes anything.
 **A person who wants to be walked through it, from an index or on an existing project:** `judy guide` asks one question at a time, asks before every model call and before it asks the Elastic docs anything, and can be run again at any time (it reads the files to see the step). It needs a person at the keyboard: **an agent with no person never runs `judy guide`**, it runs `judy improve --format json` and the steps below (`judy guide --no-input` never blocks on stdin: it takes defaults and stops where a person is needed).
-**No judy.yaml yet:** `judy init INDEX` writes a starter from the mapping, and with `--queries LOG` it turns a search log into the first set.
+**No judy.yaml yet:** `judy init INDEX` writes a starter from the mapping, and with `--queries LOG` it turns a search log into the first set. **On Turbopuffer:** `judy init NAMESPACE --backend turbopuffer` (see below).
 **A search log but no queries:** `judy import queries LOG --name N` writes a set with no judgements; it scores nothing until `judy judge`
 (with `--dry-run` first) and `judy review` have rated pages. **No log:** `judy synthesize --index INDEX --dry-run` counts the model calls to
 write queries from a sample of the documents (it needs the `judge:` section). After either, `judy improve --run` prints the score and says
@@ -33,7 +33,7 @@ judy measures a search against judged queries and shows what to fix. Follow the 
    person approves it. Triage again.
 5. **Diagnose real misses only** (not retrieved, ranked low): `judy diagnose SET --target T --query ID --dry-run`, then without
    `--dry-run`. The report is a lead. Check each claim against the request and the code before acting on it. For one query and one
-   document, `judy why SET --target T --query ID [--doc DOC]` prints Elasticsearch's `_explain` for that document and for the top result,
+   document, `judy why SET --target T --query ID [--doc DOC]` prints Elasticsearch's `_explain` (or, on a Turbopuffer `tpuf` target, a per-clause score table and the query plan) for that document and for the top result,
    and the clauses that differ. For a page that does not match it also shows the analyzed query tokens against the page's indexed terms, the Lucene rewrite, query rules and synonyms (`--no-analyze` skips the extra calls). It needs no model. Add `--llm` (after `--dry-run`) for a model's reading, which is also a lead.
 6. **Change one thing**, then `judy compare BASELINE.results.yaml T --set SET`. Read better/same/worse, `most regressed`, and `p`.
    Repeat on every other set and path. If `judged@k` fell, judge and compare again.
@@ -88,6 +88,26 @@ judy measures a search against judged queries and shows what to fix. Follow the 
 ## `suggest`
 
 `judy suggest SET --target T --variants 3 --dry-run` asks a model for variants of the request template and measures each on
-queries the model did not see. It only runs on `dsl`, `esql` and `builder` targets whose request is a faithful template, and it
+queries the model did not see. It only runs on `dsl`, `esql`, `tpuf` and `builder` targets whose request is a faithful template, and it
 refuses the rest with the reason. A verdict of "better on both" is worth trying in the code. "Better on holdout only" or "likely
 overfit" is not a result. If it drops every variant, the model's answer is saved as `SET.T.answer.txt`: read it.
+
+## On Turbopuffer
+
+The loop above is the same for a Turbopuffer namespace: a `tpuf` target takes a JSON `rank_by` request template where an Elasticsearch `dsl` target takes
+Query DSL. What differs:
+
+- **Start:** `judy init NAMESPACE --backend turbopuffer` reads the namespace metadata and writes `judy.yaml` and a BM25 `rank_by` template (and a semantic and a
+  hybrid target when an attribute is embedded). It writes no secret: the region and key stay `env:TURBOPUFFER_REGION` and `env:TURBOPUFFER_API_KEY` references
+  in `judy.yaml`, and you never print them. The queries have no rated page yet, so the order is: `judy improve --run`, then `judy judge SET --target T --dry-run`
+  (counts model calls), then a person runs `judy review SET`.
+- **`judy why`** prints a per-clause score table and the query plan, since Turbopuffer has no explain tree. A fused request (`queries` with `rerank_by: ["RRF"]`)
+  shows `weight / (rank constant + rank)` for each query. A vector request shows the negative distance. RRF fuses ranks, not scores. A page that is below the
+  depth (`limit`) of every fused query scores zero: the fix is to retrieve it (deeper `limit`, a better query), not to reweight.
+- **`judy tune`** works unchanged: knobs are `{{params.x}}` in the template. A schema setting (stemming, tokenizer) is not a knob.
+- **`judy suggest`** works, and validates that a variant keeps a `rank_by` or `queries`.
+- **`judy recall TARGET`** measures how closely the approximate vector index matches exact search. It samples vectors stored in the namespace, so it describes
+  the index and **not the judged queries**. Run it before blaming the model when a semantic target ranks badly: a recall near 1 means the index is faithful and
+  the limit is the model or the text that was embedded; below about 0.95 the index loses results.
+- **Embedding costs money.** `judy import wands --backend turbopuffer --embed-model M` embeds every product and bills the tokens. Say so before running it.
+- A hybrid request fuses ranks, so a weight on one query changes the other's share. Change weights with `judy tune` and `judy compare`, not by reasoning.

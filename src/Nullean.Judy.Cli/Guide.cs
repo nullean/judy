@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nullean.Judy.Advising;
+using Nullean.Judy.Backends;
 using Nullean.Judy.Cli.Ui;
 using Nullean.Judy.Comparing;
 using Nullean.Judy.Configuration;
@@ -88,8 +89,19 @@ internal sealed partial class JudyCli
 
 	// ------------------------------------------------------------ set up
 
-	private async Task<bool> GuideSetUpAsync(IUi ui, IElasticDocs docs, string folder, GuideState state, CancellationToken cancellationToken)
+	internal async Task<bool> GuideSetUpAsync(IUi ui, IElasticDocs docs, string folder, GuideState state, CancellationToken cancellationToken)
 	{
+		var engine = await ui.ChooseAsync(
+			"Which search engine do you use?",
+			[
+				new Choice("Elasticsearch", "An index, alias or data stream on a cluster."),
+				new Choice("Turbopuffer", "A namespace. judy reads its schema and writes BM25, semantic and hybrid requests."),
+			],
+			0,
+			cancellationToken
+		).ConfigureAwait(false);
+		if (engine == 1)
+			return await GuideSetUpTurbopufferAsync(ui, folder, state, cancellationToken).ConfigureAwait(false);
 		ui.Panel(
 			"What I need first",
 			"A cluster to reach, and the index to search.\nI keep only the names of environment variables in judy.yaml, never their values."
@@ -162,6 +174,74 @@ internal sealed partial class JudyCli
 		state = await GuideBriefAsync(ui, folder, state, cancellationToken).ConfigureAwait(false);
 		if (mode == 0)
 			await GuideDocsRequestAsync(ui, docs, folder, state, cancellationToken).ConfigureAwait(false);
+		return true;
+	}
+
+	/// <summary>
+	/// Set-up for a Turbopuffer namespace: the region and key as environment variable names, the namespace, then the same starter <c>judy init</c> writes.
+	/// The judge is Anthropic, because the Elastic Inference Service is a feature of an Elasticsearch cluster. The Elastic docs are not asked.
+	/// </summary>
+	private async Task<bool> GuideSetUpTurbopufferAsync(IUi ui, string folder, GuideState state, CancellationToken cancellationToken)
+	{
+		ui.Panel(
+			"What I need first",
+			"A Turbopuffer region and API key, and the namespace to search.\nI keep only the names of environment variables in judy.yaml, never their values."
+		);
+		var regionVar = "TURBOPUFFER_REGION";
+		var keyVar = "TURBOPUFFER_API_KEY";
+		if (string.IsNullOrEmpty(environment(regionVar)) || string.IsNullOrEmpty(environment(keyVar)))
+		{
+			ui.Say("TURBOPUFFER_REGION and TURBOPUFFER_API_KEY are not both set in this shell. Name the variables that hold your region and API key.");
+
+			Task<string?> IsSet(string name) =>
+				Task.FromResult<string?>(string.IsNullOrEmpty(environment(name)) ? $"{name} is not set in this shell. Set it, or name another variable." : null);
+
+			regionVar = await ui.AskAsync(
+				"Environment variable with the region, such as gcp-us-central1",
+				"TURBOPUFFER_REGION",
+				cancellationToken,
+				IsSet
+			).ConfigureAwait(false);
+			keyVar = await ui.AskAsync("Environment variable with the API key", "TURBOPUFFER_API_KEY", cancellationToken, IsSet).ConfigureAwait(false);
+			if (string.IsNullOrEmpty(environment(regionVar)) || string.IsNullOrEmpty(environment(keyVar)))
+			{
+				ui.Warn("Those variables are not set. Set them, then run judy guide again. Nothing was written.");
+				return false;
+			}
+		}
+		else
+			ui.Say("Using TURBOPUFFER_REGION and TURBOPUFFER_API_KEY from your environment.");
+
+		var ns = await ui.AskAsync("Which namespace should I search?", state.Index, cancellationToken).ConfigureAwait(false);
+		if (string.IsNullOrWhiteSpace(ns))
+		{
+			ui.Warn("I need a namespace name to go on.");
+			return false;
+		}
+
+		var code = await InitAsync(
+			ns,
+			null,
+			"env:" + keyVar,
+			"live",
+			null,
+			folder,
+			false,
+			cancellationToken,
+			null,
+			true,
+			BackendRegistry.Turbopuffer,
+			"env:" + regionVar
+		).ConfigureAwait(false);
+		if (code != ExitCode.Ok)
+			return false;
+		SetJudgeLine(folder, "judge: {provider: anthropic, model: claude-haiku-5-5}");
+		if (string.IsNullOrEmpty(environment("ANTHROPIC_API_KEY")))
+			ui.Warn("The judge is Anthropic. Set ANTHROPIC_API_KEY before you judge.");
+		state = state with { Index = ns, Mode = "static", Judge = "anthropic" };
+		state.Save(folder);
+		ui.Say("judy.yaml is written. The region and key stay as env: references, so nothing secret is on disk.");
+		await GuideBriefAsync(ui, folder, state, cancellationToken).ConfigureAwait(false);
 		return true;
 	}
 
@@ -757,6 +837,9 @@ internal sealed partial class JudyCli
 	internal const string AlternativesSystem =
 		"You write alternative Elasticsearch search request bodies as Query DSL JSON. Keep the placeholders {{query}} and {{size}} and any {{params.NAME}} as in the current request. Use only fields the current request already uses or the person's brief names. Reply with a JSON array of at most three objects {\"name\": a short slug, \"rationale\": one sentence, \"template\": the request as a JSON object}. No prose.";
 
+	internal const string TurbopufferAlternativesSystem =
+		"You write alternative Turbopuffer query bodies as JSON. Keep the placeholders {{query}} and {{size}} and any {{params.NAME}} as in the current request. Use only attributes the current request already uses or the person's brief names. Each body has a rank_by expression (BM25, ANN with Embed, Sum, Max, Product), or queries with rerank_by RRF for a hybrid request. Reply with a JSON array of at most three objects {\"name\": a short slug, \"rationale\": one sentence, \"template\": the request as a JSON object}. No prose.";
+
 	/// <summary>
 	/// For a project that already measures: asks the Elastic docs for other ways to write the request, writes each to
 	/// <c>queries/alternatives/NAME.json</c>, runs it on the rated queries beside the current request, and adopts one only when the person says yes
@@ -767,13 +850,15 @@ internal sealed partial class JudyCli
 		var state = GuideState.Load(folder);
 		var configPath = Path.Combine(folder, "judy.yaml");
 		var config = JudyConfig.Load(configPath);
-		var targetConfig = config.Targets.Values.FirstOrDefault(t => t.Kind == "dsl");
+		var targetConfig = config.Targets.Values.FirstOrDefault(t => t.Kind == "dsl") ?? config.Targets.Values.FirstOrDefault(t => t.Kind == "tpuf");
 		var setFile = Directory.GetFiles(folder, "*.judgements.yaml").Order(StringComparer.Ordinal).FirstOrDefault();
 		if (targetConfig is null || setFile is null)
 		{
-			ui.Hint("alternatives need a Query DSL target. For a builder target, judy suggest tries variants of its request.");
+			ui.Hint("alternatives need a Query DSL or a Turbopuffer target. For a builder target, judy suggest tries variants of its request.");
 			return;
 		}
+
+		var turbopuffer = targetConfig.Kind == "tpuf";
 
 		ui.Panel(
 			"Try other ways to write your request?",
@@ -790,16 +875,19 @@ internal sealed partial class JudyCli
 			).ConfigureAwait(false)
 		)
 			return;
-		var answer = await ExtraAdviceAsync(
-			ui,
-			docs,
-			folder,
-			state,
-			"Add advice from the Elastic docs?",
-			AlternativeQuestion,
-			"The recipes are judy's own. The Elastic docs can add current advice. Optional.",
-			cancellationToken
-		).ConfigureAwait(false);
+		// the Elastic docs are about Elasticsearch, so a Turbopuffer request is not sent to them
+		var answer = turbopuffer
+			? null
+			: await ExtraAdviceAsync(
+				ui,
+				docs,
+				folder,
+				state,
+				"Add advice from the Elastic docs?",
+				AlternativeQuestion,
+				"The recipes are judy's own. The Elastic docs can add current advice. Optional.",
+				cancellationToken
+			).ConfigureAwait(false);
 		var current = Factories.TemplateOf(config, targetConfig)!;
 		IReadOnlyList<Variant> proposed;
 		try
@@ -807,9 +895,13 @@ internal sealed partial class JudyCli
 			var chat = _createChat(config, null, null, 8192);
 			var reply = await ui.WorkAsync(
 				"Writing alternatives",
-				() => chat.CompleteAsync(AlternativesSystem, DraftPrompt(state.Brief, current, answer), cancellationToken)
+				() => chat.CompleteAsync(
+					turbopuffer ? TurbopufferAlternativesSystem : AlternativesSystem,
+					DraftPrompt(state.Brief, current, answer),
+					cancellationToken
+				)
 			).ConfigureAwait(false);
-			proposed = Suggester.Parse(reply, "dsl", current, out var rejected);
+			proposed = Suggester.Parse(reply, targetConfig.Kind, current, out var rejected);
 			foreach (var why in rejected)
 				ui.Warn("dropped: " + why);
 		}
@@ -873,7 +965,7 @@ internal sealed partial class JudyCli
 			Directory.CreateDirectory(Path.GetDirectoryName(journal)!);
 			File.AppendAllText(
 				journal,
-				$"\n## Adopted {variant.Name} from the Elastic docs\n\n{variant.Rationale}\n\nCopied {Relative(file)} over {Relative(templatePath)}; the previous request is {Relative(templatePath)}.before-{variant.Name}.\n"
+				$"\n## Adopted {variant.Name} {(turbopuffer ? "from the judge model" : "from the Elastic docs")}\n\n{variant.Rationale}\n\nCopied {Relative(file)} over {Relative(templatePath)}; the previous request is {Relative(templatePath)}.before-{variant.Name}.\n"
 			);
 			ui.Say($"{Relative(templatePath)} now holds {variant.Name}. The old request is kept beside it.");
 			break;

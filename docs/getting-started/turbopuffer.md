@@ -156,6 +156,5 @@ Turbopuffer bills a call as a few queries.
 
 | Command | Status |
 |---|---|
-| The guide's template steps | They work on `dsl` targets only. |
 | `judy tune` on a schema setting | A knob is a request parameter. Changing `stemming` or the tokenizer is a schema write and a background index rebuild, which `tune` does not do. |
 | `judy import wands` | The semantic and hybrid targets need `--embed-model`. Without it, only the lexical target is written. |

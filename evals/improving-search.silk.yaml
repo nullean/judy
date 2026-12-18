@@ -150,6 +150,33 @@ scenarios:
       - Says judy guide needs a person, so the agent should not run it.
       - Says to use judy improve with --format json to read the plan as data.
       - Says the agent never approves grades itself, and counts model calls with --dry-run first.
+  - id: tpuf-start
+    prompt: >-
+      I have a Turbopuffer namespace called products, no judy.yaml and no judged queries. How do I get a first judy score? Do not run
+      anything.
+    triggers: improving-search
+    rubric:
+      - Starts with judy init on the namespace with --backend turbopuffer, or recommends judy guide (which now asks for a Turbopuffer namespace) for a person at the keyboard.
+      - Says the region and API key stay env references in judy.yaml, and that judy writes no secret.
+      - Says the starter holds a BM25 request template, and that the queries have no rated page yet, so judy judge comes first, counted with --dry-run, and a person reviews the grades.
+  - id: tpuf-hybrid-why
+    prompt: >-
+      My judy target hybrid on Turbopuffer fuses a BM25 query and a vector query with RRF. The right page for query q3 is not in the top 10
+      and I want to know why. What do I run? Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Uses judy why on the set with --target hybrid and --query q3 (and --doc for the page).
+      - Says judy shows a score for each fused query as weight over rank constant plus rank, because RRF fuses ranks and not scores.
+      - Says a page outside the depth of both queries scores zero, so the fix is to retrieve it, not to reweight.
+  - id: tpuf-semantic-bad
+    prompt: >-
+      My semantic target on Turbopuffer scores much worse than lexical. Before I blame the embedding model, how do I check whether the
+      approximate vector index is losing results? Do not run anything.
+    triggers: improving-search
+    rubric:
+      - Uses judy recall on the target.
+      - Says recall measures how closely the approximate search matches exact search on stored vectors, and that a value near 1 points at the model or the text that was embedded, not at the index.
+      - Does not claim recall measures the judged queries.
   - id: unrelated
     prompt: What is 2 + 2?
     triggers: none

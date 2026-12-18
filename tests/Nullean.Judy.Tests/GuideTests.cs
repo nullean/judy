@@ -230,6 +230,79 @@ public class GuideTests
 		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Be(Starter);
 	}
 
+	private sealed class RecordingChat(string answer) : IChatClient
+	{
+		public List<string> Systems { get; } = [];
+
+		public string Model => "fake";
+
+		public Task<string> CompleteAsync(string system, string user, CancellationToken cancellationToken)
+		{
+			Systems.Add(system);
+			return Task.FromResult(answer);
+		}
+	}
+
+	private const string TpufStarter = """{"rank_by":["title","BM25","{{query}}"],"limit":"{{size}}"}""";
+
+	private const string TpufAlternative =
+		"""[{"name":"two-fields","rationale":"body helps","template":{"rank_by":["Sum",[["title","BM25","{{query}}"],["body","BM25","{{query}}"]]],"limit":"{{size}}"}}]""";
+
+	[Test]
+	public async Task A_turbopuffer_target_gets_alternatives_written_for_turbopuffer_and_the_elastic_docs_are_not_asked()
+	{
+		var dir = RatedProject();
+		File.WriteAllText(
+			Path.Combine(dir, "judy.yaml"),
+			"connections:\n  live: {backend: turbopuffer, region: \"env:R\", api_key: \"env:K\"}\ntargets:\n  lexical:\n    tpuf: {connection: live, namespace: docs, file: queries/lexical.json}\ndocs: {id: _id, title: title, text: [body]}\njudge: {provider: anthropic}\n"
+		);
+		File.WriteAllText(Path.Combine(dir, "queries", "lexical.json"), TpufStarter);
+		var output = new StringWriter();
+		var chat = new RecordingChat(TpufAlternative);
+		var cli = new JudyCli(
+			output,
+			new StringWriter(),
+			dir,
+			_ => null,
+			(_, t) => new DelegateTarget(t.Name, (_, _) => Task.FromResult(Hits("/bad", "/good"))),
+			null,
+			(_, _, _, _) => chat,
+			(_, _, n, _) => new DelegateTarget(n, (_, _) => Task.FromResult(Hits("/good")))
+		);
+		var docs = new Docs(DocsOutcome.Ok("must not be asked"));
+
+		await cli.GuideAlternativesAsync(new PlainUi(output, new StringReader("y\ny\n")), docs, dir, CancellationToken.None);
+
+		docs.Asked.Should().BeEmpty();
+		chat.Systems.Should().ContainSingle().Which.Should().Contain("Turbopuffer").And.NotContain("Elasticsearch");
+		output.ToString().Should().Contain("better on both");
+		File.ReadAllText(Path.Combine(dir, "queries", "lexical.json")).Should().Contain("Sum");
+		File.ReadAllText(Path.Combine(dir, ".judy", "journal.md")).Should().Contain("Adopted two-fields from the judge model");
+	}
+
+	[Test]
+	public async Task Set_up_on_turbopuffer_names_its_variables_and_writes_nothing_when_they_are_not_set()
+	{
+		var dir = Path.Combine(Path.GetTempPath(), "judy-guide-" + Guid.NewGuid().ToString("N")[..8]);
+		Directory.CreateDirectory(dir);
+		var output = new StringWriter();
+		var cli = new JudyCli(output, new StringWriter(), dir, _ => null);
+
+		var ok = await cli.GuideSetUpAsync(
+			new PlainUi(output, new StringReader("2\nMY_REGION\nMY_KEY\n")),
+			new Docs(DocsOutcome.Ok("unused")),
+			dir,
+			new GuideState(),
+			CancellationToken.None
+		);
+
+		ok.Should().BeFalse();
+		var text = output.ToString();
+		text.Should().Contain("TURBOPUFFER_REGION and TURBOPUFFER_API_KEY are not both set").And.Contain("Nothing was written");
+		text.Should().NotContain("Elasticsearch cluster URL").And.NotContain("ES_URL");
+		File.Exists(Path.Combine(dir, "judy.yaml")).Should().BeFalse();
+	}
+
 	[Test]
 	public async Task A_person_who_declined_the_docs_is_not_asked_for_alternatives()
 	{
