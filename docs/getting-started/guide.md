@@ -41,6 +41,11 @@ judy asks for five things:
 
 It writes `judy.yaml` and keeps your answers in `.judy/guide.yaml`.
 
+judy first asks which search engine you use. For **Turbopuffer** it asks for the environment variables that hold the region and the API key, and for
+the namespace. It then writes the same starter as `judy init --backend turbopuffer`. The judge is Anthropic, because EIS belongs to an
+Elasticsearch cluster. The guide does not ask the Elastic docs about a Turbopuffer request. In the improve step it asks the judge model for up to three
+alternative requests, measures each beside yours, and adopts one only when it is better on the held-out queries.
+
 With a static request, judy drafts a better first request. It ships with a few proven recipes: a title boost, typo tolerance, a phrase
 boost, a semantic search and a hybrid search. The judge model you chose writes a draft from the recipes and your brief. You see the
 draft and accept or refuse it. The starter stays on disk as `queries/lexical.starter.json`. If the draft cannot run, judy keeps the starter.
