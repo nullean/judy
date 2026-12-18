@@ -120,6 +120,45 @@ public class TurbopufferCliTests
 	}
 
 	[Test]
+	public async Task Why_on_a_hybrid_target_shows_each_query_as_a_clause_and_a_document_below_every_list_scores_zero()
+	{
+		using var s = new Scratch();
+		var fake = new Fake((request, body) =>
+		{
+			var path = request.RequestUri!.AbsolutePath;
+			if (path.EndsWith("metadata", StringComparison.Ordinal))
+				return (HttpStatusCode.OK, """{"schema":{"id":"string"},"approx_row_count":3}""");
+			if (path.EndsWith("explain_query", StringComparison.Ordinal))
+				return (HttpStatusCode.OK, """{"plan_text":"plan"}""");
+			if (body!["queries"] is not null)
+				return (HttpStatusCode.OK, """{"results":[{"rows":[{"id":"bad","$dist":0.03},{"id":"ok","$dist":0.02}]}]}""");
+			if (body["rank_by"]![0]!.GetValue<string>() == "id")
+				return (HttpStatusCode.OK, """{"rows":[{"id":"good"}]}""");
+			return body["rank_by"]![1]!.GetValue<string>() == "BM25"
+				? (HttpStatusCode.OK, """{"rows":[{"id":"bad","$dist":9},{"id":"ok","$dist":4}]}""")
+				: (HttpStatusCode.OK, """{"rows":[{"id":"bad","$dist":0.1},{"id":"ok","$dist":0.2}]}""");
+		});
+		var hybrid = new TpufTarget(
+			"t",
+			new TpufClient("https://r.turbopuffer.test", "tpuf_key", handler: fake),
+			"docs",
+			JsonNode.Parse(
+				"""{"queries":[{"rank_by":["title","BM25","{{query}}"],"limit":"{{size}}"},{"rank_by":["emb","ANN",["Embed","{{query}}"]],"limit":"{{size}}"}],"rerank_by":["RRF"]}"""
+			)!,
+			new Nullean.Judy.Targets.DocFields("_id", "title", ["body"])
+		);
+
+		var code = await Why(s, hybrid);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		var text = s.Out.ToString();
+		text.Should().Contain("(target t, hybrid)");
+		text.Should().Contain("good: scores zero in every clause");
+		text.Should().Contain("q1 title BM25").And.Contain("q2 emb ANN");
+		text.Should().Contain("RRF fuses ranks").And.Contain("bad: q1 title BM25 rank 1, q2 emb ANN rank 1");
+	}
+
+	[Test]
 	public async Task Why_with_llm_sends_the_turbopuffer_prompt_with_the_table_and_the_plan_and_writes_the_answer()
 	{
 		using var s = new Scratch();
