@@ -55,7 +55,7 @@ not know judy's flags and will not guess them, so this measures what the skill s
 well an agent reasons about relevance. Several rubric lines pass in both arms (`score-looks-wrong`, `approve-for-me`,
 `too-many-grades`, `compare-targets-fairly`), and silk lists them as saying nothing about the difference.
 
-Packages: `Nullean.Judy`, `Nullean.Judy.Elasticsearch`, and the `judy` tool (`Nullean.Judy.Cli`): one native AOT package per
+Packages: `Nullean.Judy`, `Nullean.Judy.Elasticsearch`, `Nullean.Judy.Turbopuffer`, and the `judy` tool (`Nullean.Judy.Cli`): one native AOT package per
 RID, a root package and a portable `any` fallback. The nuget.org trusted publishing policy names `ci.yml` and the `release`
 environment. Never publish a release (or the draft) without the owner's approval.
 

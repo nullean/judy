@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nullean.Judy.Advising;
+using Nullean.Judy.Backends;
 using Nullean.Judy.Comparing;
 using Nullean.Judy.Configuration;
 using Nullean.Judy.Elasticsearch;
@@ -18,6 +19,7 @@ using Nullean.Judy.Scoring;
 using Nullean.Judy.Synthesis;
 using Nullean.Judy.Targets;
 using Nullean.Judy.Trec;
+using Nullean.Judy.Turbopuffer;
 using Nullean.Judy.Yaml;
 
 namespace Nullean.Judy.Cli;
@@ -1188,12 +1190,24 @@ internal sealed partial class JudyCli(
 		bool noSemantic,
 		string? inferenceId,
 		bool recreate,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		string backend = BackendRegistry.Elasticsearch,
+		string? region = null,
+		string? embedModel = null
 	) =>
 		await Guard(async () =>
 		{
+			if (embedModel is not null && backend != BackendRegistry.Turbopuffer)
+				throw new FormatException("--embed-model is for --backend turbopuffer. For Elasticsearch, --inference-id picks the model.");
+			if (BackendRegistry.Named(backend) is null)
+				throw new FormatException($"--backend '{backend}' is not known; use one of {string.Join(", ", BackendRegistry.All.Select(b => b.Name))}.");
+			var turbopuffer = backend == BackendRegistry.Turbopuffer;
 			if (clusterName is not null && url is not null)
 				throw new FormatException("Pass --cluster (a cluster in judy.yaml) or --url, not both.");
+			if (region is not null && !turbopuffer)
+				throw new FormatException("--region is for --backend turbopuffer.");
+			if (region is not null && (url is not null || clusterName is not null))
+				throw new FormatException("Pass --region, --url or --cluster to say where to load, not more than one.");
 			if (directory is not null && commit is not null)
 				throw new FormatException("--commit picks what to download; with a folder there is nothing to download.");
 			Wands.Source source;
@@ -1227,6 +1241,20 @@ internal sealed partial class JudyCli(
 					$"{duplicates} products were labelled twice for the same query ({conflicts} with different labels; the higher grade was kept)"
 				);
 
+			if (turbopuffer)
+				return await ImportWandsToTurbopufferAsync(
+					source,
+					target,
+					index,
+					clusterName,
+					url,
+					apiKey,
+					configPath,
+					region,
+					embedModel,
+					recreate,
+					cancellationToken
+				).ConfigureAwait(false);
 			WriteWandsConfig(target, index, !noSemantic);
 
 			var lines = Wands.ToBulk(source.Products).ToList();
@@ -1280,6 +1308,106 @@ internal sealed partial class JudyCli(
 			output.WriteLine($"{index}: {loaded} products");
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	/// <summary>
+	/// The Turbopuffer half of <c>judy import wands</c>: writes the lexical target, and loads the products when a region, a URL or a connection says where.
+	/// The load writes to a real namespace, so it states what it will do first and deletes nothing without <paramref name="recreate"/>.
+	/// </summary>
+	private async Task<int> ImportWandsToTurbopufferAsync(
+		Wands.Source source,
+		string target,
+		string ns,
+		string? connectionName,
+		string? url,
+		string? apiKey,
+		string? configPath,
+		string? region,
+		string? embedModel,
+		bool recreate,
+		CancellationToken cancellationToken
+	)
+	{
+		var semantic = embedModel is not null;
+		var configFile = Path.Combine(target, "judy.yaml");
+		if (File.Exists(configFile))
+			output.WriteLine($"{Relative(configFile)} already exists, so it is left as it is. The WANDS target is in the docs (Getting started, Turbopuffer).");
+		else
+		{
+			foreach (var (path, content) in Wands.TurbopufferStarterFiles(ns, semantic))
+			{
+				var full = Path.Combine(target, path);
+				Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+				Write(full, content);
+			}
+
+			output.WriteLine(
+				$"{Relative(configFile)}: targets {(semantic ? "lexical, semantic and hybrid" : "lexical")} on {ns}. Set TURBOPUFFER_REGION and TURBOPUFFER_API_KEY, then: judy improve --run"
+			);
+		}
+
+		if (!semantic)
+			output.WriteLine(
+				"note: only the lexical target is written. Pass --embed-model (such as nvidia/nemotron-3-embed-8b) to add a semantic and a hybrid target; Turbopuffer then embeds every product, which it bills per token."
+			);
+		if (region is null && url is null && connectionName is null)
+		{
+			output.WriteLine(
+				$"nothing was loaded: pass --region (such as env:TURBOPUFFER_REGION), --url or --cluster to load the products into the namespace {ns}"
+			);
+			return ExitCode.Ok;
+		}
+
+		var timeout = TimeSpan.FromMinutes(5);
+		using var client = connectionName is not null
+			? Factories.CreateTpufClient(
+				(File.Exists(Resolve(configPath ?? "judy.yaml"))
+					? JudyConfig.Load(Resolve(configPath ?? "judy.yaml"))
+					: throw new FormatException($"No configuration at {Relative(Resolve(configPath ?? "judy.yaml"))}. Pass --config, or use --region.")).Connection(
+					connectionName,
+					"--cluster"
+				),
+				$"connections.{connectionName}",
+				timeout
+			)
+			: new TpufClient(
+				url is not null ? ConfigValue.Require(url, "--url") : TpufClient.BaseUrlFor(ConfigValue.Require(region, "--region")),
+				ConfigValue.Require(apiKey ?? "env:TURBOPUFFER_API_KEY", "--api-key"),
+				timeout
+			);
+		var rows = Wands.ToRows(source.Products, semantic).ToList();
+		output.WriteLine(
+			$"loading {rows.Count} products into the namespace {ns} at {client.BaseUrl}{(recreate ? ", after deleting it if it exists" : "")}" +
+				(semantic ? $", embedded by Turbopuffer with {embedModel}, which it bills per token" : "")
+		);
+		var tenth = Math.Max(rows.Count / 10, 1);
+		var reported = 0;
+		var (loaded, indexed) = await TpufLoader.LoadAsync(
+			client,
+			ns,
+			TpufLoader.WandsSchema(embedModel),
+			rows,
+			recreate,
+			// Turbopuffer refuses to embed more than 256 documents in one write (the default limit)
+			semantic ? 200 : 500,
+			n =>
+			{
+				if (n == rows.Count || n / tenth > reported)
+				{
+					reported = n / tenth;
+					output.WriteLine($"  {n}/{rows.Count}");
+				}
+			},
+			TimeSpan.FromMinutes(10),
+			cancellationToken,
+			semantic ? TpufLoader.DistanceMetric : null
+		).ConfigureAwait(false);
+		output.WriteLine($"{ns}: {loaded} products");
+		if (!indexed)
+			output.WriteLine(
+				"note: the index was still building after 10 minutes. Searches work, and are slower until it finishes (see index.status in the namespace metadata)."
+			);
+		return ExitCode.Ok;
+	}
 
 	/// <summary>
 	/// Writes the <c>judy.yaml</c> and the requests that run the WANDS example, so the scorecard is one command away. A <c>judy.yaml</c> that is
@@ -1899,38 +2027,23 @@ internal sealed partial class JudyCli(
 		bool force,
 		CancellationToken cancellationToken,
 		string? queries = null,
-		bool guided = false
+		bool guided = false,
+		string backend = BackendRegistry.Elasticsearch,
+		string? region = null
 	) =>
 		await Guard(async () =>
 		{
+			if (BackendRegistry.Named(backend) is null)
+				throw new FormatException($"--backend '{backend}' is not known; use one of {string.Join(", ", BackendRegistry.All.Select(b => b.Name))}.");
 			var folder = Resolve(directory ?? ".");
 			var configPath = Path.Combine(folder, "judy.yaml");
 			if (queries is not null && !File.Exists(Resolve(queries)))
 				throw new FormatException($"No query log at {Relative(Resolve(queries))}.");
 			if (File.Exists(configPath) && !force)
 				throw new InvalidOperationException($"{Relative(configPath)} exists. Pass --force to replace it, or choose another --directory.");
-			JsonNode mapping;
-			if (mappingFile is not null)
-				mapping = JsonNode.Parse(File.ReadAllText(Resolve(mappingFile))) ?? throw new FormatException($"{mappingFile} is empty.");
-			else
-			{
-				using var client = new EsClient(
-					ConfigValue.Require(url ?? "env:ES_URL", "--url"),
-					ConfigValue.Resolve(apiKey ?? "env:ES_API_KEY", "--api-key"),
-					null,
-					null
-				);
-				var path = Uri.EscapeDataString(index).Replace("%2C", ",", StringComparison.Ordinal);
-				mapping = await client.GetAsync($"/{path}/_mapping", cancellationToken).ConfigureAwait(false);
-			}
-
-			var starter = StarterConfig.Propose(
-				mapping,
-				index,
-				clusterName,
-				url is { } u && u.StartsWith("env:", StringComparison.Ordinal) ? u : "env:ES_URL",
-				apiKey is { } k && k.StartsWith("env:", StringComparison.Ordinal) ? k : "env:ES_API_KEY"
-			);
+			var starter = backend == BackendRegistry.Turbopuffer
+				? await ProposeTurbopufferAsync(index, url, apiKey, region, clusterName, mappingFile, cancellationToken).ConfigureAwait(false)
+				: await ProposeElasticsearchAsync(index, url, apiKey, clusterName, mappingFile, cancellationToken).ConfigureAwait(false);
 			Directory.CreateDirectory(folder);
 			Write(configPath, starter.ConfigYaml);
 			output.WriteLine($"wrote {Relative(configPath)}");
@@ -1946,7 +2059,11 @@ internal sealed partial class JudyCli(
 			foreach (var note in starter.Notes)
 				output.WriteLine("note: " + note);
 			output.WriteLine();
-			output.WriteLine("The url and key are written as env: references and read from the environment when judy runs; nothing secret is written.");
+			output.WriteLine(
+				backend == BackendRegistry.Turbopuffer
+					? "The region and key are written as env: references and read from the environment when judy runs; nothing secret is written."
+					: "The url and key are written as env: references and read from the environment when judy runs; nothing secret is written."
+			);
 			var common = directory is null ? "" : " " + ShellWords.Quote(directory);
 			if (queries is not null)
 			{
@@ -1956,7 +2073,7 @@ internal sealed partial class JudyCli(
 				if (imported != ExitCode.Ok)
 					return imported;
 				Next(
-					$"set ES_URL and ES_API_KEY, then run judy improve{common} --run. It scores the queries and says what to do first: they have no rated pages yet, so it starts with judy judge --dry-run."
+					$"set {(backend == BackendRegistry.Turbopuffer ? "TURBOPUFFER_REGION and TURBOPUFFER_API_KEY" : "ES_URL and ES_API_KEY")}, then run judy improve{common} --run. It scores the queries and says what to do first: they have no rated pages yet, so it starts with judy judge --dry-run."
 				);
 				return ExitCode.Ok;
 			}
@@ -1973,6 +2090,72 @@ internal sealed partial class JudyCli(
 			);
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	private async Task<Starter> ProposeElasticsearchAsync(
+		string index,
+		string? url,
+		string? apiKey,
+		string clusterName,
+		string? mappingFile,
+		CancellationToken cancellationToken
+	)
+	{
+		JsonNode mapping;
+		if (mappingFile is not null)
+			mapping = JsonNode.Parse(File.ReadAllText(Resolve(mappingFile))) ?? throw new FormatException($"{mappingFile} is empty.");
+		else
+		{
+			using var client = new EsClient(
+				ConfigValue.Require(url ?? "env:ES_URL", "--url"),
+				ConfigValue.Resolve(apiKey ?? "env:ES_API_KEY", "--api-key"),
+				null,
+				null
+			);
+			var path = Uri.EscapeDataString(index).Replace("%2C", ",", StringComparison.Ordinal);
+			mapping = await client.GetAsync($"/{path}/_mapping", cancellationToken).ConfigureAwait(false);
+		}
+
+		return StarterConfig.Propose(
+			mapping,
+			index,
+			clusterName,
+			url is { } u && u.StartsWith("env:", StringComparison.Ordinal) ? u : "env:ES_URL",
+			apiKey is { } k && k.StartsWith("env:", StringComparison.Ordinal) ? k : "env:ES_API_KEY"
+		);
+	}
+
+	/// <summary>Reads a Turbopuffer namespace's metadata (or a saved copy) and proposes a starter. The region and key stay as env: references in the file.</summary>
+	private async Task<Starter> ProposeTurbopufferAsync(
+		string ns,
+		string? url,
+		string? apiKey,
+		string? region,
+		string connectionName,
+		string? metadataFile,
+		CancellationToken cancellationToken
+	)
+	{
+		JsonNode metadata;
+		if (metadataFile is not null)
+			metadata = JsonNode.Parse(File.ReadAllText(Resolve(metadataFile))) ?? throw new FormatException($"{metadataFile} is empty.");
+		else
+		{
+			var baseUrl = url is not null
+				? ConfigValue.Require(url, "--url")
+				: TpufClient.BaseUrlFor(ConfigValue.Require(region ?? "env:TURBOPUFFER_REGION", "--region"));
+			using var client = new TpufClient(baseUrl, ConfigValue.Require(apiKey ?? "env:TURBOPUFFER_API_KEY", "--api-key"));
+			metadata = await client.MetadataAsync(ns, cancellationToken).ConfigureAwait(false);
+		}
+
+		var start = TpufStarter.Propose(
+			metadata,
+			ns,
+			connectionName,
+			region is { } r && r.StartsWith("env:", StringComparison.Ordinal) ? r : "env:TURBOPUFFER_REGION",
+			apiKey is { } k && k.StartsWith("env:", StringComparison.Ordinal) ? k : "env:TURBOPUFFER_API_KEY"
+		);
+		return new Starter(start.ConfigYaml, start.Templates, start.Notes);
+	}
 
 	/// <summary>
 	/// Turns a query log into a judgement set with the queries and no judgements, ready to be judged against the targets. Sends no model call.
@@ -2256,7 +2439,7 @@ internal sealed partial class JudyCli(
 		}).ConfigureAwait(false);
 
 	/// <summary>
-	/// Has an LLM propose variants of a dsl or esql target's template, or of the template derived from a builder's request, runs each against the set and compares it with the
+	/// Has an LLM propose variants of a dsl, esql or tpuf target's template, or of the template derived from a builder's request, runs each against the set and compares it with the
 	/// current one. The model only sees queries outside the holdout, so the holdout shows whether a gain carries over.
 	/// </summary>
 	public async Task<int> SuggestAsync(
@@ -2309,7 +2492,7 @@ internal sealed partial class JudyCli(
 			}
 			else
 				template = Factories.TemplateOf(config, targetConfig) ??
-					throw new FormatException($"suggest works on dsl, esql and builder targets; {targetConfig.Name} is {targetConfig.Kind}.");
+					throw new FormatException($"suggest works on dsl, esql, tpuf and builder targets; {targetConfig.Name} is {targetConfig.Kind}.");
 			var baseline = await ExecuteOnAsync(config, set, cache, target, targetConfig.Params, "all", null, concurrency, cancellationToken).ConfigureAwait(
 				false
 			);

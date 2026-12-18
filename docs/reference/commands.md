@@ -200,6 +200,8 @@ It sends no model call and writes no secrets. It writes queries only when you pa
 | `--directory <folder>` | where to write (default the current folder) |
 | `--force` | replace an existing `judy.yaml` |
 | `--queries <log>` | turn a search log into the first judgement set, named after the index (as [`judy import queries`](#judy-import-queries) does, up to 200 queries). The log must exist before `init` writes anything |
+| `--backend elasticsearch\|turbopuffer` | the search engine (default `elasticsearch`). For `turbopuffer` the index is the namespace and `--mapping-file` is a saved `GET /v1/namespaces/NAME/metadata` response |
+| `--region <value>` | for `turbopuffer`, the region, as `env:NAME` or a literal. Defaults to `env:TURBOPUFFER_REGION` |
 
 `judy guide` asks the same questions and also picks the judge for you. Without `--queries`, `init` ends by pointing at `judy guide` and `judy synthesize --index`. With it, `init` ends by pointing at `judy improve --run`.
 
@@ -207,6 +209,10 @@ It picks the title from a text field named `title`, `name`, `headline`, `subject
 named like an id (else `_id`), and searches the title and up to three other text fields. A `semantic_text` field adds a
 `semantic` target. With a title field the lexical target has a `title_boost` parameter and `knobs:` for [tune](../workflow/tune.md).
 A mapping with no text field is refused with the fields it found.
+
+For Turbopuffer it searches the attributes that have `full_text_search`, and weights a title attribute with `title_boost`. A string
+attribute that Turbopuffer embeds adds a `semantic` target (ANN over `Embed`) and a `hybrid` target (BM25 and ANN fused with RRF).
+A vector attribute that Turbopuffer does not embed adds a note, because judy cannot make a query vector for it.
 
 ## `judy improve [directory]`
 
@@ -328,7 +334,7 @@ tokens, the terms the document has, the Lucene rewrite, query rules and synonyms
 
 | Option | Meaning |
 |---|---|
-| `--target <name>` | **required.** A `dsl` or `builder` target. An `esql`, `http` or `run` target exits 2 |
+| `--target <name>` | **required.** A `dsl`, `builder` or `tpuf` target. An `esql`, `http` or `run` target exits 2. A `tpuf` target prints per-clause BM25 scores and the `explain_query` plan instead of `_explain` |
 | `--query <id>` | **required.** The judged query to look at |
 | `--doc <id>` | the document that ranks too low or is missing. It defaults to the best-judged relevant document that is not the top result |
 | `--against <id>` | the document to compare it with. It defaults to the top result |
@@ -344,14 +350,29 @@ tokens, the terms the document has, the Lucene rewrite, query rules and synonyms
 Exit codes: 0 ok, 2 for a target that has no index to ask, an unknown query, or a request with no query to explain, 3 when the
 search or a cluster call failed. A document that is not in the index, or that the query does not match, is a result and exits 0.
 
+## `judy recall <target>`
+
+Measures how closely a target's approximate vector search matches exact search. It asks Turbopuffer to search with stored vectors both
+ways, and prints the recall: the share of the exact results that the approximate search also returned. It describes the index, not the
+queries of a judgement set, and it sends no model call. Turbopuffer bills a call as a few queries. See
+[Turbopuffer](../getting-started/turbopuffer.md#measure-ann-recall).
+
+| Option | Meaning |
+|---|---|
+| `--searches <n>` | how many stored vectors to search with (default 25) |
+| `--top-k <n>` | how many neighbours each search asks for (default 10) |
+| `--config` | as above |
+
+Only `tpuf` targets whose namespace has a vector attribute can be measured. Any other target exits 2.
+
 ## `judy suggest <set>`
 
-An LLM proposes variants of a `dsl` or `esql` target's template. judy runs each against the set and compares it with the
+An LLM proposes variants of a `dsl`, `esql` or `tpuf` target's template. judy runs each against the set and compares it with the
 current one. It tests on the queries the model saw and on a held-out share.
 
 | Option | Meaning |
 |---|---|
-| `--target <name>` | **required.** A `dsl` or `esql` target |
+| `--target <name>` | **required.** A `dsl`, `esql`, `tpuf` or `builder` target |
 | `--variants <n>` | how many variants to ask for (default 3) |
 | `--max-queries <n>` | how many of the worst training queries the model sees (default 8) |
 | `--holdout <fraction>` | the share kept from the model, chosen by a hash of the id (default 0.3) |
@@ -446,6 +467,9 @@ Partial 1, Irrelevant 0). When you name a cluster, judy creates the index and bu
 | `--no-semantic` | leave out the `semantic_text` field, so loading runs no inference and is much faster |
 | `--inference-id <id>` | the inference endpoint for the `semantic_text` field (default: the cluster's default) |
 | `--recreate` | delete the index first when it exists. Without it an existing index is an error and nothing is changed |
+| `--backend elasticsearch\|turbopuffer` | where to load the products (default `elasticsearch`). For `turbopuffer`, `--index` is the namespace and `--api-key` defaults to `env:TURBOPUFFER_API_KEY` |
+| `--region <value>` | for `turbopuffer`, the region to load into, as `env:NAME` or a literal such as `gcp-us-central1`. `--url` replaces the host |
+| `--embed-model <model>` | for `turbopuffer`, an embedding model such as `nvidia/nemotron-3-embed-8b`. Turbopuffer embeds every product at write time and bills it per token, and judy adds a semantic and a hybrid target. Without it only the lexical target is written |
 
 Without `--cluster` or `--url` judy writes the products to `wands.products.ndjson` instead, for you to load yourself. The `judy.yaml` it writes has a lexical target, and a semantic and a hybrid target unless you pass `--no-semantic`; it reads `ES_URL` and `ES_API_KEY` from the environment.
 

@@ -14,8 +14,11 @@ public static class BackendRegistry
 	/// <summary>The <c>backend:</c> value for an Elasticsearch cluster.</summary>
 	public const string Elasticsearch = "elasticsearch";
 
+	/// <summary>The <c>backend:</c> value for a Turbopuffer region.</summary>
+	public const string Turbopuffer = "turbopuffer";
+
 	/// <summary>The backends, in the order their kinds are listed in messages.</summary>
-	public static IReadOnlyList<BackendInfo> All { get; } = [new(Elasticsearch, ["dsl", "esql", "builder"])];
+	public static IReadOnlyList<BackendInfo> All { get; } = [new(Elasticsearch, ["dsl", "esql", "builder"]), new(Turbopuffer, ["tpuf"])];
 
 	/// <summary>Kinds that need no connection: a black-box HTTP endpoint and a recorded run.</summary>
 	public static IReadOnlyList<string> ConnectionFree { get; } = ["http", "run"];

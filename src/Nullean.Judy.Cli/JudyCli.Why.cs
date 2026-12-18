@@ -1,5 +1,6 @@
 using System.Globalization;
 using Nullean.Judy.Advising;
+using Nullean.Judy.Configuration;
 using Nullean.Judy.Explain;
 using Nullean.Judy.Model;
 using Nullean.Judy.Modes;
@@ -54,12 +55,39 @@ internal sealed partial class JudyCli
 			var subset = new QueryFilter { Ids = [queryId] }.Apply(set);
 			var query = (subset.Queries.Count > 0 ? subset.Queries[0] : null) ?? throw new FormatException($"{setPath} has no query with the id '{queryId}'.");
 			await using var target = _createTarget(config, targetConfig);
-			if (target is not IDocExplain explainer)
-				throw new FormatException($"{targetConfig.Name} cannot explain documents: it is not an Elasticsearch Query DSL target.");
+			var explainer = target as IDocExplain;
+			if (explainer is null && target is not IDocScoreBreakdown)
+				throw new FormatException(
+					$"{targetConfig.Name} cannot explain documents: it is not an Elasticsearch Query DSL target or a target that can break a score down."
+				);
 
 			var outcome = await target.SearchAsync(new SearchRequest(query.Q, set.K, targetConfig.Params, query.Id), cancellationToken).ConfigureAwait(false);
 			var ranked = WhyPlan.Rank(outcome.Hits, config.Normalizer, set.K);
 			var mode = outcome.Mode ?? ModeDetector.Detect(outcome.RequestJson, config.SemanticFields);
+			if (explainer is null)
+				return await WhyByBreakdownAsync(
+					(IDocScoreBreakdown)target,
+					target,
+					config,
+					set,
+					query,
+					targetConfig,
+					outcome,
+					ranked,
+					mode,
+					setPath,
+					targetSpec,
+					configPath,
+					docId,
+					againstId,
+					llm,
+					noIndexInfo,
+					provider,
+					model,
+					outputDirectory,
+					dryRun,
+					cancellationToken
+				).ConfigureAwait(false);
 			var explainable = ExplainRequest.From(outcome.RequestJson);
 			List<string> notes = [.. explainable.Notes];
 			if (ExplainRequest.IsThin(mode))
@@ -207,6 +235,147 @@ internal sealed partial class JudyCli
 			);
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	/// <summary>
+	/// <c>judy why</c> for a target with no explain tree: the score of the wanted document and the one above it, clause by clause, and the
+	/// engine's query plan when it gives one.
+	/// </summary>
+	private async Task<int> WhyByBreakdownAsync(
+		IDocScoreBreakdown scorer,
+		ISearchTarget target,
+		JudyConfig config,
+		JudgementSet set,
+		JudgedQuery query,
+		TargetConfig targetConfig,
+		SearchOutcome outcome,
+		IReadOnlyList<RankedHit> ranked,
+		string mode,
+		string setPath,
+		string targetSpec,
+		string? configPath,
+		string? docId,
+		string? againstId,
+		bool llm,
+		bool noIndexInfo,
+		string? provider,
+		string? model,
+		string? outputDirectory,
+		bool dryRun,
+		CancellationToken cancellationToken
+	)
+	{
+		if (outcome.RequestJson is null)
+			throw new FormatException("judy why needs to see the request the target ran, and this target did not report it.");
+		var wantedId = docId ?? WhyPlan.PickDoc(query, ranked, set.Threshold, config.Normalizer) ??
+			throw new FormatException($"Query {query.Id} has no relevant judged document outside rank 1 to explain; name one with --doc.");
+		var wanted = WhyPlan.Find(ranked, wantedId, config.Normalizer);
+		output.WriteLine($"query {query.Id}: {query.Q} (target {targetConfig.Name}, {mode})");
+		if (wanted is { Rank: 1 })
+		{
+			output.WriteLine($"{wantedId} is already the top result (score {Score(wanted.Score)}); there is nothing to explain.");
+			return ExitCode.Ok;
+		}
+
+		var against = againstId is null ? (ranked.Count > 0 ? ranked[0] : null) : WhyPlan.Find(ranked, againstId, config.Normalizer);
+		var againstJudged = againstId ?? against?.Id;
+		var wantedRaw = wanted?.RawId ?? wantedId;
+		var againstRaw = against?.RawId ?? againstId;
+		IReadOnlyList<string> asked = againstRaw is null ? [wantedRaw] : [wantedRaw, againstRaw];
+		var breakdown = await scorer.BreakdownAsync(outcome.RequestJson, asked, cancellationToken).ConfigureAwait(false);
+		var docRow = breakdown.Docs[0];
+		var againstRow = againstRaw is null ? null : breakdown.Docs[1];
+
+		var docStatus = BreakdownStatus(wantedId, docRow, wanted, set.K, breakdown.Clauses.Count > 0, config.Docs.Id);
+		var againstStatus = againstRow is null || againstJudged is null
+			? null
+			: BreakdownStatus(againstJudged, againstRow, against, set.K, breakdown.Clauses.Count > 0, config.Docs.Id);
+		foreach (var note in breakdown.Notes)
+			output.WriteLine("note: " + note);
+		output.WriteLine();
+		output.WriteLine($"wanted:  {docStatus}");
+		output.WriteLine(againstStatus is null ? "against: the search returned no hits" : $"against: {againstStatus}");
+		output.WriteLine();
+
+		string? table = null;
+		if (againstRow is not null && breakdown.Clauses.Count > 0)
+		{
+			table = BreakdownFormatter.Table(breakdown, docRow, againstRow);
+			output.WriteLine("Clauses that score the two differently (against minus doc):");
+			output.Write(Indent(table));
+			output.WriteLine();
+		}
+
+		string? plan = breakdown.Plan is { Length: > 0 } text ? text : null;
+		if (plan is not null)
+		{
+			output.WriteLine("Query plan (how the engine ran the request; it does not explain the scores):");
+			output.Write(Indent(plan + "\n"));
+		}
+
+		if (!llm)
+		{
+			Next(
+				$"add --llm to have a model read this and propose a change, or change the request and judy compare {ShellWords.Quote(StemOf(setPath) + "." + Sanitize(targetSpec) + ".results.yaml")} {ShellWords.Quote(targetSpec)} --set {ShellWords.Quote(setPath)}{ConfigArgument(configPath)}."
+			);
+			return ExitCode.Ok;
+		}
+
+		var context = new WhyContext(
+			query.Q,
+			query.Intent,
+			outcome.RequestJson,
+			wantedId,
+			WhyPlan.GradeOf(query, wantedId, config.Normalizer),
+			docStatus,
+			null,
+			againstJudged,
+			againstJudged is null ? null : WhyPlan.GradeOf(query, againstJudged, config.Normalizer),
+			againstStatus,
+			null,
+			table,
+			breakdown.Notes,
+			await IndexInfoAsync(target, noIndexInfo, cancellationToken).ConfigureAwait(false),
+			plan,
+			null,
+			"turbopuffer"
+		);
+		if (dryRun)
+		{
+			output.WriteLine(
+				$"would send {WhyAdvisor.BuildPrompt(context).Length} characters of prompt (the request, the clause scores, the plan and the namespace summary) to the model. Nothing was sent."
+			);
+			return ExitCode.Ok;
+		}
+
+		var chat = _createChat(config, provider, model, 4096);
+		var answer = await WhyAdvisor.RunAsync(chat, context, cancellationToken).ConfigureAwait(false);
+		output.WriteLine("Model's reading (a hypothesis to check, not a finding):");
+		output.WriteLine(answer);
+		var directory = outputDirectory is null ? Path.GetDirectoryName(Path.GetFullPath(Resolve(setPath)))! : Resolve(outputDirectory);
+		Directory.CreateDirectory(directory);
+		var path = Path.Combine(directory, StemOf(setPath) + "." + Sanitize(targetSpec) + ".why.md");
+		Write(path, answer + "\n");
+		error.WriteLine($"wrote {Relative(path)} (by {chat.Model})");
+		Next("check the claim against the clause it names, change the request, then judy compare the baseline with a new run on every set, not only this one.");
+		return ExitCode.Ok;
+	}
+
+	/// <summary>One line that says where a document stands in a breakdown: not in the namespace, filtered out, matching nothing, or scored and ranked.</summary>
+	private static string BreakdownStatus(string id, BreakdownDoc d, RankedHit? ranked, int k, bool hasClauses, string idField)
+	{
+		if (!d.InIndex)
+			return ranked is null
+				? $"{id}: not in the namespace (no document has {(idField == "_id" ? "id" : idField)} = {id}); the id in the judgements may differ from the namespace"
+				: $"{id}: returned at rank {ranked.Rank} but not found by its id when scored";
+		if (!d.PassesFilters)
+			return $"{id}: is in the namespace but the filters of the request exclude it, so it can only rank if the filters change";
+		if (hasClauses && d.Clauses.All(c => (c ?? 0) == 0) && (d.Total ?? 0) == 0)
+			return $"{id}: matches no clause (every BM25 score is zero), so Turbopuffer does not return it";
+		var score = d.Total is { } t ? ExplainNode.Number(t) : Score(ranked?.Score);
+		return ranked is not null
+			? $"{id}: ranked {ranked.Rank} of the top {k.ToString(CultureInfo.InvariantCulture)}, score {Score(ranked.Score)}"
+			: $"{id}: scores {score} but is not in the top {k.ToString(CultureInfo.InvariantCulture)}";
+	}
 
 	private static ExplainNode? TreeOf(Nullean.Judy.Running.DocExplanation e) => ExplainNode.FromResponse(e.Response);
 

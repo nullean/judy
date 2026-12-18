@@ -15,7 +15,7 @@
     <PackageId>Nullean.Judy.Cli</PackageId>
     <Title>judy: search relevance judgements, metrics and LLM judging</Title>
     <Description>Run judged queries against a search target, score them (nDCG, MRR, ERR, Success@k), compare a baseline with a candidate, and label unjudged results with an LLM.</Description>
-    <PackageTags>search;relevance;ndcg;elasticsearch;dotnet-tool;cli</PackageTags>
+    <PackageTags>search;relevance;ndcg;elasticsearch;turbopuffer;dotnet-tool;cli</PackageTags>
 
     <!-- Native AOT tool packaging, as nullean/snapshots does it for snap: one package per RID, each built on a matching
          runner, plus a framework-dependent 'any' fallback. -->
@@ -43,6 +43,7 @@
     <PackageReference Include="Spectre.Console" />
     <ProjectReference Include="../Nullean.Judy/Nullean.Judy.csproj" />
     <ProjectReference Include="../Nullean.Judy.Elasticsearch/Nullean.Judy.Elasticsearch.csproj" />
+    <ProjectReference Include="../Nullean.Judy.Turbopuffer/Nullean.Judy.Turbopuffer.csproj" />
   </ItemGroup>
 
   <ItemGroup>

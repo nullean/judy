@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Nullean.Judy.Turbopuffer</RootNamespace>
+    <Description>Turbopuffer search targets for Nullean.Judy: rank_by request templates for BM25, vector and hybrid search, a per-clause score breakdown, and the query plan.</Description>
+    <PackageTags>search;relevance;turbopuffer;bm25;vector-search;evaluation</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Nullean.Judy/Nullean.Judy.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nullean.Judy.Tests" />
+  </ItemGroup>
+
+</Project>

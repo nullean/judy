@@ -25,12 +25,12 @@ secret written inline, so nothing stops you committing one: use `env:`.
 
 ## `connections`
 
-A map of names to connections. Each connection names its `backend`, the search engine it reaches. Today the only backend is
-`elasticsearch`.
+A map of names to connections. Each connection names its `backend`, the search engine it reaches. The backends are
+`elasticsearch` and `turbopuffer`.
 
 | Key | Meaning |
 |---|---|
-| `backend` | the search engine: `elasticsearch` |
+| `backend` | the search engine: `elasticsearch` or `turbopuffer` |
 
 An `elasticsearch` connection also takes these keys:
 
@@ -40,18 +40,29 @@ An `elasticsearch` connection also takes these keys:
 | `api_key` | an API key (`ApiKey` authentication) |
 | `username`, `password` | basic authentication, as an alternative |
 
+A `turbopuffer` connection takes these keys:
+
+| Key | Meaning |
+|---|---|
+| `region` | the region, such as `gcp-us-central1`; judy calls `https://REGION.turbopuffer.com` |
+| `api_key` | an API key, sent as a bearer token. Defaults to `env:TURBOPUFFER_API_KEY` |
+| `url` | a host to use instead of the region's host |
+
+A connection needs a `region` or a `url`.
+
 `clusters` is the older name for a map of Elasticsearch connections, and judy still reads it. A `clusters` entry needs no `backend`.
 A name cannot appear in both sections.
 
 ## `targets`
 
-A map of names to a target. Each has one kind key (`dsl`, `esql`, `builder`, `http` or `run`) holding the settings, and optionally
+A map of names to a target. Each has one kind key (`dsl`, `esql`, `builder`, `tpuf`, `http` or `run`) holding the settings, and optionally
 `params`. See [Targets](../concepts/targets.md).
 
 | Kind | Settings |
 |---|---|
 | `dsl` | `connection`, `index`, `file` (a Query DSL template) |
 | `esql` | `connection`, and exactly one of `query` (inline) or `file` |
+| `tpuf` | `connection`, `namespace`, `file` (a Turbopuffer request template) |
 | `builder` | `command` (a list), `connection`, `index`, `cwd`, `timeout_seconds`, `lifetime` (`query`, the default, or `process`) |
 | `http` | `url`, `method`, `headers`, `body_file`, `hits`, `id`, `title`, `text`, `score` |
 | `run` | `file` (a TREC run file) |
