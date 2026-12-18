@@ -316,7 +316,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # The launcher is generated, not committed. A push or a release builds all five platforms, so a missing binary fails
-      # there; a pull request or manual run builds four (no osx-arm64), and the launcher lists only those.
+      # there; a manual run builds four (no osx-arm64), and the launcher lists only those.
       - uses: nullean/.github/actions/npm-pack@7a92ddaed0b275bfcfcb5a4d7dfb52a6387eec83 # v1.7.0
         with:
           tool: judy
