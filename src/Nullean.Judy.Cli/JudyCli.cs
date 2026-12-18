@@ -1381,7 +1381,7 @@ internal sealed partial class JudyCli(
 		);
 		var tenth = Math.Max(rows.Count / 10, 1);
 		var reported = 0;
-		var (loaded, indexed) = await TpufLoader.LoadAsync(
+		var (loaded, indexed, embeddedTokens) = await TpufLoader.LoadAsync(
 			client,
 			ns,
 			TpufLoader.WandsSchema(embedModel),
@@ -1402,6 +1402,8 @@ internal sealed partial class JudyCli(
 			semantic ? TpufLoader.DistanceMetric : null
 		).ConfigureAwait(false);
 		output.WriteLine($"{ns}: {loaded} products");
+		if (semantic)
+			output.WriteLine($"Turbopuffer embedded {embeddedTokens:N0} tokens, which it bills at the price of {embedModel}.");
 		if (!indexed)
 			output.WriteLine(
 				"note: the index was still building after 10 minutes. Searches work, and are slower until it finishes (see index.status in the namespace metadata)."
