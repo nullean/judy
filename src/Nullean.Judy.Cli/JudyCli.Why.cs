@@ -370,7 +370,7 @@ internal sealed partial class JudyCli
 		if (!d.PassesFilters)
 			return $"{id}: is in the namespace but the filters of the request exclude it, so it can only rank if the filters change";
 		if (hasClauses && d.Clauses.All(c => (c ?? 0) == 0) && (d.Total ?? 0) == 0)
-			return $"{id}: matches no clause (every BM25 score is zero), so Turbopuffer does not return it";
+			return $"{id}: scores zero in every clause (no BM25 term matches it, or it is below the depth of every fused query), so Turbopuffer does not return it";
 		var score = d.Total is { } t ? ExplainNode.Number(t) : Score(ranked?.Score);
 		return ranked is not null
 			? $"{id}: ranked {ranked.Rank} of the top {k.ToString(CultureInfo.InvariantCulture)}, score {Score(ranked.Score)}"
