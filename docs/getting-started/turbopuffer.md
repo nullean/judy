@@ -122,7 +122,7 @@ judy import wands --backend turbopuffer --region env:TURBOPUFFER_REGION \
 Each product gets a `product_semantic` attribute, which joins the name, class and description. The schema declares `"embed": "<model>"`
 on it, and the first write carries `distance_metric: cosine_distance`. Turbopuffer embeds the text as it writes and bills the tokens, so
 use a new namespace. A namespace created without a vector refuses `distance_metric`, and judy has not found a way to add `embed` to rows that are already there. Which models your region offers is in
-Turbopuffer's embedding documentation. judy retries a write that Turbopuffer rate limits with a 429.
+Turbopuffer's embedding documentation. The load prints the tokens Turbopuffer reports. A full WANDS load embedded 4,183,644 tokens. Turbopuffer lists $0.05 per million tokens for `nvidia/nemotron-3-embed-8b`, so that load cost about $0.21. Check the current price in the embedding documentation. judy retries a write that Turbopuffer rate limits with a 429.
 
 The command then writes three targets. `semantic` ranks by `["product_semantic", "ANN", ["Embed", "{{query}}"]]`. `hybrid` fuses the
 BM25 request and the semantic one with `"rerank_by": ["RRF"]`.
