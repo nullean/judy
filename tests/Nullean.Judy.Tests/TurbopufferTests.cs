@@ -363,7 +363,7 @@ public class TurbopufferTests
 
 		var table = BreakdownFormatter.Table(breakdown, doc, against);
 
-		var lines = table.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+		var lines = table.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
 		lines[1].Should().StartWith("b BM25").And.EndWith("+5.5");
 		lines[2].Should().StartWith("c BM25").And.EndWith("+1");
 		lines[3].Should().StartWith("total").And.EndWith("+5.5");
