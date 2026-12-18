@@ -90,7 +90,7 @@ flowchart LR
     P --> Plan["How the engine ran the request"]
 ```
 
-The table says which clause causes the gap. The plan says how Turbopuffer ran the request. It does not explain a score.
+The table says which clause causes the gap. The plan says how Turbopuffer ran the request. It does not explain a score. A namespace that has no index yet, such as one with a handful of rows written a moment ago, makes `explain_query` answer 400. judy prints that as a note and still shows the table.
 
 ## Try it on WANDS
 
@@ -121,7 +121,7 @@ judy import wands --backend turbopuffer --region env:TURBOPUFFER_REGION \
 
 Each product gets a `product_semantic` attribute, which joins the name, class and description. The schema declares `"embed": "<model>"`
 on it, and the first write carries `distance_metric: cosine_distance`. Turbopuffer embeds the text as it writes and bills the tokens, so
-use a new namespace: it does not re-embed rows that are already there when you add `embed` later. Which models your region offers is in
+use a new namespace. A namespace created without a vector refuses `distance_metric`, and judy has not found a way to add `embed` to rows that are already there. Which models your region offers is in
 Turbopuffer's embedding documentation. judy retries a write that Turbopuffer rate limits with a 429.
 
 The command then writes three targets. `semantic` ranks by `["product_semantic", "ANN", ["Embed", "{{query}}"]]`. `hybrid` fuses the
