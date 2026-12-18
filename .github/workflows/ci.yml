@@ -305,20 +305,28 @@ jobs:
           name: nupkg-cli-root
           path: root
 
-      - name: Pack
+      - name: Read the version from the root package
+        id: version
         shell: bash
         run: |
           # shellcheck disable=SC2012 # the folder holds one .nupkg, named by package id and version
           version="$(ls root | sed -n 's/^Nullean\.Judy\.Cli\.\([0-9][^/]*\)\.nupkg$/\1/p')"
           [ -n "$version" ] || { echo "no root package"; exit 1; }
           echo "version $version"
-          specs=()
-          for dir in binaries/binary-cli-*; do
-            rid="${dir#binaries/binary-cli-}"
-            binary="$(find "$dir" -type f -name 'judy*' | head -1)"
-            specs+=("$rid=$binary")
-          done
-          build/npm-pack.sh "$version" .artifacts/npm "${specs[@]}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The launcher is generated, not committed. A push or a release builds all five platforms, so a missing binary fails
+      # there; a manual run builds four (no osx-arm64), and the launcher lists only those.
+      - uses: nullean/.github/actions/npm-pack@7a92ddaed0b275bfcfcb5a4d7dfb52a6387eec83 # v1.7.0
+        with:
+          tool: judy
+          binary: judy
+          version: ${{ steps.version.outputs.version }}
+          description: "judy measures search quality: judgement sets, ranking metrics, an LLM judge and CI gates, as a native binary."
+          artifacts-path: binaries
+          output-path: .artifacts/npm
+          require-all: ${{ github.event_name == 'push' || github.event_name == 'release' }}
+          readme: npm/judy/README.md
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -358,26 +366,11 @@ jobs:
           name: npm-packages
           path: ${{ runner.temp }}/npm
 
-      # Outside the checkout, in a fresh project: only the tarballs of this runner's platform and the launcher install.
-      - name: Install and run
-        shell: bash
-        working-directory: ${{ runner.temp }}
-        run: |
-          temp="$RUNNER_TEMP"
-          if [[ "$RUNNER_OS" == "Windows" ]]; then temp="$(cygpath -u "$RUNNER_TEMP")"; fi
-          mkdir "$temp/project"
-          cd "$temp/project"
-          npm init -y > /dev/null
-          # npm refuses a platform package that names another os or cpu when it is a direct argument, so name this one.
-          platform="$(node -p 'process.platform + "-" + process.arch')"
-          npm install --no-audit --no-fund \
-            "$temp/npm/nullean-judy-$platform-"*.tgz \
-            "$temp"/npm/nullean-judy-[0-9]*.tgz
-          ls node_modules/@nullean
-          # The smoke script changes directory, so the launcher path must be absolute.
-          launcher="$PWD/node_modules/@nullean/judy/bin/judy.js"
-          if [[ "$RUNNER_OS" == "Windows" ]]; then launcher="$(cygpath -m "$launcher")"; fi
-          "$GITHUB_WORKSPACE/build/smoke-cli.sh" node "$launcher"
+      - uses: nullean/.github/actions/npm-smoke@7a92ddaed0b275bfcfcb5a4d7dfb52a6387eec83 # v1.7.0
+        with:
+          tool: judy
+          packages-path: ${{ runner.temp }}/npm
+          smoke-script: build/smoke-cli.sh
 
   # Publishing to nuget.org: publishing the release-drafter draft releases, and the packages go out only once main-green has
   # seen main's run on the released commit pass. Pushing a tag on its own publishes nothing. A failed run can be re-run:
@@ -464,25 +457,11 @@ jobs:
       # A re-run skips a version that npm already has.
       # Off until the owner has created the @nullean npm scope and set up trusted publishing for the six packages, then set
       # the repository variable NPM_PUBLISH to true. Without that, a release would push to nuget.org and then fail here.
-      - name: npm publishing is off
-        if: ${{ vars.NPM_PUBLISH != 'true' }}
-        shell: bash
-        run: echo "::notice::npm packages were packed but not published. Set the repository variable NPM_PUBLISH to true to publish them."
-
-      - name: Publish to npm
-        if: ${{ vars.NPM_PUBLISH == 'true' }}
-        shell: bash
-        run: |
-          publish() {
-            name="$(tar -xzOf "$1" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).name')"
-            if npm view "$name@${GITHUB_REF_NAME}" version > /dev/null 2>&1; then
-              echo "$name@${GITHUB_REF_NAME} is already on npm"
-            else
-              npm publish "$1" --access public --provenance
-            fi
-          }
-          for package in npm/nullean-judy-[a-z]*.tgz; do publish "$package"; done
-          for package in npm/nullean-judy-[0-9]*.tgz; do publish "$package"; done
+      - uses: nullean/.github/actions/npm-publish@7a92ddaed0b275bfcfcb5a4d7dfb52a6387eec83 # v1.7.0
+        with:
+          tool: judy
+          packages-path: npm
+          enabled: ${{ vars.NPM_PUBLISH == 'true' }}
 
       # The release and its notes already exist: publishing the draft created them. Attach the packages, as releases
       # always had them; after the push, so an attached package is always on nuget.org. A re-run replaces them.
