@@ -1102,7 +1102,7 @@ internal sealed partial class JudyCli(
 		if (config.Docs.Text.Count == 0 && config.Docs.Title is null)
 			throw new FormatException("judy.yaml has no docs: mapping with a title or text, so there is nothing to write queries from.");
 		var cluster = clusterName ?? (config.Connections.Count == 1 ? config.Connections.Keys.First() : null);
-		using var client = Factories.CreateClient(config.Connection(cluster, "--cluster"), $"clusters.{cluster}", TimeSpan.FromMinutes(2));
+		using var client = Factories.CreateClient(config.Connection(cluster, "--cluster"), $"connections.{cluster}", TimeSpan.FromMinutes(2));
 		var path = Uri.EscapeDataString(index).Replace("%2C", ",", StringComparison.Ordinal);
 		var count = (await client.GetAsync($"/{path}/_count", cancellationToken).ConfigureAwait(false))["count"]?.GetValue<long>() ?? 0;
 		if (count == 0)
@@ -1279,7 +1279,7 @@ internal sealed partial class JudyCli(
 						clusterName,
 						"--cluster"
 					),
-					$"clusters.{clusterName}",
+					$"connections.{clusterName}",
 					timeout
 				);
 			output.WriteLine(

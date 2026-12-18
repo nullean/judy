@@ -147,6 +147,8 @@ public class WandsTests
 			}
 
 			files.Single(f => f.Path == "judy.yaml").Content.Should().Contain("index: my-wands").And.Contain("env:ES_URL").And.Contain("env:ES_API_KEY");
+			config.Connections["live"].Backend.Should().Be("elasticsearch");
+			files.Single(f => f.Path == "judy.yaml").Content.Should().Contain("connections:").And.NotContain("clusters:");
 		}
 		finally
 		{
