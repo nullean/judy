@@ -1,0 +1,22 @@
+# nfpm config for the .deb and .rpm of judy (https://nfpm.goreleaser.com): one prebuilt native AOT binary, no dependencies
+# declared. build/linux-packages.sh sets the NFPM_* variables; nfpm expands them in name, arch and version (plain ${VAR} only,
+# no templating) but not in contents.src, so the script runs it from a directory holding the binary as ./judy.
+name: judy
+arch: ${NFPM_ARCH}          # amd64 or arm64; nfpm maps it to x86_64 / aarch64 for the rpm
+platform: linux
+version: ${NFPM_VERSION}    # no leading v; a pre-release such as 0.5.0-rc.1 becomes 0.5.0~rc.1
+section: utils
+priority: optional
+maintainer: Nullean and contributors
+description: |-
+  Measure, judge and improve your Elasticsearch search.
+  Scores your search against rated queries, has an LLM rate the results nobody
+  rated, and tests every change before you ship it.
+vendor: Nullean
+homepage: https://github.com/nullean/judy
+license: MIT
+contents:
+  - src: judy
+    dst: /usr/bin/judy
+    file_info:
+      mode: 0755
