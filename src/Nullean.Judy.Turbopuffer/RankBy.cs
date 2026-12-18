@@ -8,9 +8,62 @@ namespace Nullean.Judy.Turbopuffer;
 /// <param name="Expression">The <c>rank_by</c> expression of the clause, as <c>compute_attributes</c> takes it.</param>
 internal sealed record RankClause(string Label, JsonNode Expression);
 
+/// <summary>How a multi-query request fuses its lists: <c>score = sum of weight / (RankConstant + rank)</c> over the queries a document appears in.</summary>
+/// <param name="Weights">The weight of each query, in order. Missing weights are 1.</param>
+/// <param name="RankConstant">The constant added to the rank. Turbopuffer's default is 60.</param>
+internal sealed record Fusion(IReadOnlyList<double> Weights, int RankConstant)
+{
+	/// <summary>The weight of query <paramref name="index"/>.</summary>
+	public double Weight(int index) => index < Weights.Count ? Weights[index] : 1.0;
+}
+
 /// <summary>Reads the <c>rank_by</c> of a Turbopuffer request: which clauses score, and how the request retrieves.</summary>
 internal static class RankBy
 {
+	private const int DefaultRankConstant = 60;
+
+	/// <summary>The fusion of a <c>queries</c> request with <c>rerank_by: ["RRF"]</c>, or null for any other request.</summary>
+	public static Fusion? FusionOf(JsonNode body)
+	{
+		if (body["queries"] is not JsonArray || body["rerank_by"] is not JsonArray { Count: > 0 } rerank || Text(rerank[0]) != "RRF")
+			return null;
+		var options = rerank.Count > 1 ? rerank[1] as JsonObject : null;
+		List<double> weights = [];
+		if (options?["weights"] is JsonArray listed)
+		{
+			foreach (var weight in listed)
+				weights.Add(weight is JsonValue v && v.TryGetValue<double>(out var w) ? w : 1.0);
+		}
+
+		var constant = options?["rank_constant"] is JsonValue c && c.TryGetValue<int>(out var k) ? k : DefaultRankConstant;
+		return new Fusion(weights, constant);
+	}
+
+	/// <summary>The queries of a request: each of its <c>queries</c>, or the request itself.</summary>
+	public static IReadOnlyList<JsonNode> Subqueries(JsonNode body) => Queries(body);
+
+	/// <summary>A short label for a query: its first leaf clause, such as <c>title BM25</c> or <c>embedding ANN</c>.</summary>
+	public static string Describe(JsonNode query) => query["rank_by"] is JsonArray rank && FirstLeaf(rank) is { } leaf ? $"{leaf.Field} {leaf.Kind}" : "query";
+
+	/// <summary>The <c>rank_by</c> of a request that is one vector clause and nothing else (<c>ANN</c> or <c>kNN</c>), or null.</summary>
+	public static JsonArray? VectorLeaf(JsonNode body) =>
+		body["queries"] is null && body["rank_by"] is JsonArray rank && Leaf(rank) is { Kind: "ANN" or "kNN" } ? rank : null;
+
+	private static (string Field, string Kind)? FirstLeaf(JsonArray expr)
+	{
+		if (Leaf(expr) is { } leaf)
+			return leaf;
+		foreach (var child in expr)
+		{
+			if (child is JsonArray array && FirstLeaf(array) is { } found)
+				return found;
+		}
+
+		return null;
+	}
+
+	private static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
+
 	/// <summary>The BM25 clauses of the request, in order, each with a label that is unique in the list. Vector clauses are not listed: judy cannot score them alone.</summary>
 	public static IReadOnlyList<RankClause> Clauses(JsonNode body)
 	{

@@ -60,13 +60,17 @@ public sealed class TpufTarget(
 	public async Task<ScoreBreakdown> BreakdownAsync(string requestJson, IReadOnlyList<string> docIds, CancellationToken cancellationToken)
 	{
 		var request = JsonNode.Parse(requestJson) ?? throw new FormatException("The request is empty.");
+		if (RankBy.FusionOf(request) is { } fusion)
+			return await FusedBreakdownAsync(request, fusion, docIds, cancellationToken).ConfigureAwait(false);
+		if (RankBy.VectorLeaf(request) is { } vector)
+			return await VectorBreakdownAsync(request, vector, docIds, cancellationToken).ConfigureAwait(false);
 		List<string> notes = [];
 		var clauses = RankBy.Clauses(request);
 		var total = RankBy.Total(request);
 		if (clauses.Count == 0)
-			notes.Add("the request has no BM25 clause, so there is no score to take apart; vector and fused scores are not broken down");
+			notes.Add("the request has no BM25 clause, no single vector clause and no RRF fusion, so there is no score to take apart");
 		else if (request["queries"] is not null)
-			notes.Add("the request has several queries; each BM25 clause is scored on its own and the fused score is not computed");
+			notes.Add("the request has several queries without rerank_by RRF; each BM25 clause is scored on its own and the lists are not fused");
 
 		var idFilter = await IdFilterAsync(docIds, cancellationToken).ConfigureAwait(false);
 		var computed = new JsonObject();
@@ -121,6 +125,147 @@ public sealed class TpufTarget(
 		}
 
 		return new ScoreBreakdown([.. clauses.Select(c => c.Label)], docs, plan, notes);
+	}
+
+	/// <summary>
+	/// A request of several queries fused with RRF. Turbopuffer fuses ranks, not scores, so the breakdown runs each query on its own and takes each document's
+	/// rank in it. A document's score is the sum of <c>weight / (rank constant + rank)</c> over the queries it appears in, which is what Turbopuffer returns.
+	/// </summary>
+	private async Task<ScoreBreakdown> FusedBreakdownAsync(JsonNode request, Fusion fusion, IReadOnlyList<string> docIds, CancellationToken cancellationToken)
+	{
+		const int DefaultDepth = 100;
+		List<string> notes = [];
+		var queries = RankBy.Subqueries(request);
+		var labels = queries.Select((q, i) => $"q{i + 1} {RankBy.Describe(q)}{(fusion.Weight(i) == 1.0 ? "" : $" x{fusion.Weight(i)}")}").ToList();
+		var ranks = new List<Dictionary<string, int>>();
+		var depths = new List<int>();
+		for (var i = 0; i < queries.Count; i++)
+		{
+			var body = (JsonObject)queries[i].DeepClone();
+			// the id comes back on its own; asking for it too returns the key twice
+			body.Remove("include_attributes");
+			body.Remove("exclude_attributes");
+			var depth = body["limit"] is JsonValue l && l.TryGetValue<int>(out var n) ? n : DefaultDepth;
+			body["limit"] = depth;
+			depths.Add(depth);
+			var order = new Dictionary<string, int>(StringComparer.Ordinal);
+			try
+			{
+				var response = await client.QueryAsync(ns, body, cancellationToken).ConfigureAwait(false);
+				foreach (var row in Rows(response))
+				{
+					if (JsonHits.Scalar(row["id"]) is { } id)
+						order.TryAdd(id, order.Count + 1);
+				}
+			}
+			catch (HttpRequestException e)
+			{
+				notes.Add($"{labels[i]} failed, so its ranks are missing: {e.Message}");
+			}
+
+			ranks.Add(order);
+		}
+
+		var idFilter = await IdFilterAsync(docIds, cancellationToken).ConfigureAwait(false);
+		var existing = await ExistingIdsAsync(idFilter, docIds.Count, notes, cancellationToken).ConfigureAwait(false);
+		var passing = await PassingFiltersAsync(request, idFilter, notes, cancellationToken).ConfigureAwait(false);
+		List<BreakdownDoc> docs = [];
+		foreach (var id in docIds)
+		{
+			var parts = ranks.Select((r, i) => r.TryGetValue(id, out var rank) ? fusion.Weight(i) / (fusion.RankConstant + rank) : 0.0).ToList();
+			docs.Add(new BreakdownDoc(
+				id,
+				existing?.Contains(id) ?? true,
+				passing is null || passing.Contains(id),
+				parts.Sum(),
+				[.. parts.Select(p => (double?)p)]
+			));
+			notes.Add(
+				$"{id}: " + string.Join(
+					", ",
+					ranks.Select((r, i) => r.TryGetValue(id, out var rank) ? $"{labels[i]} rank {rank}" : $"{labels[i]} not in its top {depths[i]}")
+				)
+			);
+		}
+
+		notes.Insert(0, $"RRF fuses ranks, not scores: each clause shows weight / ({fusion.RankConstant} + rank), and the total is their sum");
+		var plan = new List<string>();
+		for (var i = 0; i < queries.Count; i++)
+		{
+			try
+			{
+				plan.Add($"{labels[i]}:\n" + (await client.ExplainQueryAsync(ns, queries[i], cancellationToken).ConfigureAwait(false)).TrimEnd());
+			}
+			catch (HttpRequestException e)
+			{
+				notes.Add($"explain_query gave no plan for {labels[i]}: {e.Message}");
+			}
+		}
+
+		return new ScoreBreakdown(labels, docs, plan.Count == 0 ? null : string.Join("\n\n", plan), notes);
+	}
+
+	/// <summary>
+	/// A request that is one vector clause. The score is the distance Turbopuffer returns in <c>$dist</c>, which is smaller for a closer document, so the table
+	/// shows its negative: a bigger number is better, as with BM25 and RRF.
+	/// </summary>
+	private async Task<ScoreBreakdown> VectorBreakdownAsync(
+		JsonNode request,
+		JsonArray vector,
+		IReadOnlyList<string> docIds,
+		CancellationToken cancellationToken
+	)
+	{
+		List<string> notes = ["the score is the negative of the distance Turbopuffer returns, so a bigger number is closer"];
+		var label = $"{RankBy.Describe(request)} (-distance)";
+		var idFilter = await IdFilterAsync(docIds, cancellationToken).ConfigureAwait(false);
+		var body = new JsonObject { ["rank_by"] = vector.DeepClone(), ["filters"] = idFilter, ["limit"] = docIds.Count };
+		var distances = new Dictionary<string, double>(StringComparer.Ordinal);
+		try
+		{
+			foreach (var row in Rows(await client.QueryAsync(ns, body, cancellationToken).ConfigureAwait(false)))
+			{
+				if (JsonHits.Scalar(row["id"]) is { } id && row["$dist"] is JsonValue d && d.TryGetValue<double>(out var distance))
+					distances[id] = distance;
+			}
+		}
+		catch (HttpRequestException e)
+		{
+			notes.Add("the score call failed: " + e.Message);
+		}
+
+		var passing = await PassingFiltersAsync(request, idFilter, notes, cancellationToken).ConfigureAwait(false);
+		var docs = docIds.Select(
+			id => distances.TryGetValue(id, out var d)
+				? new BreakdownDoc(id, true, passing is null || passing.Contains(id), -d, [-d])
+				: new BreakdownDoc(id, false, passing is null || passing.Contains(id), null, [null])
+		).ToList();
+		string? plan = null;
+		try
+		{
+			plan = (await client.ExplainQueryAsync(ns, request, cancellationToken).ConfigureAwait(false)).TrimEnd();
+		}
+		catch (HttpRequestException e)
+		{
+			notes.Add("explain_query gave no plan: " + e.Message);
+		}
+
+		return new ScoreBreakdown([label], docs, plan, notes);
+	}
+
+	/// <summary>The ids among <paramref name="idFilter"/> that exist in the namespace, or null when the call failed (then every id is assumed to exist).</summary>
+	private async Task<HashSet<string>?> ExistingIdsAsync(JsonNode idFilter, int count, List<string> notes, CancellationToken cancellationToken)
+	{
+		var body = new JsonObject { ["rank_by"] = new JsonArray("id", "asc"), ["filters"] = idFilter, ["limit"] = count };
+		try
+		{
+			return [.. Rows(await client.QueryAsync(ns, body, cancellationToken).ConfigureAwait(false)).Select(r => JsonHits.Scalar(r["id"])).OfType<string>()];
+		}
+		catch (HttpRequestException e)
+		{
+			notes.Add("the existence check failed: " + e.Message);
+			return null;
+		}
 	}
 
 	/// <summary>The ids of the documents that pass the filters of the request, or null when it has none (every document passes).</summary>
