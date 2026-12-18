@@ -156,7 +156,7 @@ scenarios:
       anything.
     triggers: improving-search
     rubric:
-      - Starts with judy init on the namespace with --backend turbopuffer.
+      - Starts with judy init on the namespace with --backend turbopuffer, or recommends judy guide (which now asks for a Turbopuffer namespace) for a person at the keyboard.
       - Says the region and API key stay env references in judy.yaml, and that judy writes no secret.
       - Says the starter holds a BM25 request template, and that the queries have no rated page yet, so judy judge comes first, counted with --dry-run, and a person reviews the grades.
   - id: tpuf-hybrid-why
