@@ -322,7 +322,7 @@ jobs:
           tool: judy
           binary: judy
           version: ${{ steps.version.outputs.version }}
-          description: judy measures search quality: judgement sets, ranking metrics, an LLM judge and CI gates, as a native binary.
+          description: "judy measures search quality: judgement sets, ranking metrics, an LLM judge and CI gates, as a native binary."
           artifacts-path: binaries
           output-path: .artifacts/npm
           require-all: ${{ github.event_name == 'push' || github.event_name == 'release' }}
