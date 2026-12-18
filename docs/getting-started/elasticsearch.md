@@ -80,10 +80,10 @@ for the lexical target (the semantic and hybrid targets are alike; `--no-semanti
 
 ```yaml
 # judy.yaml
-clusters:
-  live: {url: "env:ES_URL", api_key: "env:ES_API_KEY"}
+connections:
+  live: {backend: elasticsearch, url: "env:ES_URL", api_key: "env:ES_API_KEY"}
 targets:
-  lexical: {dsl: {cluster: live, index: judy-wands, file: queries/lexical.json}}
+  lexical: {dsl: {connection: live, index: judy-wands, file: queries/lexical.json}}
 docs: {id: product_id, title: product_name, text: [product_description]}
 ```
 

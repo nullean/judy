@@ -33,9 +33,9 @@ public static class TpufLoader
 	/// <param name="cancellationToken">Cancels the load.</param>
 	/// <param name="distanceMetric">Sent with the schema when it declares an embedded attribute; null for a namespace with no vectors.</param>
 	/// <param name="retryDelay">The first wait before a write is retried after a 429 or a 5xx answer; each retry doubles it. Defaults to five seconds.</param>
-	/// <returns>The number of rows written, and whether the index was up to date at the end.</returns>
+	/// <returns>The number of rows written, whether the index was up to date at the end, and the tokens Turbopuffer reported embedding (0 without an embedded attribute).</returns>
 	/// <exception cref="InvalidOperationException">The namespace exists and <paramref name="recreate"/> is off.</exception>
-	public static async Task<(int Loaded, bool Indexed)> LoadAsync(
+	public static async Task<(int Loaded, bool Indexed, long EmbeddingTokens)> LoadAsync(
 		TpufClient client,
 		string ns,
 		JsonObject? schema,
@@ -57,6 +57,7 @@ public static class TpufLoader
 		}
 
 		var loaded = 0;
+		long tokens = 0;
 		var first = true;
 		foreach (var batch in rows.Chunk(batchRows))
 		{
@@ -69,23 +70,23 @@ public static class TpufLoader
 			}
 
 			first = false;
-			await WriteWithRetryAsync(client, ns, body, retryDelay ?? TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+			var reply = await WriteWithRetryAsync(client, ns, body, retryDelay ?? TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+			tokens += EmbeddingTokens(reply);
 			loaded += batch.Length;
 			progress?.Invoke(loaded);
 		}
 
-		return (loaded, await WaitForIndexAsync(client, ns, indexWait, cancellationToken).ConfigureAwait(false));
+		return (loaded, await WaitForIndexAsync(client, ns, indexWait, cancellationToken).ConfigureAwait(false), tokens);
 	}
 
 	/// <summary>Embedding is rate limited per organisation, so a 429 (or a 5xx) is waited out a few times before it fails the load.</summary>
-	private static async Task WriteWithRetryAsync(TpufClient client, string ns, JsonObject body, TimeSpan delay, CancellationToken cancellationToken)
+	private static async Task<JsonNode> WriteWithRetryAsync(TpufClient client, string ns, JsonObject body, TimeSpan delay, CancellationToken cancellationToken)
 	{
 		for (var attempt = 1; ; attempt++)
 		{
 			try
 			{
-				await client.WriteAsync(ns, body, cancellationToken).ConfigureAwait(false);
-				return;
+				return await client.WriteAsync(ns, body, cancellationToken).ConfigureAwait(false);
 			}
 			catch (HttpRequestException e) when (attempt < 6 && e.StatusCode is { } code && ((int)code == 429 || (int)code >= 500))
 			{
@@ -93,6 +94,9 @@ public static class TpufLoader
 			}
 		}
 	}
+
+	/// <summary>The tokens a write or a query reports having embedded, under <c>performance.embedding_tokens</c>. Zero when it reports none.</summary>
+	private static long EmbeddingTokens(JsonNode reply) => reply["performance"]?["embedding_tokens"] is JsonValue v && v.TryGetValue<long>(out var n) ? n : 0;
 
 	private static async Task<bool> WaitForIndexAsync(TpufClient client, string ns, TimeSpan wait, CancellationToken cancellationToken)
 	{

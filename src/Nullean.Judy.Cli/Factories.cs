@@ -93,7 +93,7 @@ internal static class Factories
 	private static EsClient Cluster(JudyConfig config, YamlMap settings, string what)
 	{
 		var name = settings["connection"].AsString($"{what}.connection") ?? settings["cluster"].AsString($"{what}.cluster");
-		return CreateClient(config.Connection(name, what), $"clusters.{name}");
+		return CreateClient(config.Connection(name, what), $"connections.{name}");
 	}
 
 	private static TpufClient TpufConnection(JudyConfig config, YamlMap settings, string what)
@@ -182,7 +182,7 @@ internal static class Factories
 			case "eis":
 				var inference = j.InferenceId ??
 					throw new FormatException($"{name}.inference_id is required for eis, for example .anthropic-claude-4.5-haiku-chat_completion.");
-				return new EisChat(CreateClient(config.Connection(j.Cluster, name), $"clusters.{j.Cluster}"), inference, modelName ?? inference, maxTokens);
+				return new EisChat(CreateClient(config.Connection(j.Cluster, name), $"connections.{j.Cluster}"), inference, modelName ?? inference, maxTokens);
 			default:
 				throw new FormatException($"Unknown {name} provider '{kind}'; use anthropic, openai or eis.");
 		}

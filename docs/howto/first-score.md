@@ -19,10 +19,10 @@ Create `judy.yaml`. A **target** is whatever answers a query. Here it is a Query
 filled in for every query.
 
 ```yaml
-clusters:
-  live: {url: "env:ES_URL", api_key: "env:ES_API_KEY"}
+connections:
+  live: {backend: elasticsearch, url: "env:ES_URL", api_key: "env:ES_API_KEY"}
 targets:
-  lexical: {dsl: {cluster: live, index: products, file: queries/lexical.json}}
+  lexical: {dsl: {connection: live, index: products, file: queries/lexical.json}}
 docs: {id: sku, title: name, text: [description]}
 judge: {provider: anthropic, model: claude-haiku-5-5}
 ```

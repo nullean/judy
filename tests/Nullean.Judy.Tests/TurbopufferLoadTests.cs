@@ -33,7 +33,7 @@ public class TurbopufferLoadTests
 	private static TpufClient Client(Fake fake) => new("https://r.turbopuffer.test", "k", handler: fake);
 
 	/// <summary>A namespace that does not exist until the first write, then reports its index as built.</summary>
-	private static Fake Server(bool exists = false, string indexStatus = "up-to-date")
+	private static Fake Server(bool exists = false, string indexStatus = "up-to-date", string writeReply = """{"status":"OK","rows_affected":2}""")
 	{
 		var created = exists;
 		return new Fake((request, _) =>
@@ -49,7 +49,7 @@ public class TurbopufferLoadTests
 			}
 
 			created = true;
-			return (HttpStatusCode.OK, """{"status":"OK","rows_affected":2}""");
+			return (HttpStatusCode.OK, writeReply);
 		});
 	}
 
@@ -79,7 +79,7 @@ public class TurbopufferLoadTests
 		var fake = Server();
 		var rows = Enumerable.Range(1, 5).Select(i => new JsonObject { ["id"] = i, ["product_name"] = "p" + i });
 
-		var (loaded, indexed) = await TpufLoader.LoadAsync(
+		var (loaded, indexed, _) = await TpufLoader.LoadAsync(
 			Client(fake),
 			"wands",
 			TpufLoader.WandsSchema(),
@@ -129,7 +129,7 @@ public class TurbopufferLoadTests
 	{
 		var fake = Server(indexStatus: "updating");
 
-		var (loaded, indexed) = await TpufLoader.LoadAsync(
+		var (loaded, indexed, _) = await TpufLoader.LoadAsync(
 			Client(fake),
 			"wands",
 			null,
@@ -195,6 +195,36 @@ public class TurbopufferLoadTests
 	}
 
 	[Test]
+	public async Task The_embedding_tokens_of_every_write_are_added_up_and_a_write_that_reports_none_adds_nothing()
+	{
+		var embedded = await TpufLoader.LoadAsync(
+			Client(Server(writeReply: """{"status":"OK","performance":{"embedding_tokens":12}}""")),
+			"w",
+			null,
+			Enumerable.Range(1, 5).Select(i => new JsonObject { ["id"] = i }),
+			false,
+			2,
+			null,
+			TimeSpan.Zero,
+			CancellationToken.None
+		);
+		var plain = await TpufLoader.LoadAsync(
+			Client(Server()),
+			"w",
+			null,
+			[new JsonObject { ["id"] = 1 }],
+			false,
+			2,
+			null,
+			TimeSpan.Zero,
+			CancellationToken.None
+		);
+
+		embedded.EmbeddingTokens.Should().Be(36, "three writes of 12 tokens each");
+		plain.EmbeddingTokens.Should().Be(0);
+	}
+
+	[Test]
 	public async Task The_distance_metric_goes_with_the_schema_on_the_first_write_only()
 	{
 		var fake = Server();
@@ -230,7 +260,7 @@ public class TurbopufferLoadTests
 			return attempts < 3 ? ((HttpStatusCode)429, """{"status":"error","error":"slow down"}""") : (HttpStatusCode.OK, "{}");
 		});
 
-		var (loaded, _) = await TpufLoader.LoadAsync(
+		var (loaded, _, _) = await TpufLoader.LoadAsync(
 			Client(limited),
 			"w",
 			null,
@@ -284,7 +314,7 @@ public class TurbopufferLoadTests
 			};
 		});
 
-		var (loaded, indexed) = await TpufLoader.LoadAsync(
+		var (loaded, indexed, _) = await TpufLoader.LoadAsync(
 			Client(fake),
 			"w",
 			null,

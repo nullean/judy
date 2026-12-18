@@ -64,10 +64,10 @@ describe how you search it, and write down some queries:
 
 ```yaml
 # judy.yaml
-clusters:
-  live: {url: "env:ES_URL", api_key: "env:ES_API_KEY"}
+connections:
+  live: {backend: elasticsearch, url: "env:ES_URL", api_key: "env:ES_API_KEY"}
 targets:
-  current: {dsl: {cluster: live, index: my-index, file: queries/current.json}}   # an index, an alias or a data stream
+  current: {dsl: {connection: live, index: my-index, file: queries/current.json}}   # an index, an alias or a data stream
 docs: {id: url, title: title, text: [summary, body]}   # how a hit becomes an id and text
 judge: {provider: eis, cluster: live}                  # or anthropic, or openai (see below)
 ```
@@ -119,10 +119,10 @@ mkdir queries && cat > queries/lexical.json <<'EOF'
    "fields": ["product_name^3", "product_class^2", "category_hierarchy", "product_description", "product_features"]}}}
 EOF
 cat > judy.yaml <<'EOF'
-clusters:
-  live: {url: "env:ES_URL", api_key: "env:ES_API_KEY"}
+connections:
+  live: {backend: elasticsearch, url: "env:ES_URL", api_key: "env:ES_API_KEY"}
 targets:
-  lexical: {dsl: {cluster: live, index: judy-wands, file: queries/lexical.json}}
+  lexical: {dsl: {connection: live, index: judy-wands, file: queries/lexical.json}}
 docs: {id: product_id, title: product_name, text: [product_description]}
 EOF
 ```
@@ -217,7 +217,7 @@ cat > queries/hybrid.json <<'EOF'
 EOF
 ```
 
-with `hybrid: {dsl: {cluster: live, index: judy-wands, file: queries/hybrid.json}}` under `targets:`. Then:
+with `hybrid: {dsl: {connection: live, index: judy-wands, file: queries/hybrid.json}}` under `targets:`. Then:
 
 ```text
 $ judy compare lexical hybrid --set wands.judgements.yaml
@@ -384,7 +384,7 @@ chmod +x router.sh
 
 ```yaml
 targets:
-  router: {builder: {cluster: live, index: judy-wands, command: [./router.sh]}}
+  router: {builder: {connection: live, index: judy-wands, command: [./router.sh]}}
 ```
 
 The same builder, asked about a short and a long query (real output, with the field lists abbreviated):
@@ -680,12 +680,12 @@ Queries with no relevant document are counted and left out of the means.
 ### Configuration: `judy.yaml`
 
 ```yaml
-clusters:
-  dev: {url: env:ES_URL, api_key: env:ES_API_KEY}     # env:NAME reads an environment variable when used
+connections:
+  dev: {backend: elasticsearch, url: env:ES_URL, api_key: env:ES_API_KEY}     # env:NAME reads an environment variable when used
 targets:
-  full:    {dsl:     {cluster: dev, index: docs, file: queries/full.json}}   # {{query}} {{size}} {{params.x}}
-  esql:    {esql:    {cluster: dev, file: queries/full.esql}}                # ?query ?size ?x
-  dynamic: {builder: {cluster: dev, index: docs, command: [node, build-query.js]}}
+  full:    {dsl:     {connection: dev, index: docs, file: queries/full.json}}   # {{query}} {{size}} {{params.x}}
+  esql:    {esql:    {connection: dev, file: queries/full.esql}}                # ?query ?size ?x
+  dynamic: {builder: {connection: dev, index: docs, command: [node, build-query.js]}}
   api:     {http:    {url: "https://example.test/search?q={{query}}", hits: "$.results", id: url}}
   replay:  {run:     {file: earlier.run}}                                    # a TREC run file
 docs: {id: url, title: title, text: [summary, body]}   # how ids and text are read from hits

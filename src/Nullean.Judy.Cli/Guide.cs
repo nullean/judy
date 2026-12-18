@@ -297,9 +297,9 @@ internal sealed partial class JudyCli
 		var title = await ui.AskAsync("Which field holds its title?", "title", cancellationToken).ConfigureAwait(false);
 		var text = await ui.AskAsync("Which fields hold its text? Comma separated.", "body", cancellationToken).ConfigureAwait(false);
 		var words = string.Join(", ", ShellWords.Split(command).Select(w => JsonSerializer.Serialize(w, GuideJson.Default.String)));
-		var yaml = $"clusters:\n  live: {{url: \"env:{urlVar}\", api_key: \"env:{keyVar}\"}}\n" +
+		var yaml = $"connections:\n  live: {{backend: elasticsearch, url: \"env:{urlVar}\", api_key: \"env:{keyVar}\"}}\n" +
 			$"docs: {{id: {id}, title: {title}, text: [{string.Join(", ", text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))}]}}\n" +
-			$"targets:\n  main:\n    builder: {{cluster: live, command: [{words}], lifetime: process}}\n";
+			$"targets:\n  main:\n    builder: {{connection: live, command: [{words}], lifetime: process}}\n";
 		Write(Path.Combine(folder, "judy.yaml"), yaml);
 		ui.Say($"I wrote judy.yaml with a builder target, main, for index {index}. Judy checks the request when it first runs a query.");
 		await Task.CompletedTask.ConfigureAwait(false);

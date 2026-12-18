@@ -65,7 +65,7 @@ echo "== judy run (the lexical target)"
 "$JUDY" run shoes.judgements.yaml --target lexical --no-explain
 
 echo "== judy why: needs the clause table (compute_attributes) and a plan (explain_query)"
-"$JUDY" why shoes.judgements.yaml --target lexical --query q1 --doc 1 --against 2 || echo "why exited $?"
+"$JUDY" why shoes.judgements.yaml --target lexical --query q1 --doc 2 || echo "why exited $?"
 
 echo "== hybrid: the RRF response shape. Does the response hold one list in rows, or a list for each query?"
 api POST "/v2/namespaces/$NS/query" '{
