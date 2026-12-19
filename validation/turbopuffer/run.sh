@@ -78,4 +78,6 @@ api POST "/v2/namespaces/$NS/query" '{
 
 echo "== lookup by id, written as the type the schema has"
 api POST "/v2/namespaces/$NS/query" '{"rank_by": ["id", "asc"], "filters": ["id", "In", [1, 4]], "limit": 2}' | jq -c .
+echo "== synthesize --index on a Turbopuffer namespace: the sample is read and the calls are counted (nothing is sent to a model)"
+"$JUDY" synthesize --index "$NS" --max-docs 3 --dry-run --output synth.judgements.yaml
 echo "== done; the namespace $NS is deleted on exit"

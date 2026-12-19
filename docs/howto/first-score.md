@@ -43,7 +43,7 @@ A first set needs queries. Pick the case that fits.
 no rated page yet.
 
 **You have no log.** Let a model write queries from a sample of the documents in your index. judy reads the documents through the
-`docs:` mapping of `judy.yaml`, so you export nothing. This step calls a model, so it needs the provider's key in the environment
+`docs:` mapping of `judy.yaml`, so you export nothing. On Elasticsearch the sample is random with a fixed seed. On Turbopuffer, `--index` names the namespace, and the sample is spread across its ids, so the same namespace gives the same sample. This step calls a model, so it needs the provider's key in the environment
 (`ANTHROPIC_API_KEY` for the default provider; others in [Providers](../llm/providers.md)) and a `judge:` section in `judy.yaml`.
 `--dry-run` prints the number of model calls, not dollars. Multiply it by your provider's price for one call (see
 [Controlling cost](../llm/trust.md#controlling-cost)):

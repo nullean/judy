@@ -1102,26 +1102,44 @@ internal sealed partial class JudyCli(
 		if (config.Docs.Text.Count == 0 && config.Docs.Title is null)
 			throw new FormatException("judy.yaml has no docs: mapping with a title or text, so there is nothing to write queries from.");
 		var cluster = clusterName ?? (config.Connections.Count == 1 ? config.Connections.Keys.First() : null);
-		using var client = Factories.CreateClient(config.Connection(cluster, "--cluster"), $"connections.{cluster}", TimeSpan.FromMinutes(2));
-		var path = Uri.EscapeDataString(index).Replace("%2C", ",", StringComparison.Ordinal);
-		var count = (await client.GetAsync($"/{path}/_count", cancellationToken).ConfigureAwait(false))["count"]?.GetValue<long>() ?? 0;
-		if (count == 0)
-			throw new FormatException($"{index} has no documents.");
-		// a fixed seed, so the same index gives the same sample
-		var body = new JsonObject
+		var connection = config.Connection(cluster, "--cluster");
+		List<Hit> docs;
+		long count;
+		if (connection.Backend == BackendRegistry.Turbopuffer)
 		{
-			["size"] = maxDocs,
-			["query"] = new JsonObject
+			// a Turbopuffer namespace: documents spread across its ids
+			using var tpuf = Factories.CreateTpufClient(connection, $"connections.{cluster}", TimeSpan.FromMinutes(2));
+			var source = new TpufTarget("synthesize", tpuf, index, new JsonObject(), config.Docs);
+			var read = await source.SampleAsync(maxDocs, cancellationToken).ConfigureAwait(false);
+			count = read.Total;
+			docs = [.. read.Docs.Where(h => !string.IsNullOrWhiteSpace(h.Text) || !string.IsNullOrWhiteSpace(h.Title))];
+			if (count == 0 && docs.Count == 0)
+				throw new FormatException($"{index} has no documents.");
+		}
+		else
+		{
+			using var client = Factories.CreateClient(connection, $"connections.{cluster}", TimeSpan.FromMinutes(2));
+			var path = Uri.EscapeDataString(index).Replace("%2C", ",", StringComparison.Ordinal);
+			count = (await client.GetAsync($"/{path}/_count", cancellationToken).ConfigureAwait(false))["count"]?.GetValue<long>() ?? 0;
+			if (count == 0)
+				throw new FormatException($"{index} has no documents.");
+			// a fixed seed, so the same index gives the same sample
+			var body = new JsonObject
 			{
-				["function_score"] = new JsonObject
+				["size"] = maxDocs,
+				["query"] = new JsonObject
 				{
-					["query"] = new JsonObject { ["exists"] = new JsonObject { ["field"] = config.Docs.Id } },
-					["random_score"] = new JsonObject { ["seed"] = 42, ["field"] = "_seq_no" },
+					["function_score"] = new JsonObject
+					{
+						["query"] = new JsonObject { ["exists"] = new JsonObject { ["field"] = config.Docs.Id } },
+						["random_score"] = new JsonObject { ["seed"] = 42, ["field"] = "_seq_no" },
+					},
 				},
-			},
-		};
-		var outcome = await EsExecutor.RunDslAsync(client, index, body, maxDocs, config.Docs, cancellationToken).ConfigureAwait(false);
-		var docs = outcome.Hits.Where(h => !string.IsNullOrWhiteSpace(h.Text) || !string.IsNullOrWhiteSpace(h.Title)).ToList();
+			};
+			var outcome = await EsExecutor.RunDslAsync(client, index, body, maxDocs, config.Docs, cancellationToken).ConfigureAwait(false);
+			docs = [.. outcome.Hits.Where(h => !string.IsNullOrWhiteSpace(h.Text) || !string.IsNullOrWhiteSpace(h.Title))];
+		}
+
 		if (docs.Count == 0)
 			throw new FormatException($"No document of {index} has the fields {config.Docs.Id} and the title or text of the docs: mapping.");
 		var sample = Synthesizer.Sample(docs, maxDocs);
