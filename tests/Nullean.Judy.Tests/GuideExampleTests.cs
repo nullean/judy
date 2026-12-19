@@ -320,4 +320,85 @@ public class GuideExampleTests
 
 		(await p.Cli().GuideExamplesAsync(p.Ui("b\n\n\n"), p.Dir, CancellationToken.None)).Should().BeEmpty();
 	}
+
+	/// <summary>A form that can explore: the scripted outcomes stand for what a person did with the live table.</summary>
+	private sealed class ExploringUi(PlainUi inner, params Func<ExplorerRequest, Task<ExplorerOutcome>>[] scripts) : IUi
+	{
+		private int _next;
+		public List<ExplorerRequest> Requests { get; } = [];
+		public bool Interactive => true;
+		public void Heading(string text) => inner.Heading(text);
+		public void Say(string text) => inner.Say(text);
+		public void Panel(string title, string body) => inner.Panel(title, body);
+		public void Warn(string text) => inner.Warn(text);
+		public void Hint(string text) => inner.Hint(text);
+		public void Table(IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows) => inner.Table(headers, rows);
+		public Task<string> AskAsync(string question, string? fallback, CancellationToken cancellationToken, Func<string, Task<string?>>? validate = null) =>
+			inner.AskAsync(question, fallback, cancellationToken, validate);
+		public Task<string> PickOrAskAsync(
+			string question,
+			IReadOnlyList<string> candidates,
+			string? fallback,
+			CancellationToken cancellationToken,
+			Func<string, Task<string?>>? validate = null
+		) => inner.PickOrAskAsync(question, candidates, fallback, cancellationToken, validate);
+		public Task<bool> ConfirmAsync(string question, bool fallback, CancellationToken cancellationToken, bool spends = false) =>
+			inner.ConfirmAsync(question, fallback, cancellationToken, spends);
+		public Task<int> ChooseAsync(string question, IReadOnlyList<Choice> choices, int fallback, CancellationToken cancellationToken) =>
+			inner.ChooseAsync(question, choices, fallback, cancellationToken);
+		public Task<T> WorkAsync<T>(string what, Func<Task<T>> work) => inner.WorkAsync(what, work);
+
+		public async Task<ExplorerOutcome?> ExploreAsync(ExplorerRequest request, CancellationToken cancellationToken)
+		{
+			Requests.Add(request);
+			return _next < scripts.Length ? await scripts[_next++](request).ConfigureAwait(false) : new ExplorerOutcome("", null);
+		}
+	}
+
+	private static Func<ExplorerRequest, Task<ExplorerOutcome>> Typed(string query, int pick) =>
+		async request =>
+		{
+			var hits = await request.Search(query, request.InitialPool, CancellationToken.None);
+			return new ExplorerOutcome(query, pick < 0 ? null : hits[pick]);
+		};
+
+	[Test]
+	public async Task The_live_explorer_replaces_the_typed_query_and_pick_and_the_reason_is_still_asked()
+	{
+		var index = new Index(_ => ["whole-1"]) { Prefixed = q => [$"p-{q}-1", $"p-{q}-2"] };
+		using var p = new Project(index);
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("Most installed\ny\n")), Typed("b", 1));
+
+		var picks = await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
+
+		picks.Should().ContainSingle().Which.Should().Be(new JudyCli.ExamplePick("b", "p-b-2", "Most installed", true));
+		ui.Requests.Should().HaveCount(4, "one explorer for each of the four kinds");
+		ui.Requests[0].Note.Should().Contain("START");
+		ui.Requests[2].Note.Should().BeNull();
+		index.PrefixSearches.Should().NotBeEmpty();
+		p.Out.ToString().Should().NotContain("Enter to skip):", "the query is typed in the explorer, not asked");
+	}
+
+	[Test]
+	public async Task A_query_left_without_a_row_is_asked_for_in_words_and_an_empty_query_is_skipped()
+	{
+		using var p = new Project(_ => Docs(3));
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("Anything that starts with b\n")), Typed("b", -1));
+
+		var picks = await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
+
+		picks.Should().ContainSingle().Which.Should().Be(new JudyCli.ExamplePick("b", null, "Anything that starts with b", false));
+	}
+
+	[Test]
+	public async Task The_same_query_in_the_explorer_twice_is_asked_about_once()
+	{
+		using var p = new Project(_ => Docs(3));
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("\ny\n")), Typed("b", 0), Typed("B", 0));
+
+		var picks = await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
+
+		picks.Should().ContainSingle();
+		p.Out.ToString().Should().Contain("You already gave");
+	}
 }

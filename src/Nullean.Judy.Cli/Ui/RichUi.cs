@@ -1,4 +1,6 @@
+using Nullean.Judy.Running;
 using Spectre.Console;
+using Spectre.Console.Rendering;
 
 namespace Nullean.Judy.Cli.Ui;
 
@@ -123,6 +125,163 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	{
 		T result = default!;
 		await console.Status().StartAsync(Markup.Escape(what), async _ => result = await work().ConfigureAwait(false)).ConfigureAwait(false);
+		return result;
+	}
+
+	private static readonly TimeSpan SearchPause = TimeSpan.FromMilliseconds(250);
+
+	/// <inheritdoc />
+	public async Task<ExplorerOutcome?> ExploreAsync(ExplorerRequest request, CancellationToken cancellationToken)
+	{
+		var model = new ExplorerModel(request.PageSize);
+		var pool = request.InitialPool;
+		var status = "Type to search.";
+		var version = 0;
+		var dirty = false;
+		var changed = DateTime.UtcNow;
+		Task<(int Version, IReadOnlyList<Hit> Hits, bool More, string? Error)>? running = null;
+		var result = default(ExplorerOutcome);
+
+		IRenderable Render()
+		{
+			var head = new Markup($"[bold]{Markup.Escape(request.Prompt)}[/]\n" + (request.Note is null ? "" : $"[grey]{Markup.Escape(request.Note)}[/]\n"));
+			var cursor = model.Focus == ExplorerFocus.Query ? "[invert] [/]" : "";
+			var query = new Markup($"[bold]Query:[/] {Markup.Escape(model.Query)}{cursor}");
+			var table = new Table().Border(TableBorder.Rounded);
+			if (model.Hits.Count > 0)
+			{
+				var (headers, rows) = ExampleColumns.Build(model.Hits, model.From, request.PageSize, Math.Max(40, console.Profile.Width - 6));
+				foreach (var header in headers)
+					table.AddColumn(new TableColumn($"[bold]{Markup.Escape(header)}[/]"));
+				for (var r = 0; r < rows.Count; r++)
+				{
+					var highlighted = model.Focus == ExplorerFocus.Table && r == model.Selected;
+					table.AddRow([.. rows[r].Select(c => new Markup(highlighted ? "[invert]" + Markup.Escape(c) + "[/]" : Markup.Escape(c)))]);
+				}
+			}
+
+			var more = !model.Exhausted && model.Page == model.PageCount - 1 ? "+" : "";
+			var counts = model.Hits.Count == 0 ? status : $"{status}  page {model.Page + 1} of {model.PageCount}{more}";
+			var keys = model.Focus == ExplorerFocus.Query
+				? "type to search · Tab: list · ←/→ page · Esc: skip"
+				: "↑/↓ move · ←/→ page · Enter: pick · Esc: edit query";
+			return new Rows(
+				head,
+				query,
+				new Text(""),
+				model.Hits.Count > 0 ? table : new Text(""),
+				new Markup($"[grey]{Markup.Escape(counts)}[/]"),
+				new Markup($"[grey]{Markup.Escape(keys)}[/]")
+			);
+		}
+
+		Task<(int, IReadOnlyList<Hit>, bool, string?)> Start(int forVersion, string query, int size, bool more)
+		{
+			return Task.Run<(int, IReadOnlyList<Hit>, bool, string?)>(
+				async () =>
+				{
+					try
+					{
+						return (forVersion, await request.Search(query, size, cancellationToken).ConfigureAwait(false), more, null);
+					}
+					catch (Exception e) when (e is not OperationCanceledException)
+					{
+						return (forVersion, [], more, e.Message);
+					}
+				},
+				cancellationToken
+			);
+		}
+
+		await console
+			.Live(Render())
+			.AutoClear(true)
+			.StartAsync(async context =>
+			{
+				while (!cancellationToken.IsCancellationRequested)
+				{
+					var redraw = false;
+					while (console.Input.IsKeyAvailable())
+					{
+						var key = console.Input.ReadKey(true);
+						if (key is null)
+							break;
+						var action = model.OnKey(key.Value);
+						redraw = true;
+						if (action == ExplorerAction.Pick)
+						{
+							result = new ExplorerOutcome(model.Query, model.Picked);
+							return;
+						}
+
+						if (action == ExplorerAction.Skip)
+						{
+							result = new ExplorerOutcome(model.Query, null);
+							return;
+						}
+
+						if (action == ExplorerAction.Search)
+						{
+							version++;
+							dirty = true;
+							changed = DateTime.UtcNow;
+							pool = request.InitialPool;
+							status = "…";
+						}
+						else if (action == ExplorerAction.More && running is null)
+						{
+							pool = Math.Min(request.MaxPool, pool * 3);
+							status = "fetching more…";
+							running = Start(version, model.Query, pool, more: true);
+						}
+					}
+
+					if (dirty && DateTime.UtcNow - changed >= SearchPause && running is null)
+					{
+						dirty = false;
+						if (model.Query.Trim().Length == 0)
+						{
+							model.SetHits([], true);
+							status = "Type to search.";
+						}
+						else
+						{
+							status = "searching…";
+							running = Start(version, model.Query, pool, more: false);
+						}
+
+						redraw = true;
+					}
+
+					if (running is { IsCompleted: true })
+					{
+						var (forVersion, hits, more, error) = await running.ConfigureAwait(false);
+						running = null;
+						if (forVersion == version)
+						{
+							if (error is not null)
+								status = "the search failed: " + error;
+							else
+							{
+								model.SetHits(hits, hits.Count < pool || pool >= request.MaxPool, more);
+								status = hits.Count == 0 ? "no results" : $"{hits.Count}{(model.Exhausted ? "" : "+")} results";
+							}
+						}
+
+						redraw = true;
+					}
+
+					if (redraw)
+						context.UpdateTarget(Render());
+					await Task.Delay(30, cancellationToken).ConfigureAwait(false);
+				}
+			})
+			.ConfigureAwait(false);
+
+		if (result is { Picked: { } picked })
+			console.MarkupLine("[green]\u2713[/] [grey]" + Markup.Escape($"{result.Query} → {picked.Id} {picked.Title}".Trim()) + "[/]");
+		else if (result is not null)
+			console.MarkupLine("[grey]" + Markup.Escape(result.Query.Length == 0 ? "skipped" : $"{result.Query} (no row chosen)") + "[/]");
 		return result;
 	}
 }

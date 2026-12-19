@@ -79,6 +79,11 @@ any of them:
 | a word or name your documents contain | `elasticsearch` |
 | a description in your own words | `how do I load many documents at once` |
 
+**At a terminal the search is live.** You type the query and the table follows it, a quarter of a second after your last key. `Tab` or
+`Enter` moves into the table. `↑` and `↓` move the highlight, `←` and `→` change the page, and `Enter` picks the highlighted row.
+`Esc` goes back to the query, and `Esc` again skips the example. Typing from the table edits the query again. Past the last page,
+`→` fetches more results. In a pipe, in CI, with `--plain` or in a test, the same questions are asked line by line, as below.
+
 For each, judy runs the search and shows ten results at a time. You answer with a row number, `n` or `p` for another page, or
 `id <value>` for a document that is not in the list. Past the first 30 results, `n` fetches more, up to 300. A document that the search
 did not return at all is a useful answer: it records a miss. Then judy asks why that document is right, and whether it must be the

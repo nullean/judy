@@ -169,4 +169,7 @@ internal sealed class PlainUi(TextWriter output, TextReader input, bool interact
 		output.WriteLine(what + "...");
 		return await work().ConfigureAwait(false);
 	}
+
+	/// <inheritdoc />
+	public Task<ExplorerOutcome?> ExploreAsync(ExplorerRequest request, CancellationToken cancellationToken) => Task.FromResult<ExplorerOutcome?>(null);
 }

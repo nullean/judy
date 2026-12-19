@@ -625,54 +625,99 @@ internal sealed partial class JudyCli
 		);
 		foreach (var (kind, prompt, prefix) in ExampleKinds)
 		{
-			var query = (await ui.AskAsync(prompt, "", cancellationToken).ConfigureAwait(false)).Trim();
-			if (query.Length == 0)
-				continue;
-			if (picks.Any(p => string.Equals(p.Query, query, StringComparison.OrdinalIgnoreCase)))
-			{
-				ui.Warn($"You already gave \"{query}\".");
-				continue;
-			}
-
 			var targetParams = config.Target(spec).Params;
 			var prefixSearch = prefix ? (target as IPrefixSearch)?.PrefixSearch : null;
 			var usePrefix = prefixSearch is not null;
+			string? prefixError = null;
 
-			async Task<IReadOnlyList<Hit>> Search(int size)
+			async Task<IReadOnlyList<Hit>> SearchFor(string text, int size)
 			{
 				if (usePrefix)
 				{
 					try
 					{
-						return (await prefixSearch!(new SearchRequest(query, size, targetParams), cancellationToken).ConfigureAwait(false)).Hits;
+						return (await prefixSearch!(new SearchRequest(text, size, targetParams), cancellationToken).ConfigureAwait(false)).Hits;
 					}
 					catch (Exception e) when (e is not OperationCanceledException)
 					{
-						// the engine refused the changed request: say so and show what the normal request finds
-						ui.Warn($"The prefix search failed ({e.Message}), so these are the results of your normal request.");
+						// the engine refused the changed request: show what the normal request finds, and say so afterwards
+						prefixError = e.Message;
 						usePrefix = false;
 					}
 				}
 
-				return (await target.SearchAsync(new SearchRequest(query, size, targetParams), cancellationToken).ConfigureAwait(false)).Hits;
+				return (await target.SearchAsync(new SearchRequest(text, size, targetParams), cancellationToken).ConfigureAwait(false)).Hits;
 			}
 
-			IReadOnlyList<Hit> hits;
-			try
+			// a terminal gets the live explorer: the table follows the query as it is typed. Anywhere else the same questions are typed line by line.
+			var explored = await ui.ExploreAsync(
+				new ExplorerRequest(
+					prompt.Replace(" (Enter to skip):", ""),
+					usePrefix ? "Matches the START of words, so a letter or the start of a word finds something." : null,
+					(text, size, _) => SearchFor(text, size),
+					ExamplePageSize,
+					ExamplePool,
+					ExampleMaxPool
+				),
+				cancellationToken
+			).ConfigureAwait(false);
+			string query;
+			string? id;
+			if (explored is not null)
 			{
-				hits = await Search(ExamplePool).ConfigureAwait(false);
+				if (prefixError is not null)
+					ui.Warn($"The prefix search failed ({prefixError}), so these are the results of your normal request.");
+				query = explored.Query.Trim();
+				if (query.Length == 0)
+					continue;
+				id = explored.Picked is { } chosen ? config.Normalizer.Normalize(chosen.Id) : null;
+				if (picks.Any(p => string.Equals(p.Query, query, StringComparison.OrdinalIgnoreCase)))
+				{
+					ui.Warn($"You already gave \"{query}\".");
+					continue;
+				}
 			}
-			catch (Exception e) when (e is not OperationCanceledException)
+			else
 			{
-				ui.Warn($"The search for \"{query}\" failed: {e.Message}");
-				continue;
+				query = (await ui.AskAsync(prompt, "", cancellationToken).ConfigureAwait(false)).Trim();
+				if (query.Length == 0)
+					continue;
+				if (picks.Any(p => string.Equals(p.Query, query, StringComparison.OrdinalIgnoreCase)))
+				{
+					ui.Warn($"You already gave \"{query}\".");
+					continue;
+				}
+
+				IReadOnlyList<Hit> hits;
+				try
+				{
+					hits = await SearchFor(query, ExamplePool).ConfigureAwait(false);
+				}
+				catch (Exception e) when (e is not OperationCanceledException)
+				{
+					ui.Warn($"The search for \"{query}\" failed: {e.Message}");
+					continue;
+				}
+
+				if (prefixError is not null)
+					ui.Warn($"The prefix search failed ({prefixError}), so these are the results of your normal request.");
+				if (usePrefix)
+					ui.Say(
+						$"Showing documents whose words START with \"{query}\" (a prefix search), because your request matches whole words and would find almost nothing for {kind}."
+					);
+				id = await PickDocumentAsync(
+					ui,
+					kind,
+					query,
+					hits,
+					size => SearchFor(query, size),
+					usePrefix,
+					target as IDocLookup,
+					config,
+					cancellationToken
+				).ConfigureAwait(false);
 			}
 
-			if (usePrefix)
-				ui.Say(
-					$"Showing documents whose words START with \"{query}\" (a prefix search), because your request matches whole words and would find almost nothing for {kind}."
-				);
-			var id = await PickDocumentAsync(ui, kind, query, hits, Search, usePrefix, target as IDocLookup, config, cancellationToken).ConfigureAwait(false);
 			var why = (await ui.AskAsync(
 				id is null
 					? $"Or say in your own words what a search for \"{query}\" should return. The judge model grades the results against it. Enter to skip:"
