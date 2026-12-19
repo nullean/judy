@@ -102,6 +102,12 @@ internal interface IUi
 	Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken);
 
 	/// <summary>
+	/// Shows the review form: the verdict, the reasons, the person's own words and the best result on one screen, which the person can move through,
+	/// go back in and change before they submit. Returns null when this form cannot do it (the plain form), and the caller asks the questions one by one.
+	/// </summary>
+	Task<ReviewAction?> ReviewAsync(ReviewRequest request, CancellationToken cancellationToken);
+
+	/// <summary>
 	/// Shows answers the person has already given, one per row: the query, the verdict on its page, the best result and the reason. Quiet and
 	/// borderless, so it reads as a record and not as a question.
 	/// </summary>

@@ -101,6 +101,126 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	}
 
 	/// <inheritdoc />
+	public async Task<ReviewAction?> ReviewAsync(ReviewRequest request, CancellationToken cancellationToken)
+	{
+		var model = new ReviewModel(request);
+		ReviewAction? outcome = null;
+
+		string Mark(bool on, string glyphOn, string glyphOff, string colour) => on ? $"[bold {colour}]{glyphOn}[/]" : $"[grey]{glyphOff}[/]";
+
+		IRenderable Render()
+		{
+			var state = model.State;
+			var rows = model.Rows();
+			var current = rows[Math.Min(model.Cursor, rows.Count - 1)];
+
+			bool At(ReviewRowKind kind, int index = 0) => current.Kind == kind && current.Index == index;
+
+			string Pointer(bool here) => here ? "[bold cyan]›[/]" : " ";
+
+			var lines = new List<string>
+			{
+				$"[bold cyan]▸ Judge this page of results for[/] [bold]“{Markup.Escape(request.Query)}”[/]",
+				"",
+				"[bold]1[/] [bold]Is this a good page?[/]",
+			};
+			for (var i = 0; i < ReviewModel.Verdicts.Count; i++)
+			{
+				var v = ReviewModel.Verdicts[i];
+				var on = state.Verdict == i;
+				lines.Add(
+					$"  {Pointer(At(ReviewRowKind.Verdict, i))} {Mark(on, "◉", "○", v.Colour ?? "white")} [{(on ? "bold " : "")}{v.Colour ?? "white"}]{Markup.Escape(v.Label)}[/] [grey]{Markup.Escape(v.Benefit)}[/]"
+				);
+			}
+
+			lines.Add("");
+			if (model.Menu.Count == 0)
+				lines.Add("[grey]2 Answer the first question and the reasons appear here.[/]");
+			else
+			{
+				var good = state.Verdict == 0;
+				lines.Add($"[bold]2[/] [bold]{(good ? "What makes it good?" : "What is wrong with it?")}[/] [grey](Enter or Space ticks, as many as apply)[/]");
+				for (var i = 0; i < model.Menu.Count; i++)
+				{
+					var reason = model.Menu[i];
+					var on = state.Ticked.Contains(i);
+					lines.Add(
+						$"  {Pointer(At(ReviewRowKind.Reason, i))} {Mark(on, "☑", "☐", good ? "green" : "red")} {(on ? "[bold]" : "")}{Markup.Escape(reason.Label)}{(on ? "[/]" : "")} [grey]{Markup.Escape(reason.Benefit)}[/]"
+					);
+				}
+
+				lines.Add("");
+				var here = At(ReviewRowKind.Words);
+				lines.Add("[bold]3[/] [bold]In your own words[/] [grey](optional)[/]");
+				lines.Add(
+					$"  {Pointer(here)} [cyan]{Markup.Escape(state.Words)}[/]{(here ? "[slowblink invert] [/]" : state.Words.Length == 0 ? "[grey]what should this search return?[/]" : "")}"
+				);
+				if (state.Verdict == 0)
+				{
+					lines.Add("");
+					lines.Add("[bold]4[/] [bold]The best result[/] [grey](optional)[/]");
+					lines.Add(
+						$"  {Pointer(At(ReviewRowKind.Best))} " +
+							(state.BestId is null
+								? "[grey]none chosen. Enter opens the results to choose one.[/]"
+								: $"[green]✓[/] [bold]{Markup.Escape(state.BestId)}[/] {Markup.Escape(state.BestTitle ?? "")} [grey](Enter to change, Backspace to clear)[/]")
+					);
+				}
+			}
+
+			lines.Add("");
+			var submit = At(ReviewRowKind.Submit);
+			lines.Add($"  {Pointer(submit)} " + (submit ? "[bold black on green] Submit answers [/]" : "[green]Submit answers[/]"));
+			lines.Add("");
+			lines.Add(model.Message.Length > 0 ? $"[yellow]{Markup.Escape(model.Message)}[/]" : "");
+			lines.Add(
+				string.Join(
+					"   ",
+					Key("↑/↓", "move"),
+					Key("Enter", "choose"),
+					Key("Space", "tick"),
+					Key("Shift+Tab", "back"),
+					Key("Esc", "skip this example", "red")
+				)
+			);
+			return new Markup(string.Join("\n", lines));
+		}
+
+		await console
+			.Live(Render())
+			.AutoClear(true)
+			.StartAsync(async context =>
+			{
+				context.UpdateTarget(Render());
+				context.Refresh();
+				while (!cancellationToken.IsCancellationRequested && outcome is null)
+				{
+					var redraw = false;
+					while (console.Input.IsKeyAvailable())
+					{
+						var key = console.Input.ReadKey(true);
+						if (key is null)
+							break;
+						if (key.Value.KeyChar == '\u0003' || (key.Value.Key == ConsoleKey.C && key.Value.Modifiers.HasFlag(ConsoleModifiers.Control)))
+							Quit();
+						outcome = model.OnKey(key.Value);
+						redraw = true;
+						if (outcome is not null)
+							break;
+					}
+
+					if (redraw)
+						context.UpdateTarget(Render());
+					await Task.Delay(30, cancellationToken).ConfigureAwait(false);
+				}
+			})
+			.ConfigureAwait(false);
+		return outcome;
+	}
+
+	private static string Key(string key, string what, string colour = "cyan") => $"[bold {colour}]{Markup.Escape(key)}[/] [grey]{Markup.Escape(what)}[/]";
+
+	/// <inheritdoc />
 	public void Summary(string title, IReadOnlyList<IReadOnlyList<string>> rows)
 	{
 		console.MarkupLine($"[bold green]✓[/] [bold]{Markup.Escape(title)}[/]");
@@ -242,8 +362,6 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		Task<(int Version, IReadOnlyList<Hit> Hits, bool More, string? Error)>? running = null;
 		var result = default(ExplorerOutcome);
 		var skipped = false;
-
-		static string Key(string key, string what, string colour = "cyan") => $"[bold {colour}]{Markup.Escape(key)}[/] [grey]{Markup.Escape(what)}[/]";
 
 		IRenderable Render(bool frozen = false)
 		{

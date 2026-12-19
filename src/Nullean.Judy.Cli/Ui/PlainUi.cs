@@ -206,4 +206,7 @@ internal sealed class PlainUi(TextWriter output, TextReader input, bool interact
 		foreach (var row in rows)
 			output.WriteLine("  " + string.Join("  ", row.Where(c => c.Length > 0)));
 	}
+
+	/// <inheritdoc />
+	public Task<ReviewAction?> ReviewAsync(ReviewRequest request, CancellationToken cancellationToken) => Task.FromResult<ReviewAction?>(null);
 }

@@ -79,10 +79,10 @@ any of them:
 | a word or name your documents contain | `elasticsearch` |
 | a description in your own words | `how do I load many documents at once` |
 
-**You do not need to know the best answer.** For each example you look at the results, say whether the page is **good** or **bad**, and tick why from a short
-menu ("the right result is missing", "they match a word, not what I meant", "too many near-duplicates", and so on), then add a sentence in your own words if you like.
-Each ticked reason becomes a rule for the LLM judge, written into the query's `intent`. On a good page you may also pick the best result. A bad page asks for no pick.
-That pick becomes a rating of 3 and, when your reasons say the best result must come first, a required rank of 1.
+**You do not need to know the best answer.** After each search you fill in one short form: is the page good or bad, why (tick as many reasons as apply, from a menu
+such as "the right result is missing", "they match a word, not what I meant" or "too many near-duplicates"), your own words if you like, and, on a good page, the best result.
+`↑` and `↓` (or `Tab` and `Shift+Tab`) move between the questions, so you can go back and change an answer, and `Enter` on Submit locks them in.
+Each ticked reason becomes a rule for the LLM judge, written into the query's `intent`. The best result becomes a rating of 3 and, when your reasons say it must come first, a required rank of 1.
 
 At a terminal, each example shows a heading and a table of the answers already locked in above it.
 

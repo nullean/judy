@@ -327,6 +327,9 @@ public class GuideExampleTests
 		public void Say(string text) => inner.Say(text);
 		public void Panel(string title, string body) => inner.Panel(title, body);
 		public void Warn(string text) => inner.Warn(text);
+		public Queue<Func<ReviewState, ReviewAction>> Reviews { get; } = new();
+		public Task<ReviewAction?> ReviewAsync(ReviewRequest request, CancellationToken cancellationToken) =>
+			Task.FromResult<ReviewAction?>(Reviews.Count == 0 ? null : Reviews.Dequeue()(request.State));
 		public void Hint(string text) => inner.Hint(text);
 		public void Summary(string title, IReadOnlyList<IReadOnlyList<string>> rows) => inner.Summary(title, rows);
 		public void Table(IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows) => inner.Table(headers, rows);
@@ -466,5 +469,53 @@ public class GuideExampleTests
 		var model = new ExplorerModel(10, lookOnly: true);
 
 		model.OnKey(new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)).Should().Be(ExplorerAction.Skip);
+	}
+
+	[Test]
+	public async Task The_review_form_can_leave_to_pick_the_best_result_and_come_back_to_submit()
+	{
+		using var p = new Project(_ => Docs(3));
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("")), Look("b"), PickRow(1));
+		ui.Reviews.Enqueue(state =>
+		{
+			state.Verdict = 0;
+			state.Ticked.Add(1);
+			state.Words = "Most installed";
+			return ReviewAction.Pick;
+		});
+		ui.Reviews.Enqueue(state =>
+		{
+			state.BestId.Should().Be("d2", "the pick is kept when the form comes back");
+			state.Words.Should().Be("Most installed", "so are the answers given before it");
+			return ReviewAction.Submit;
+		});
+
+		var picks = await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
+
+		picks.Should().ContainSingle().Which.Should().Be(new JudyCli.ExamplePick("b", "d2", $"{TopRule} Most installed.", true, "good"));
+		ui.Requests.Count(r => r.PickMode).Should().Be(1);
+	}
+
+	[Test]
+	public async Task A_bad_review_never_opens_the_pick_and_a_skipped_review_records_nothing()
+	{
+		using var p = new Project(_ => Docs(3));
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("")), Look("b"), Look("bul"));
+		ui.Reviews.Enqueue(state =>
+		{
+			state.Verdict = 1;
+			state.Ticked.Add(0);
+			return ReviewAction.Submit;
+		});
+		ui.Reviews.Enqueue(state =>
+		{
+			state.Skipped = true;
+			return ReviewAction.Skip;
+		});
+
+		var picks = await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
+
+		picks.Should().ContainSingle().Which.Should().Be(new JudyCli.ExamplePick("b", null, "The right result must appear in the list.", false, "bad"));
+		ui.Requests.Should().OnlyContain(r => !r.PickMode);
 	}
 }

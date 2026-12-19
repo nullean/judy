@@ -733,64 +733,114 @@ internal sealed partial class JudyCli
 				continue;
 			}
 
-			// 2. the verdict on the page
-			var verdictIndex = await ui.ChooseAsync(
-				$"Is this a good page of results for \"{query}\"?",
-				[
-					new Choice("👍 good", "the results are what someone typing this would want", "green"),
-					new Choice("👎 bad", "something is wrong with them, even if you cannot say what yet", "red"),
-					new Choice("🤷 not sure", "skip this example", "grey"),
-				],
-				2,
-				cancellationToken
-			).ConfigureAwait(false);
-			if (verdictIndex == 2)
-				continue;
-			var good = verdictIndex == 0;
+			// 2 to 4. At a terminal one form takes the verdict, the reasons, the person's own words and the best result, and lets them go back and
+			// change an answer before they submit. Anywhere else the same questions are asked one by one.
+			ReviewState? form = null;
+			if (looked is not null)
+				while (true)
+				{
+					var state = form ?? new ReviewState();
+					var action = await ui.ReviewAsync(
+						new ReviewRequest(query, state, ExampleReasons.Menu(true), ExampleReasons.Menu(false)),
+						cancellationToken
+					).ConfigureAwait(false);
+					if (action is null)
+						break;
+					form = state;
+					if (action != ReviewAction.Pick)
+						break;
+					var chosen = await ui.ExploreAsync(
+						new ExplorerRequest(
+							$"Which is the best result for \"{query}\"?",
+							null,
+							(text, size, _) => SearchFor(text, size),
+							ExamplePageSize,
+							ExamplePool,
+							ExampleMaxPool,
+							PickMode: true,
+							Query: query
+						),
+						cancellationToken
+					).ConfigureAwait(false);
+					if (chosen?.Picked is { } best)
+					{
+						state.BestId = best.Id;
+						state.BestTitle = best.Title;
+					}
+				}
 
-			// 3. why: a menu to tick from, then the person's own words
-			var ticked = await ui.ChooseManyAsync(
-				good ? "What makes it good? Tick all that apply." : "What is wrong with it? Tick all that apply.",
-				ExampleReasons.Menu(good),
-				cancellationToken
-			).ConfigureAwait(false);
-			var words = (await ui.AskAsync("In your own words, what should this search return? Enter to skip:", "", cancellationToken).ConfigureAwait(
-				false
-			)).Trim();
-			var (intent, firstPlace) = ExampleReasons.Compose(good, ticked, words);
-
-			// 4. the best result, asked only of a good page. A bad page needs no pick: the reasons say what is wrong
+			bool good;
 			string? id = null;
-			if (good && looked is not null)
+			string? intent;
+			bool firstPlace;
+			if (form is not null)
 			{
-				var chosen = await ui.ExploreAsync(
-					new ExplorerRequest(
-						$"Which is the best result for \"{query}\"?",
-						null,
-						(text, size, _) => SearchFor(text, size),
-						ExamplePageSize,
-						ExamplePool,
-						ExampleMaxPool,
-						PickMode: true,
-						Query: query
-					),
+				if (form.Skipped || form.Verdict is not (0 or 1))
+					continue;
+				good = form.Verdict == 0;
+				id = form.BestId is null ? null : config.Normalizer.Normalize(form.BestId);
+				(intent, firstPlace) = ExampleReasons.Compose(good, [.. form.Ticked], form.Words.Trim());
+			}
+			else
+			{
+				// 2. the verdict on the page
+				var verdictIndex = await ui.ChooseAsync(
+					$"Is this a good page of results for \"{query}\"?",
+					[
+						new Choice("👍 good", "the results are what someone typing this would want", "green"),
+						new Choice("👎 bad", "something is wrong with them, even if you cannot say what yet", "red"),
+						new Choice("🤷 not sure", "skip this example", "grey"),
+					],
+					2,
 					cancellationToken
 				).ConfigureAwait(false);
-				id = chosen?.Picked is { } best ? config.Normalizer.Normalize(best.Id) : null;
-			}
-			else if (good)
-				id = await PickDocumentAsync(
-					ui,
-					kind,
-					query,
-					hits,
-					size => SearchFor(query, size),
-					usePrefix,
-					target as IDocLookup,
-					config,
-					cancellationToken,
-					good
+				if (verdictIndex == 2)
+					continue;
+				good = verdictIndex == 0;
+
+				// 3. why: a menu to tick from, then the person's own words
+				var ticked = await ui.ChooseManyAsync(
+					good ? "What makes it good? Tick all that apply." : "What is wrong with it? Tick all that apply.",
+					ExampleReasons.Menu(good),
+					cancellationToken
 				).ConfigureAwait(false);
+				var words = (await ui.AskAsync("In your own words, what should this search return? Enter to skip:", "", cancellationToken).ConfigureAwait(
+					false
+				)).Trim();
+				(intent, firstPlace) = ExampleReasons.Compose(good, ticked, words);
+
+				// 4. the best result, asked only of a good page. A bad page needs no pick: the reasons say what is wrong
+				if (good && looked is not null)
+				{
+					var chosen = await ui.ExploreAsync(
+						new ExplorerRequest(
+							$"Which is the best result for \"{query}\"?",
+							null,
+							(text, size, _) => SearchFor(text, size),
+							ExamplePageSize,
+							ExamplePool,
+							ExampleMaxPool,
+							PickMode: true,
+							Query: query
+						),
+						cancellationToken
+					).ConfigureAwait(false);
+					id = chosen?.Picked is { } best ? config.Normalizer.Normalize(best.Id) : null;
+				}
+				else if (good)
+					id = await PickDocumentAsync(
+						ui,
+						kind,
+						query,
+						hits,
+						size => SearchFor(query, size),
+						usePrefix,
+						target as IDocLookup,
+						config,
+						cancellationToken,
+						good
+					).ConfigureAwait(false);
+			}
 
 			if (id is null && intent is null)
 				continue;
