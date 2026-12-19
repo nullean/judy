@@ -65,6 +65,10 @@ description = "What CI's build job runs on every push: build, test, pack the lib
 depends = ["test"]
 run = [{ task = "pack" }, "dotnet tool restore && dotnet curb check ."]
 
+[tasks.scenarios]
+description = "Run the lifecycle scenarios (bootstrap, LLM loop, battle harden, diagnose) on a loaded Turbopuffer WANDS namespace. Uses the judy on PATH, or JUDY=path; spends a few cents of model calls. Pass a stage after --, such as: mise run scenarios -- 02"
+run = "scenarios/run.sh"
+
 [tasks.create-index]
 description = "Create the live validation index (judy-validation-docs) on ES_URL and keep it, for running judy by hand; needs mise.local.env"
 run = "validation/live/index.sh create"
