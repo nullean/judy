@@ -52,7 +52,10 @@ internal static class ExampleReasons
 
 	/// <summary>The menu for a verdict, with a last entry that asks for the person's own words.</summary>
 	public static IReadOnlyList<Choice> Menu(bool good) =>
-		[.. (good ? Good : Bad).Select(r => new Choice(r.Label, r.Example)), new Choice("Something else", "I will say it in my own words"),];
+		[
+			.. (good ? Good : Bad).Select(r => new Choice(r.Label, r.Example, good ? "green" : "red")),
+			new Choice("Something else", "I will say it in my own words"),
+		];
 
 	/// <summary>
 	/// The intent a person's answers make: the rules of the ticked reasons, then their own words. Null when there is nothing to say.

@@ -737,9 +737,9 @@ internal sealed partial class JudyCli
 			var verdictIndex = await ui.ChooseAsync(
 				$"Is this a good page of results for \"{query}\"?",
 				[
-					new Choice("good", "the results are what someone typing this would want"),
-					new Choice("bad", "something is wrong with them, even if you cannot say what yet"),
-					new Choice("not sure", "skip this example"),
+					new Choice("👍 good", "the results are what someone typing this would want", "green"),
+					new Choice("👎 bad", "something is wrong with them, even if you cannot say what yet", "red"),
+					new Choice("🤷 not sure", "skip this example", "grey"),
 				],
 				2,
 				cancellationToken

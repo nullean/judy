@@ -11,7 +11,7 @@ namespace Nullean.Judy.Cli.Ui;
 internal sealed class RichUi(IAnsiConsole console) : IUi
 {
 	static RichUi() =>
-		// Ctrl+C always quits, wherever the person is: show the cursor again, which a live display hides, and exit with the signal's code
+		// Ctrl+C always quits, wherever the person is. It is not an error: the guide reads its files and carries on later, so the exit code is 0
 		Console.CancelKeyPress += (_, e) =>
 		{
 			e.Cancel = true;
@@ -20,9 +20,11 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 
 	private static void Quit()
 	{
+		// show the cursor again, which a live display hides
 		Console.Out.Write("\e[?25h\n");
+		Console.Out.Write("Stopped. Run judy guide again to carry on where you left off.\n");
 		Console.Out.Flush();
-		Environment.Exit(130);
+		Environment.Exit(0);
 	}
 
 	/// <inheritdoc />
@@ -161,10 +163,10 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	/// <inheritdoc />
 	public async Task<int> ChooseAsync(string question, IReadOnlyList<Choice> choices, int fallback, CancellationToken cancellationToken)
 	{
-		var labels = choices.Select((c, i) => $"{c.Label}: {c.Benefit}").ToList();
-		var prompt = new SelectionPrompt<string>().Title("[bold]" + Markup.Escape(question) + "[/]").AddChoices(labels.Select(Markup.Escape));
+		var labels = choices.Select(c => $"[bold {c.Colour ?? "default"}]{Markup.Escape(c.Label)}[/] [grey]{Markup.Escape(c.Benefit)}[/]").ToList();
+		var prompt = new SelectionPrompt<string>().Title("[bold]" + Markup.Escape(question) + "[/]").AddChoices(labels);
 		var picked = await prompt.ShowAsync(console, cancellationToken).ConfigureAwait(false);
-		var index = labels.FindIndex(l => Markup.Escape(l) == picked);
+		var index = labels.IndexOf(picked);
 		return index < 0 ? fallback : index;
 	}
 
@@ -179,7 +181,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	/// <inheritdoc />
 	public Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken)
 	{
-		var labels = choices.Select(c => $"{Markup.Escape(c.Label)} [grey]({Markup.Escape(c.Benefit)})[/]").ToList();
+		var labels = choices.Select(c => $"[{c.Colour ?? "default"}]{Markup.Escape(c.Label)}[/] [grey]({Markup.Escape(c.Benefit)})[/]").ToList();
 		var prompt = new MultiSelectionPrompt<string>()
 			.Title("[bold]" + Markup.Escape(question) + "[/]")
 			.NotRequired()
@@ -224,8 +226,8 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 			var busy = running is not null || dirty;
 			var spinner = Spinner.Known.Dots.Frames[(int)(Environment.TickCount64 / 80 % Spinner.Known.Dots.Frames.Count)];
 			var head = new Markup($"[bold]{Markup.Escape(request.Prompt)}[/]" + (request.Note is null ? "" : $"\n[grey]{Markup.Escape(request.Note)}[/]"));
-			var cursor = !frozen && model.Focus == ExplorerFocus.Query ? "[invert] [/]" : "";
-			var query = new Markup($"[bold]Query[/] [cyan]{Markup.Escape(model.Query)}[/]{cursor}");
+			var cursor = !frozen && model.Focus == ExplorerFocus.Query ? "[slowblink invert] [/]" : "";
+			var query = new Markup($"[bold green]Query ›[/] [bold cyan]{Markup.Escape(model.Query)}[/]{cursor}");
 			var table = new Table().Border(TableBorder.Rounded).BorderColor(Color.Grey);
 			if (model.Hits.Count > 0)
 			{
@@ -293,6 +295,8 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 			.AutoClear(false)
 			.StartAsync(async context =>
 			{
+				context.UpdateTarget(Render());
+				context.Refresh();
 				while (!cancellationToken.IsCancellationRequested)
 				{
 					var redraw = false;

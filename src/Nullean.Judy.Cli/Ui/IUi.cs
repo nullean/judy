@@ -5,7 +5,8 @@ namespace Nullean.Judy.Cli.Ui;
 /// <summary>One choice in <see cref="IUi.ChooseAsync"/>: what the person sees, and what picking it buys them.</summary>
 /// <param name="Label">The short name, such as <c>EIS</c>.</param>
 /// <param name="Benefit">One line in plain words on what this choice gives, or what it costs.</param>
-public sealed record Choice(string Label, string Benefit);
+/// <param name="Colour">A Spectre colour for the label, such as <c>green</c>. Null for the default.</param>
+public sealed record Choice(string Label, string Benefit, string? Colour = null);
 
 /// <summary>What the live explorer needs to search while a person types.</summary>
 /// <param name="Prompt">What to ask, such as <c>A single letter someone types first</c>.</param>
