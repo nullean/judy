@@ -248,6 +248,21 @@ public class AdvisingTests
 
 	private static SearchOutcome Hits(params string[] ids) => new([.. ids.Select(i => new Hit(i, "T " + i, "text of " + i, null))], """{"request":"sent"}""");
 
+	/// <summary>A judge that grades every document it is shown 3, whatever their number.</summary>
+	private sealed class EveryDocIsRight : IChatClient
+	{
+		public List<string> Prompts { get; } = [];
+
+		public string Model => "scripted-judge";
+
+		public Task<string> CompleteAsync(string system, string user, CancellationToken cancellationToken)
+		{
+			Prompts.Add(user);
+			var count = System.Text.RegularExpressions.Regex.Matches(user, @"^\[d\d+\]$", System.Text.RegularExpressions.RegexOptions.Multiline).Count;
+			return Task.FromResult("[" + string.Join(",", Enumerable.Range(1, count).Select(i => $$"""{"doc":"d{{i}}","grade":3,"reason":"matches"}""")) + "]");
+		}
+	}
+
 	private sealed class Chat(string answer) : IChatClient
 	{
 		public List<(string System, string User)> Calls { get; } = [];
@@ -474,7 +489,8 @@ public class AdvisingTests
 			null,
 			false,
 			1,
-			CancellationToken.None
+			CancellationToken.None,
+			noJudge: true
 		);
 
 		code.Should().Be(ExitCode.Ok, s.Err.ToString());
@@ -511,6 +527,58 @@ public class AdvisingTests
 	}
 
 	[Test]
+	public async Task Suggest_has_the_judge_label_the_pages_a_variant_finds_before_it_compares()
+	{
+		using var s = new Scratch();
+		var chat = new Chat("""[{"name":"v","rationale":"r","template":{"query":{"match":{"title":"{{query}}"}},"size":"{{size}}"}}]""");
+		var judgeChat = new EveryDocIsRight();
+
+		// the baseline returns /bad first and the right page /good second; the variant returns the new page /new first, which nobody has judged
+		JudyCli Cli() =>
+			new(
+				s.Out,
+				s.Err,
+				s.Dir,
+				_ => null,
+				(_, _) => new DelegateTarget("t", (_, _) => Task.FromResult(Hits("/bad", "/good", "/other"))),
+				(_, _, _) => new LlmJudge(judgeChat),
+				(_, _, _, _) => chat,
+				(_, _, n, _) => new DelegateTarget(n, (_, _) => Task.FromResult(Hits("/new", "/good")))
+			);
+
+		var code = await Cli().SuggestAsync("s.judgements.yaml", "t", null, 1, 8, 0.25, null, null, null, null, false, 1, CancellationToken.None);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		judgeChat.Prompts.Should().NotBeEmpty();
+		judgeChat.Prompts.Should().Contain(p => p.Contains("T /new"), "the page nobody had judged is sent to the judge");
+		s.Out.ToString().Should().Contain("labelled").And.Contain("pages the variants returned that no one had judged");
+		File.ReadAllText(Path.Combine(s.Dir, "s.llm.yaml")).Should().Contain("/new");
+	}
+
+	[Test]
+	public async Task Suggest_with_no_judge_leaves_new_pages_unlabelled()
+	{
+		using var s = new Scratch();
+		var chat = new Chat("""[{"name":"v","rationale":"r","template":{"query":{"match":{"title":"{{query}}"}},"size":"{{size}}"}}]""");
+		var judgeChat = new EveryDocIsRight();
+		var cli = new JudyCli(
+			s.Out,
+			s.Err,
+			s.Dir,
+			_ => null,
+			(_, _) => new DelegateTarget("t", (_, _) => Task.FromResult(Hits("/bad", "/good", "/other"))),
+			(_, _, _) => new LlmJudge(judgeChat),
+			(_, _, _, _) => chat,
+			(_, _, n, _) => new DelegateTarget(n, (_, _) => Task.FromResult(Hits("/new", "/good")))
+		);
+
+		await cli.SuggestAsync("s.judgements.yaml", "t", null, 1, 8, 0.25, null, null, null, null, false, 1, CancellationToken.None, noJudge: true);
+
+		judgeChat.Prompts.Should().BeEmpty();
+		s.Out.ToString().Should().NotContain("pages the variants returned that no one had judged");
+	}
+
+	[Test]
 	public async Task Suggest_calls_a_gain_only_on_seen_queries_overfit()
 	{
 		using var s = new Scratch();
@@ -533,7 +601,8 @@ public class AdvisingTests
 			null,
 			false,
 			1,
-			CancellationToken.None
+			CancellationToken.None,
+			noJudge: true
 		);
 
 		s.Out.ToString().Should().Contain("likely overfit");
