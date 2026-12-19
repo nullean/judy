@@ -1793,12 +1793,34 @@ internal sealed partial class JudyCli(
 		double holdout,
 		string? metric,
 		int concurrency,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool schema = false,
+		bool dryRun = false,
+		bool apply = false,
+		int settleSeconds = 180
 	) =>
 		await Guard(async () =>
 		{
 			var (config, set, cache) = Load(setPath, configPath);
 			var declared = config.Target(targetSpec);
+			if (schema)
+				return await TuneSchemaAsync(
+					config,
+					set,
+					cache,
+					declared,
+					targetSpec,
+					knobNames,
+					holdout,
+					metric,
+					concurrency,
+					dryRun,
+					apply,
+					settleSeconds,
+					cancellationToken
+				).ConfigureAwait(false);
+			if (dryRun || apply)
+				throw new FormatException("--dry-run and --apply belong to --schema.");
 			if (declared.Knobs.Count == 0)
 				throw new FormatException(
 					$"Target '{declared.Name}' declares no knobs. Under the target in {Relative(Resolve(configPath ?? "judy.yaml"))} add knobs: {{name: [value, value]}} with the parameters the builder reads and the values worth trying."
@@ -1895,6 +1917,164 @@ internal sealed partial class JudyCli(
 			);
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	/// <summary>
+	/// Tunes index settings on copies of the data: for each value it branches the index, changes the setting on the branch, scores the
+	/// judgement set against the branch and deletes it. The live index changes only with <paramref name="apply"/>.
+	/// </summary>
+	private async Task<int> TuneSchemaAsync(
+		JudyConfig config,
+		JudgementSet set,
+		JudgeCache cache,
+		TargetConfig declared,
+		string targetSpec,
+		string[]? knobNames,
+		double holdout,
+		string? metric,
+		int concurrency,
+		bool dryRun,
+		bool apply,
+		int settleSeconds,
+		CancellationToken cancellationToken
+	)
+	{
+		if (declared.SchemaKnobs.Count == 0)
+			throw new FormatException(
+				$"Target '{declared.Name}' declares no schema_knobs. Under the target in the configuration add schema_knobs: {{attribute.setting: [value, value]}}, for example product_name.stemming: [true, false]."
+			);
+		var chosen = knobNames is { Length: > 0 } ? knobNames : [.. declared.SchemaKnobs.Keys];
+		foreach (var knob in chosen)
+		{
+			if (!declared.SchemaKnobs.ContainsKey(knob))
+				throw new FormatException(
+					$"Target '{declared.Name}' declares no schema knob '{knob}'. It declares: {string.Join(", ", declared.SchemaKnobs.Keys)}."
+				);
+		}
+
+		await using var source = _createTarget(config, config.Target(targetSpec.Split(':')[0]));
+		if (source is not ISchemaTunable tunable)
+			throw new FormatException($"Target '{declared.Name}' ({declared.Kind}) cannot try index settings on a copy. Only tpuf targets can.");
+		var current = await tunable.CurrentSettingsAsync(chosen, cancellationToken).ConfigureAwait(false);
+		var candidates = chosen.Sum(k => declared.SchemaKnobs[k].Count(v => !SameSetting(current[k], v)));
+
+		if (dryRun)
+		{
+			output.WriteLine($"Dry run: nothing is created. {candidates} branches would be made, one per value, in sequence.");
+			foreach (var knob in chosen)
+				output.WriteLine(
+					$"  {knob} (now {current[knob]}): would try {string.Join(", ", declared.SchemaKnobs[knob].Where(v => !SameSetting(current[knob], v)))}"
+				);
+			output.WriteLine(tunable.BranchNote);
+			output.WriteLine($"Each branch takes seconds to minutes to rebuild its index; judy waits up to {settleSeconds}s for it.");
+			Next("run it without --dry-run. --apply also writes the values that held on the held-out queries to the live index.");
+			return ExitCode.Ok;
+		}
+
+		var (train, held) = HoldoutSplit.Split(set.Queries.Select(q => q.Id), holdout);
+		var probes = set.Queries.Take(3).Select(q => new SearchRequest(q.Q, 10, declared.Params, q.Id)).ToList();
+		var timeout = TimeSpan.FromSeconds(settleSeconds);
+		var baseline = await ExecuteOnAsync(config, set, cache, source, declared.Params, "all", null, concurrency, cancellationToken).ConfigureAwait(false);
+		if (baseline.Data.Errors > 0)
+			throw new InvalidOperationException($"The baseline run had {baseline.Data.Errors} errors; fix them before tuning.");
+		var name = metric ?? DefaultMetric(baseline.Data);
+		output.WriteLine(
+			$"{name} on {declared.Name}: {baseline.Data.Scorecard.GetValueOrDefault(name):0.000}; {train.Count} training queries, {held.Count} held out"
+		);
+		output.WriteLine($"Each value is scored on a branch of the index: {declared.Name}'s live index is not changed.");
+		var accepted = new Dictionary<string, string>(StringComparer.Ordinal);
+		foreach (var knob in chosen)
+		{
+			output.WriteLine();
+			output.WriteLine($"{knob} (now {current[knob]})");
+			output.WriteLine($"  {"value",-14} {"train",-22} {"holdout",-22} verdict");
+			string? best = null;
+			Executed? bestRun = null;
+			double bestDelta = 0;
+			foreach (var value in declared.SchemaKnobs[knob])
+			{
+				if (SameSetting(current[knob], value))
+					continue;
+				var settings = new Dictionary<string, string>(accepted, StringComparer.Ordinal) { [knob] = value };
+				Executed run;
+				string? note;
+				await using (var branch = await tunable.BranchWithAsync(settings, probes, timeout, cancellationToken).ConfigureAwait(false))
+				{
+					note = branch.Note;
+					run = await ExecuteOnAsync(config, set, cache, branch.Target, declared.Params, "all", null, concurrency, cancellationToken).ConfigureAwait(
+						false
+					);
+				}
+
+				if (run.Data.Errors > 0)
+				{
+					output.WriteLine($"  {value,-14} failed: {run.Data.Errors} queries errored");
+					continue;
+				}
+
+				var onTrain = Comparison.Compute(baseline.Data.Only(train), run.Data.Only(train), name);
+				var onHeld = held.Count == 0 ? null : Comparison.Compute(baseline.Data.Only(held), run.Data.Only(held), name);
+				var verdict = Verdict(onTrain, onHeld);
+				var noise = verdict == "better on both" && onTrain.PValue is not < TuneSignificance;
+				output.WriteLine(
+					$"  {value,-14} {Describe(onTrain),-22} {(onHeld is null ? "-" : Describe(onHeld)),-22} {(noise ? "better on both, but could be noise" : verdict)}"
+				);
+				if (note is not null)
+					output.WriteLine($"  {"",-14} note: {note}");
+				if (verdict == "better on both" && !noise && note is null && onTrain.MeanDelta > bestDelta)
+				{
+					best = value;
+					bestRun = run;
+					bestDelta = onTrain.MeanDelta;
+				}
+			}
+
+			if (best is null || bestRun is null)
+			{
+				output.WriteLine($"  keep {knob}: no value is clearly better on both the training and the held-out queries.");
+				continue;
+			}
+
+			accepted[knob] = best;
+			baseline = bestRun;
+			output.WriteLine($"  take {knob} = {best}");
+		}
+
+		output.WriteLine();
+		if (accepted.Count == 0)
+		{
+			output.WriteLine("Nothing to change: no setting has a value that is clearly better on both.");
+			Next("the declared values may not cover the cause. judy diagnose shows what decides the order, or declare other values.");
+			return ExitCode.Ok;
+		}
+
+		if (!apply)
+		{
+			output.WriteLine("Nothing was changed on the live index. The settings that held on the held-out queries:");
+			foreach (var (key, value) in accepted)
+				output.WriteLine($"  {key}: {value}");
+			Next("these are proposals for this set only. Run again with --apply to write them to the live index, which then rebuilds in the background.");
+			return ExitCode.Ok;
+		}
+
+		await tunable.ApplyAsync(accepted, cancellationToken).ConfigureAwait(false);
+		output.WriteLine("Applied to the live index:");
+		foreach (var (key, value) in accepted)
+			output.WriteLine($"  {key}: {value}");
+		output.WriteLine(
+			"The index rebuilds in the background. Until it finishes, searches still use the old settings, and Turbopuffer's index status says up-to-date throughout."
+		);
+		Next("judy run on the same target after a few minutes, and judy experiment check to compare.");
+		return ExitCode.Ok;
+	}
+
+	/// <summary>Whether two setting values are the same, numbers as numbers.</summary>
+	private static bool SameSetting(string a, string b) =>
+		double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(
+			b,
+			NumberStyles.Float,
+			CultureInfo.InvariantCulture,
+			out var y
+		) ? x == y : string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
 	private static readonly string[] ScoreMetrics = ["success@1", "ndcg@10"];
 

@@ -73,9 +73,76 @@ It is a proposal for this set on this target. A weight that helps `authors` ofte
 Tune on one set and check on another that was never used to choose a value: the honest test of a weight is a set it was not
 chosen on.
 
+## Tune index settings on a branch (Turbopuffer)
+
+A weight lives in the request. Stemming, a language and the BM25 constants `k1` and `b` live in the index, and changing them on a live
+index changes every search at once. So `judy tune --schema` never tries a value on your index. It uses
+[Turbopuffer's branching](https://turbopuffer.com/docs/branching), an instant copy-on-write clone of a namespace, and tries each value
+on a branch of its own.
+
+```mermaid
+flowchart LR
+  A[live namespace] -->|branch| B[branch]
+  B -->|change one setting| C[rebuild index]
+  C -->|score the set| D[compare with the live score]
+  D -->|delete| E[gone]
+```
+
+Declare the settings under the target as `attribute.setting`, with the values worth trying:
+
+```yaml
+targets:
+  lexical:
+    tpuf: {connection: live, namespace: products, file: queries/lexical.json}
+    schema_knobs:
+      product_name.stemming: [true]
+      product_description.stemming: [true]
+      product_name.k1: [0.9, 1.5]
+```
+
+The setting names are Turbopuffer's [schema settings](https://turbopuffer.com/docs/schema): `stemming`, `language`, `k1`, `b`,
+`remove_stopwords`, `ascii_folding`, `case_sensitive` and `tokenizer` under full-text search, and `filterable` on the attribute. A
+setting the attribute does not use shows as `off`.
+
+```text
+$ judy tune --schema --dry-run wands.judgements.yaml --target lexical
+Dry run: nothing is created. 2 branches would be made, one per value, in sequence.
+  product_name.stemming (now false): would try true
+  product_description.stemming (now false): would try true
+A branch is an instant copy-on-write clone that Turbopuffer bills at a flat $0.032 plus its storage while it exists. ...
+```
+
+Without `--dry-run`, judy scores the set on the live namespace first. Then, for each value, it branches, changes the setting, waits for
+the rebuild, scores the set on the branch and deletes the branch. It judges the result the same way as a request knob: the training
+queries, the held-out queries, and a paired test. A value it takes stays in place for the next knob, which is then tried on a new branch
+with both changes.
+
+The live namespace changes only with `--apply`. Then judy writes the settings it took, and Turbopuffer rebuilds the index in the
+background.
+
+### Waiting for the rebuild
+
+Turbopuffer does not report when a full-text-search setting has taken effect. The index status says `up-to-date` the whole time, and
+queries keep using the old settings until the rebuild ends. On 43,000 products the new scores appeared after 20 to 30 seconds. So judy
+searches a few of your queries again and again. A branch counts as ready once the results change and then stay the same for three
+polls.
+
+If the results never change within `--settle-seconds` (180 by default), the setting may simply not affect those queries. Or the
+rebuild may not be done. judy prints a note and does not take that value, because it cannot tell the two apart. Raise the limit for a
+large namespace.
+
+### What it costs
+
+Each branch costs a flat $0.032 and is billed for its storage while it exists. judy deletes it when it has scored it, and also when
+something fails. If the delete itself fails, the error names the branch, so you can delete it. The queries cost what the same queries
+cost on the live namespace.
+
 ## Limits
 
 - It tries one knob at a time, so it can miss two knobs that only help together. List both in one run to see the combination
   that a single-knob step takes, or run it again after the first change.
 - It tunes numbers. A change in the shape of the request is a job for [suggest](../llm/suggest.md) or a person.
 - The builder has to read the parameter. A knob that nothing reads shows no difference on every value.
+- `--schema` works on `tpuf` targets only, because it needs a copy of the index. It changes full-text-search and `filterable` settings,
+  not attribute types, which Turbopuffer does not change in place. A ranking that the setting changes only for queries outside your
+  judgement set shows no gain.

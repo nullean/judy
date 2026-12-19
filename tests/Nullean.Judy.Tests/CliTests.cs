@@ -401,6 +401,196 @@ public class CliTests
 		text.Should().Contain("keep boost: no value is clearly better");
 	}
 
+	private const string SchemaConfig =
+		"targets:\n  live:\n    run: {file: baseline.run}\n    schema_knobs: {title.stemming: [true, false], title.k1: [0.9, 1.2]}\n";
+
+	/// <summary>A target whose branches rank the good page first only when stemming is on. It records what judy did to the index.</summary>
+	private sealed class BranchingTarget(string? note = null, string current = "false") : ISearchTarget, ISchemaTunable
+	{
+		public List<string> Branches { get; } = [];
+		public List<string> Deleted { get; } = [];
+		public Dictionary<string, string>? Applied { get; private set; }
+		public string Name => "live";
+		public string BranchNote => "A branch costs a flat fee.";
+
+		public Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken) => Task.FromResult(Outcome(false));
+
+		private static SearchOutcome Outcome(bool good) =>
+			new(
+				good
+					? [new Hit("/good", null, null, null), new Hit("/bad", null, null, null)]
+					: [new Hit("/bad", null, null, null), new Hit("/good", null, null, null)],
+				null
+			);
+
+		public Task<IReadOnlyDictionary<string, string>> CurrentSettingsAsync(IReadOnlyList<string> settings, CancellationToken cancellationToken) =>
+			Task.FromResult<IReadOnlyDictionary<string, string>>(settings.ToDictionary(k => k, k => k == "title.k1" ? "1.2" : current));
+
+		public Task<SchemaBranch> BranchWithAsync(
+			IReadOnlyDictionary<string, string> settings,
+			IReadOnlyList<SearchRequest> probes,
+			TimeSpan timeout,
+			CancellationToken cancellationToken
+		)
+		{
+			var id = "branch-" + string.Join("+", settings.Select(p => p.Key + "=" + p.Value));
+			Branches.Add(id);
+			var good = settings.GetValueOrDefault("title.stemming") == "true";
+			return Task.FromResult(new SchemaBranch(new DelegateTarget(id, (_, _) => Task.FromResult(Outcome(good))), note, () =>
+			{
+				Deleted.Add(id);
+				return ValueTask.CompletedTask;
+			}));
+		}
+
+		public Task ApplyAsync(IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken)
+		{
+			Applied = settings.ToDictionary(p => p.Key, p => p.Value);
+			return Task.CompletedTask;
+		}
+
+		public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+	}
+
+	private static Task<int> TuneSchema(Scratch s, BranchingTarget target, bool dryRun = false, bool apply = false, string[]? knobs = null) =>
+		s.Cli(target: (_, _) => target).TuneAsync(
+			"tune.judgements.yaml",
+			"live",
+			"judy.yaml",
+			knobs,
+			0.3,
+			"ndcg@3",
+			2,
+			CancellationToken.None,
+			schema: true,
+			dryRun: dryRun,
+			apply: apply
+		);
+
+	[Test]
+	public async Task Tune_schema_scores_each_value_on_a_branch_deletes_every_branch_and_leaves_the_live_index_alone()
+	{
+		using var s = new Scratch(SchemaConfig);
+		File.WriteAllText(Path.Combine(s.Dir, "tune.judgements.yaml"), TuneSet());
+		var target = new BranchingTarget();
+
+		var code = await TuneSchema(s, target);
+		var text = s.Out.ToString();
+
+		code.Should().Be(ExitCode.Ok);
+		// title.stemming is false now, so only true is tried; title.k1 is 1.2 now, so only 0.9 is tried
+		target.Branches.Should().Equal("branch-title.stemming=true", "branch-title.stemming=true+title.k1=0.9");
+		target.Deleted.Should().BeEquivalentTo(target.Branches);
+		target.Applied.Should().BeNull();
+		text.Should().Contain("title.stemming (now false)").And.Contain("better on both").And.Contain("take title.stemming = true");
+		text.Should().Contain("keep title.k1: no value is clearly better");
+		text.Should().Contain("Nothing was changed on the live index").And.Contain("title.stemming: true");
+	}
+
+	[Test]
+	public async Task Tune_schema_apply_writes_only_the_settings_that_held_to_the_live_index()
+	{
+		using var s = new Scratch(SchemaConfig);
+		File.WriteAllText(Path.Combine(s.Dir, "tune.judgements.yaml"), TuneSet());
+		var target = new BranchingTarget();
+
+		await TuneSchema(s, target, apply: true);
+
+		target.Applied.Should().BeEquivalentTo(new Dictionary<string, string> { ["title.stemming"] = "true" });
+		s.Out.ToString().Should().Contain("Applied to the live index").And.Contain("rebuilds in the background");
+	}
+
+	[Test]
+	public async Task Tune_schema_dry_run_makes_no_branch_and_says_what_it_would_try_and_what_it_costs()
+	{
+		using var s = new Scratch(SchemaConfig);
+		File.WriteAllText(Path.Combine(s.Dir, "tune.judgements.yaml"), TuneSet());
+		var target = new BranchingTarget();
+
+		var code = await TuneSchema(s, target, dryRun: true);
+
+		code.Should().Be(ExitCode.Ok);
+		target.Branches.Should().BeEmpty();
+		target.Applied.Should().BeNull();
+		s
+			.Out
+			.ToString()
+			.Should()
+			.Contain("2 branches would be made")
+			.And
+			.Contain("title.stemming (now false): would try true")
+			.And
+			.Contain("A branch costs a flat fee.");
+	}
+
+	[Test]
+	public async Task Tune_schema_does_not_take_a_value_when_the_branch_may_not_have_rebuilt()
+	{
+		using var s = new Scratch(SchemaConfig);
+		File.WriteAllText(Path.Combine(s.Dir, "tune.judgements.yaml"), TuneSet());
+		var target = new BranchingTarget(note: "no probe search changed within 180s");
+
+		await TuneSchema(s, target, apply: true, knobs: ["title.stemming"]);
+
+		s.Out.ToString().Should().Contain("note: no probe search changed within 180s").And.NotContain("take title.stemming");
+		target.Applied.Should().BeNull();
+	}
+
+	[Test]
+	public async Task Tune_schema_asks_for_schema_knobs_and_refuses_a_target_that_cannot_branch()
+	{
+		using var none = new Scratch();
+		var noKnobs = await none.Cli().TuneAsync("fruit.judgements.yaml", "baseline", "judy.yaml", null, 0.3, null, 2, CancellationToken.None, schema: true);
+		noKnobs.Should().Be(ExitCode.Usage);
+		none.Err.ToString().Should().Contain("declares no schema_knobs").And.Contain("attribute.setting");
+
+		using var plain = new Scratch(SchemaConfig);
+		File.WriteAllText(Path.Combine(plain.Dir, "tune.judgements.yaml"), TuneSet());
+		var notTunable = await plain.Cli(target: (_, c) => new DelegateTarget(c.Name, (_, _) => Task.FromResult(new SearchOutcome([], null)))).TuneAsync(
+			"tune.judgements.yaml",
+			"live",
+			"judy.yaml",
+			null,
+			0.3,
+			null,
+			2,
+			CancellationToken.None,
+			schema: true
+		);
+		notTunable.Should().Be(ExitCode.Usage);
+		plain.Err.ToString().Should().Contain("cannot try index settings on a copy");
+	}
+
+	[Test]
+	public async Task Tune_without_schema_refuses_dry_run_and_apply()
+	{
+		using var s = new Scratch(TuneConfig);
+		File.WriteAllText(Path.Combine(s.Dir, "tune.judgements.yaml"), TuneSet());
+
+		var code = await s.Cli(target: (_, c) => BoostTarget(c)).TuneAsync(
+			"tune.judgements.yaml",
+			"live",
+			"judy.yaml",
+			null,
+			0.3,
+			null,
+			2,
+			CancellationToken.None,
+			apply: true
+		);
+
+		code.Should().Be(ExitCode.Usage);
+		s.Err.ToString().Should().Contain("--dry-run and --apply belong to --schema");
+	}
+
+	[Test]
+	public void A_schema_knob_must_be_named_attribute_dot_setting()
+	{
+		var act = () => Nullean.Judy.Configuration.JudyConfig.Parse("targets:\n  t:\n    run: {file: a.run}\n    schema_knobs: {stemming: [true]}\n", ".");
+
+		act.Should().Throw<FormatException>().WithMessage("*schema_knobs.stemming*attribute.setting*");
+	}
+
 	[Test]
 	public async Task Tune_explains_how_to_declare_knobs_when_the_target_has_none()
 	{
