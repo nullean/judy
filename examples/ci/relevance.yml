@@ -1,0 +1,27 @@
+# Fail a pull request that makes search relevance worse than the committed snapshot.
+# Copy to .github/workflows/relevance.yml. Needs the secrets named below.
+name: relevance
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  relevance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install judy
+        run: dotnet tool install --global Nullean.Judy.Cli
+      - name: Compare with the committed snapshot
+        # Exit 1 when ndcg drops by more than 0.01. The scorecard goes to the run page.
+        run: >
+          judy compare search.lexical.results.yaml lexical
+          --set search.judgements.yaml --max-regression 0.01
+        env:
+          # For Elasticsearch use ES_URL and ES_API_KEY instead.
+          TURBOPUFFER_API_KEY: ${{ secrets.TURBOPUFFER_API_KEY }}
+          TURBOPUFFER_REGION: ${{ secrets.TURBOPUFFER_REGION }}

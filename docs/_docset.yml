@@ -57,6 +57,7 @@ toc:
       - file: compare.md
       - file: answers.md
       - file: ci.md
+      - file: snapshots.md
       - file: dotnet-tests.md
       - file: dynamic-queries.md
   - folder: llm
