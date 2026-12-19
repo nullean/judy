@@ -3,12 +3,17 @@
 ## Get the binary
 
 judy is a command-line tool, `judy`, built as a native AOT binary (about 13 MB on macOS arm64) with no runtime to install.
-Install it as a .NET tool from NuGet:
+Install it from the channel you already use:
 
 ```sh
-dotnet tool install --global Nullean.Judy.Cli
-judy --version
+brew install nullean/tap/judy                 # macOS (Apple silicon) and Linux
+npm install -g @nullean/judy                  # any OS; once: npx @nullean/judy version
+dotnet tool install -g Nullean.Judy.Cli       # any OS; once: dotnet dnx Nullean.Judy.Cli --yes -- version
+judy version
 ```
+
+Debian, Ubuntu, Fedora and RHEL packages and plain archives (with `SHA256SUMS`) are on the
+[releases page](https://github.com/nullean/judy/releases/latest). The macOS binary is signed and notarized.
 
 To build it from a checkout instead, use the .NET 11 SDK:
 
@@ -17,7 +22,7 @@ dotnet build -c Release src/Nullean.Judy.Cli
 export PATH="$PWD/.artifacts/bin/Nullean.Judy.Cli/release:$PATH"
 ```
 
-On Node.js, `npx @nullean/judy` installs the same binary; see [Use judy from Node.js](node.md).
+On Node.js, see [Use judy from Node.js](node.md).
 
 The rest of these docs assume `judy` is on your `PATH` and need nothing else but a shell.
 
