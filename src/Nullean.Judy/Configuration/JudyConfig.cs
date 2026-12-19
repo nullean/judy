@@ -28,6 +28,12 @@ public sealed record TargetConfig(string Name, string Kind, YamlMap Settings, IR
 {
 	/// <summary>The values <c>judy tune</c> may try for each parameter, from <c>knobs:</c> under the target. Empty when the target declares none.</summary>
 	public IReadOnlyDictionary<string, IReadOnlyList<string>> Knobs { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+
+	/// <summary>
+	/// The values <c>judy tune --schema</c> may try for each index setting, from <c>schema_knobs:</c> under the target. A key is
+	/// <c>attribute.setting</c>, such as <c>product_name.stemming</c>. Empty when the target declares none.
+	/// </summary>
+	public IReadOnlyDictionary<string, IReadOnlyList<string>> SchemaKnobs { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 }
 
 /// <summary>The LLM judge as configured.</summary>
@@ -114,9 +120,19 @@ public sealed class JudyConfig
 			Dictionary<string, IReadOnlyList<string>> knobs = [];
 			foreach (var (key, value) in map["knobs"].AsMap($"targets.{name}.knobs")?.Entries ?? [])
 				knobs[key] = value.AsStringList($"targets.{name}.knobs.{key}");
+			Dictionary<string, IReadOnlyList<string>> schemaKnobs = [];
+			foreach (var (key, value) in map["schema_knobs"].AsMap($"targets.{name}.schema_knobs")?.Entries ?? [])
+			{
+				var dot = key.LastIndexOf('.');
+				if (dot <= 0 || dot == key.Length - 1)
+					throw new FormatException($"targets.{name}.schema_knobs.{key} must be named attribute.setting, such as product_name.stemming.");
+				schemaKnobs[key] = value.AsStringList($"targets.{name}.schema_knobs.{key}");
+			}
+
 			targets[name] = new TargetConfig(name, kinds[0].Key, kinds[0].Value.AsMap($"targets.{name}.{kinds[0].Key}") ?? new YamlMap(), parameters)
 			{
 				Knobs = knobs,
+				SchemaKnobs = schemaKnobs,
 			};
 		}
 

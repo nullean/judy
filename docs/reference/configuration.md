@@ -73,6 +73,9 @@ for a run.
 `knobs` is a map from a parameter name to the values `judy tune` may try for it: `knobs: {title_boost: [1, 2, 3, 4]}`. The builder or
 template must read that parameter. judy never tries a value you did not list. See [Tune](../workflow/tune.md).
 
+`schema_knobs` is the same for index settings of a `tpuf` target: a map from `attribute.setting` to the values
+`judy tune --schema` may try on a branch of the namespace, such as `schema_knobs: {title.stemming: [true], title.k1: [0.9, 1.5]}`.
+
 ## `docs`
 
 How documents are read from hits.

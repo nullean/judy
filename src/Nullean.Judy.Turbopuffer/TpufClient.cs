@@ -56,6 +56,22 @@ public sealed class TpufClient : IDisposable
 	public Task<JsonNode> WriteAsync(string ns, JsonNode body, CancellationToken cancellationToken) =>
 		SendJsonAsync(HttpMethod.Post, $"/v2/namespaces/{Escape(ns)}", body, cancellationToken, allowEmpty: true);
 
+	/// <summary>Makes an instant copy-on-write clone of a namespace: <c>POST /v2/namespaces/{ns}</c> with <c>branch_from_namespace</c>.</summary>
+	/// <exception cref="HttpRequestException">Turbopuffer answered with an error; the message has its reason.</exception>
+	public Task<JsonNode> BranchAsync(string source, string ns, CancellationToken cancellationToken) =>
+		SendJsonAsync(
+			HttpMethod.Post,
+			$"/v2/namespaces/{Escape(ns)}",
+			new JsonObject { ["branch_from_namespace"] = source },
+			cancellationToken,
+			allowEmpty: true
+		);
+
+	/// <summary>Changes the schema: <c>POST /v1/namespaces/{ns}/schema</c>. Full-text settings rebuild the index in the background.</summary>
+	/// <exception cref="HttpRequestException">Turbopuffer answered with an error; the message has its reason.</exception>
+	public Task<JsonNode> SchemaAsync(string ns, JsonNode schema, CancellationToken cancellationToken) =>
+		SendJsonAsync(HttpMethod.Post, $"/v1/namespaces/{Escape(ns)}/schema", schema, cancellationToken);
+
 	/// <summary>Measures ANN recall on a sample of stored vectors: <c>POST /v1/namespaces/{ns}/_debug/recall</c>.</summary>
 	/// <exception cref="HttpRequestException">Turbopuffer answered with an error; the message has its reason.</exception>
 	public Task<JsonNode> RecallAsync(string ns, JsonNode body, CancellationToken cancellationToken) =>

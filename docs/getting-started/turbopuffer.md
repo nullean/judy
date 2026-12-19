@@ -134,6 +134,9 @@ BM25 request and the semantic one with `"rerank_by": ["RRF"]`.
 - **`judy tune`** sweeps the knobs of a target. A knob is a `{{params.name}}` in the request, for example the weight in
   `["Product", "{{params.title_boost}}", ["title", "BM25", "{{query}}"]]`. `judy init` writes a `title_boost` knob when it finds a title
   attribute. A value is taken only when it helps on the training and the held-out queries.
+- **`judy tune --schema`** tries index settings, such as `product_name.stemming`, listed under `schema_knobs:` on the target. It scores each
+  value on a [branch](https://turbopuffer.com/docs/branching) of the namespace and deletes the branch, so the live namespace changes
+  only with `--apply`. See [Tune](../workflow/tune.md#tune-index-settings-on-a-branch-turbopuffer).
 - **`judy suggest`** asks a model for variants of the request. The model reads the `rank_by` vocabulary (BM25, `Sum`, `Max`, `Product`, ANN,
   RRF) and the namespace schema, and judy keeps a variant only if it measurably helps. It drops a variant that has no `rank_by`, never uses
   `{{query}}`, or fuses fewer than two queries.

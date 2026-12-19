@@ -311,6 +311,10 @@ namespace Nullean.Judy.Cli
 		/// <param name="holdout">The share of queries held out to check a value on.</param>
 		/// <param name="metric">The metric to improve. Defaults to the first ndcg.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
+		/// <param name="schema">Tune index settings (schema_knobs: under the target) instead of request parameters. Each value is scored on a branch of the index, and the live index is not changed.</param>
+		/// <param name="dryRun">With --schema, print the branches it would make and change nothing.</param>
+		/// <param name="apply">With --schema, write the settings that held on the held-out queries to the live index.</param>
+		/// <param name="settleSeconds">With --schema, how long to wait for a branch to rebuild its index.</param>
 		public static async Task<int> Tune(
 			[Argument] string set,
 			string target,
@@ -318,8 +322,15 @@ namespace Nullean.Judy.Cli
 			string[]? knob = null,
 			double holdout = 0.3,
 			string? metric = null,
-			int concurrency = 4
-		) => await Cli().TuneAsync(set, target, config, knob, holdout, metric, concurrency, CancellationToken.None).ConfigureAwait(false);
+			int concurrency = 4,
+			bool schema = false,
+			bool dryRun = false,
+			bool apply = false,
+			int settleSeconds = 180
+		) =>
+			await Cli()
+				.TuneAsync(set, target, config, knob, holdout, metric, concurrency, CancellationToken.None, schema, dryRun, apply, settleSeconds)
+				.ConfigureAwait(false);
 
 		/// <summary>
 		/// Print the plan an expert would follow: settle what makes the numbers untrustworthy (judge, review), find the biggest group of

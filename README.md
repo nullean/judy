@@ -667,7 +667,7 @@ All three queries improved, and judy still tells you three queries cannot prove 
 | `judy suggest <set> --target t` | An LLM proposes variants of a `dsl` or `esql` template; judy runs and checks them against a holdout. `--variants`, `--holdout`, `--dry-run`, `--no-index-info`. |
 | `judy grade <set>` | Checks the answers a chat or RAG system recorded: recall and citations with no model, facts, clean, abstain, grounded and cited with an LLM grader. |
 | `judy add <query>` | Adds one query to a set as text, keeping the comments and layout of the file. No model call. |
-| `judy tune <set>` | Tries the values a target lists under `knobs:`, one knob at a time, on training queries, and says which value also wins on held-out ones. |
+| `judy tune <set>` | Tries the values a target lists under `knobs:`, one knob at a time, on training queries, and says which value also wins on held-out ones. With `--schema` on a Turbopuffer target it tries index settings (`schema_knobs:`) on a branch of the namespace and leaves the live index alone. |
 | `judy experiment start\|check\|adopt\|reject` | The one way to try a change and keep the evidence. No model call. |
 | `judy recall <target>` | Turbopuffer: how closely approximate vector search matches exact search. No model call. |
 | `judy modes <set> --target a --target b [--router r]` | Compares retrieval modes query by query, with the oracle, the length breakdown and the router's cost. |

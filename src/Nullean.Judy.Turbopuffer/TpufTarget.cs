@@ -14,7 +14,7 @@ public sealed class TpufTarget(
 	string ns,
 	JsonNode template,
 	DocFields fields
-) : ISearchTarget, IDocLookup, IIndexInfo, IDocScoreBreakdown, IAnnRecall
+) : ISearchTarget, IDocLookup, IIndexInfo, IDocScoreBreakdown, IAnnRecall, ISchemaTunable
 {
 	private const int RrfK = 60;
 	private Task<JsonNode>? _metadata;
@@ -34,6 +34,99 @@ public sealed class TpufTarget(
 		var response = await client.QueryAsync(ns, body, cancellationToken).ConfigureAwait(false);
 		var hits = ToHits(Rows(response), request.Size);
 		return new SearchOutcome(hits, body.ToJsonString(), RankBy.Mode(body));
+	}
+
+	/// <summary>Whether disposing the target also disposes the client. A branch shares the client of the target it was made from, so it does not.</summary>
+	internal bool OwnsClient { get; init; } = true;
+
+	/// <summary>How often a branch is polled for the change to take effect. Tests shorten it.</summary>
+	internal TimeSpan SettlePoll { get; init; } = TimeSpan.FromSeconds(5);
+
+	/// <summary>Waits between polls. Tests replace it.</summary>
+	internal Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
+
+	/// <inheritdoc />
+	public string BranchNote =>
+		"A branch is an instant copy-on-write clone that Turbopuffer bills at a flat $0.032 plus its storage while it exists. judy deletes each branch when it has scored it.";
+
+	/// <inheritdoc />
+	public async Task<IReadOnlyDictionary<string, string>> CurrentSettingsAsync(IReadOnlyList<string> settings, CancellationToken cancellationToken)
+	{
+		var metadata = await MetadataAsync(cancellationToken).ConfigureAwait(false);
+		return settings.ToDictionary(k => k, k => TpufSchemaSettings.Current(metadata, k), StringComparer.Ordinal);
+	}
+
+	/// <inheritdoc />
+	public async Task<SchemaBranch> BranchWithAsync(
+		IReadOnlyDictionary<string, string> settings,
+		IReadOnlyList<SearchRequest> probes,
+		TimeSpan timeout,
+		CancellationToken cancellationToken
+	)
+	{
+		var branchNs = $"judy-tune-{Guid.NewGuid():N}"[..20];
+		await client.BranchAsync(ns, branchNs, cancellationToken).ConfigureAwait(false);
+		var branch = new TpufTarget(Name, client, branchNs, template, fields) { OwnsClient = false };
+
+		async ValueTask Delete()
+		{
+			// the branch is billed for its storage, so a failed cleanup is not swallowed: the message names the namespace to delete
+			try
+			{
+				await client.DeleteNamespaceAsync(branchNs, CancellationToken.None).ConfigureAwait(false);
+			}
+			catch (HttpRequestException e)
+			{
+				throw new HttpRequestException($"The branch '{branchNs}' was not deleted and is billed until you delete it: {e.Message}", e);
+			}
+		}
+
+		try
+		{
+			var metadata = await client.MetadataAsync(branchNs, cancellationToken).ConfigureAwait(false);
+			var before = await FingerprintAsync(branch, probes, cancellationToken).ConfigureAwait(false);
+			await client.SchemaAsync(branchNs, TpufSchemaSettings.Patch(metadata, settings), cancellationToken).ConfigureAwait(false);
+			var note = await TpufSchemaSettings.SettleAsync(
+				() => FingerprintAsync(branch, probes, cancellationToken),
+				before,
+				SettlePoll,
+				timeout,
+				stablePolls: 3,
+				Delay,
+				cancellationToken
+			).ConfigureAwait(false);
+			return new SchemaBranch(branch, note, Delete);
+		}
+		catch
+		{
+			await Delete().ConfigureAwait(false);
+			throw;
+		}
+	}
+
+	/// <inheritdoc />
+	public async Task ApplyAsync(IReadOnlyDictionary<string, string> settings, CancellationToken cancellationToken)
+	{
+		var metadata = await MetadataAsync(cancellationToken).ConfigureAwait(false);
+		await client.SchemaAsync(ns, TpufSchemaSettings.Patch(metadata, settings), cancellationToken).ConfigureAwait(false);
+		_metadata = null;
+	}
+
+	private static async Task<string> FingerprintAsync(TpufTarget target, IReadOnlyList<SearchRequest> probes, CancellationToken cancellationToken)
+	{
+		var parts = new List<string>();
+		foreach (var probe in probes)
+		{
+			var outcome = await target.SearchAsync(probe, cancellationToken).ConfigureAwait(false);
+			parts.Add(
+				string.Join(
+					",",
+					outcome.Hits.Select(h => h.Id + "@" + (h.Score is { } v ? v.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : ""))
+				)
+			);
+		}
+
+		return string.Join("|", parts);
 	}
 
 	/// <inheritdoc />
@@ -427,7 +520,8 @@ public sealed class TpufTarget(
 	/// <inheritdoc />
 	public ValueTask DisposeAsync()
 	{
-		client.Dispose();
+		if (OwnsClient)
+			client.Dispose();
 		return ValueTask.CompletedTask;
 	}
 }

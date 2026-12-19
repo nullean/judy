@@ -104,7 +104,7 @@ Query DSL. What differs:
 - **`judy why`** prints a per-clause score table and the query plan, since Turbopuffer has no explain tree. A fused request (`queries` with `rerank_by: ["RRF"]`)
   shows `weight / (rank constant + rank)` for each query. A vector request shows the negative distance. RRF fuses ranks, not scores. A page that is below the
   depth (`limit`) of every fused query scores zero: the fix is to retrieve it (deeper `limit`, a better query), not to reweight.
-- **`judy tune`** works unchanged: knobs are `{{params.x}}` in the template. A schema setting (stemming, tokenizer) is not a knob.
+- **`judy tune`** works unchanged: knobs are `{{params.x}}` in the template. For a schema setting (stemming, language, `k1`, `b`) declare `schema_knobs: {attribute.setting: [values]}` under the target and run `judy tune SET --target T --schema --dry-run`, then without `--dry-run`. judy scores each value on a branch of the namespace (a flat $0.032 each, deleted afterwards) and never changes the live index unless you add `--apply`. A branch takes seconds to minutes to rebuild, and a value whose branch did not visibly rebuild is not taken.
 - **`judy suggest`** works, and validates that a variant keeps a `rank_by` or `queries`.
 - **`judy recall TARGET`** measures how closely the approximate vector index matches exact search. It samples vectors stored in the namespace, so it describes
   the index and **not the judged queries**. Run it before blaming the model when a semantic target ranks badly: a recall near 1 means the index is faithful and
