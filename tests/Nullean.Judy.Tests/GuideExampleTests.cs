@@ -327,6 +327,8 @@ public class GuideExampleTests
 		public void Say(string text) => inner.Say(text);
 		public void Panel(string title, string body) => inner.Panel(title, body);
 		public void Warn(string text) => inner.Warn(text);
+		public int Resets { get; private set; }
+		public void Reset() => Resets++;
 		public void Hint(string text) => inner.Hint(text);
 		public void Table(IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows) => inner.Table(headers, rows);
 		public Task<string> AskAsync(string question, string? fallback, CancellationToken cancellationToken, Func<string, Task<string?>>? validate = null) =>
@@ -445,5 +447,26 @@ public class GuideExampleTests
 		ExampleReasons.Compose(good: true, [], "  ").Should().Be((null, false));
 		ExampleReasons.Compose(good: true, [1], null).Intent.Should().Be("The best result should be near the top.");
 		ExampleReasons.Menu(good: true).Should().HaveCount(5).And.Subject.Last().Label.Should().Be("Something else");
+	}
+
+	[Test]
+	public async Task Each_example_after_the_first_starts_at_the_top_with_the_locked_in_answers_above()
+	{
+		using var p = new Project(_ => Docs(3));
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("1\n1\n\n")), Look("b"), PickRow(0));
+
+		await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
+
+		ui.Resets.Should().Be(3, "examples 2, 3 and 4 each start on a clean screen");
+		var shown = p.Out.ToString();
+		shown.Should().Contain("Example 2 of 4").And.Contain("locked in").And.Contain("good");
+	}
+
+	[Test]
+	public void An_empty_query_in_look_mode_skips_on_Enter()
+	{
+		var model = new ExplorerModel(10, lookOnly: true);
+
+		model.OnKey(new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)).Should().Be(ExplorerAction.Skip);
 	}
 }

@@ -179,7 +179,7 @@ public class ExplorerModelTests
 	public void In_look_mode_Enter_says_the_person_has_seen_enough_and_Tab_does_not_move_to_the_rows()
 	{
 		var model = new ExplorerModel(10, lookOnly: true);
-		model.OnKey(K(ConsoleKey.Enter, '\r')).Should().Be(ExplorerAction.None, "there is no query yet");
+		model.OnKey(K(ConsoleKey.Enter, '\r')).Should().Be(ExplorerAction.Skip, "there is no query yet");
 		model.OnKey(Ch('b'));
 		model.SetHits(Hits(3), exhausted: true);
 

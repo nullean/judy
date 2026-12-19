@@ -624,8 +624,26 @@ internal sealed partial class JudyCli
 				"You do not need to know the best answer. A reason such as \"it matches a word, not what I meant\" is enough. " +
 				"The judge model later follows your reasons when it grades the other results."
 		);
+		var number = 0;
 		foreach (var (kind, prompt, prefix) in ExampleKinds)
 		{
+			number++;
+			if (number > 1 && ui.Interactive)
+			{
+				// start each example at the top, with what is already locked in above it
+				ui.Reset();
+				ui.Heading($"Example {number} of {ExampleKinds.Length}");
+				if (picks.Count > 0)
+					ui.Table(
+						["locked in", "page", "best result", "why"],
+						[
+							.. picks.Select(
+								x => (IReadOnlyList<string>)[x.Query, x.Verdict ?? "", x.Id ?? "", x.Why is { Length: > 60 } w ? w[..59] + "…" : x.Why ?? ""]
+							),
+						]
+					);
+			}
+
 			var targetParams = config.Target(spec).Params;
 			var prefixSearch = prefix ? (target as IPrefixSearch)?.PrefixSearch : null;
 			var usePrefix = prefixSearch is not null;

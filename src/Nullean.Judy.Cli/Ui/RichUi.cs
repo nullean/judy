@@ -71,7 +71,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		while (true)
 		{
 			var prompt = new TextPrompt<string>("[bold]" + Markup.Escape(question) + "[/]").AllowEmpty();
-			if (fallback is not null)
+			if (!string.IsNullOrEmpty(fallback))
 				prompt.DefaultValue(fallback).ShowDefaultValue();
 			var answer = (await prompt.ShowAsync(console, cancellationToken).ConfigureAwait(false)).Trim();
 			var value = answer.Length == 0 ? fallback ?? "" : answer;
@@ -142,6 +142,9 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		await console.Status().StartAsync(Markup.Escape(what), async _ => result = await work().ConfigureAwait(false)).ConfigureAwait(false);
 		return result;
 	}
+
+	/// <inheritdoc />
+	public void Reset() => console.Clear(true);
 
 	/// <inheritdoc />
 	public Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken)
@@ -222,7 +225,17 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 			var keys = frozen
 				? ""
 				: !request.PickMode
-					? string.Join("   ", Key("type", "to search"), Key("←/→", "page"), Key("Enter", "judge these results", "green"), Key("Esc", "skip", "red"))
+					? string.Join(
+						"   ",
+						Key("type", "to search"),
+						Key("←/→", "page"),
+						Key(
+							"Enter",
+							model.Query.Trim().Length == 0 ? "skip this example" : "judge these results",
+							model.Query.Trim().Length == 0 ? "grey" : "green"
+						),
+						Key("Esc", "skip", "red")
+					)
 					: string.Join("   ", Key("↑/↓", "move"), Key("←/→", "page"), Key("Enter", "pick", "green"), Key("Esc", "none of these", "red"));
 			return new Rows(head, query, new Text(""), model.Hits.Count > 0 ? table : new Text(""), new Markup(line), new Markup(keys));
 		}

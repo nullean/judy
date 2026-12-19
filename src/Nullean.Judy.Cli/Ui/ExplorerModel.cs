@@ -128,7 +128,7 @@ internal sealed class ExplorerModel(int pageSize, bool lookOnly = false, bool fi
 				return ExplorerAction.None;
 			case ConsoleKey.Enter:
 				if (lookOnly)
-					return Query.Trim().Length > 0 ? ExplorerAction.Done : ExplorerAction.None;
+					return Query.Trim().Length > 0 ? ExplorerAction.Done : ExplorerAction.Skip;
 				if (Focus == ExplorerFocus.Query)
 				{
 					// Enter in the query box locks the query and moves to the rows

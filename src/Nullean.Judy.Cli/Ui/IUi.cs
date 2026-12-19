@@ -100,6 +100,9 @@ internal interface IUi
 	/// </summary>
 	Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken);
 
+	/// <summary>Clears the screen so the next question starts at the top. The plain form does nothing, so a log or a pipe keeps every line.</summary>
+	void Reset();
+
 	/// <summary>Runs work that takes a while, such as a search or a model call, and shows that it is running.</summary>
 	Task<T> WorkAsync<T>(string what, Func<Task<T>> work);
 }
