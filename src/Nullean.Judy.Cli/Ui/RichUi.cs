@@ -10,6 +10,21 @@ namespace Nullean.Judy.Cli.Ui;
 /// </summary>
 internal sealed class RichUi(IAnsiConsole console) : IUi
 {
+	static RichUi() =>
+		// Ctrl+C always quits, wherever the person is: show the cursor again, which a live display hides, and exit with the signal's code
+		Console.CancelKeyPress += (_, e) =>
+		{
+			e.Cancel = true;
+			Quit();
+		};
+
+	private static void Quit()
+	{
+		Console.Out.Write("\e[?25h\n");
+		Console.Out.Flush();
+		Environment.Exit(130);
+	}
+
 	/// <inheritdoc />
 	public bool Interactive => true;
 
@@ -251,6 +266,8 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 						var key = console.Input.ReadKey(true);
 						if (key is null)
 							break;
+						if (key.Value.KeyChar == '\u0003' || (key.Value.Key == ConsoleKey.C && key.Value.Modifiers.HasFlag(ConsoleModifiers.Control)))
+							Quit();
 						var action = model.OnKey(key.Value);
 						redraw = true;
 						if (action is ExplorerAction.Pick or ExplorerAction.Skip or ExplorerAction.Done)
