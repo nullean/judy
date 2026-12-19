@@ -2380,10 +2380,15 @@ internal sealed partial class JudyCli(
 		string[]? targets,
 		int pool,
 		bool noCheck,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		string? why = null,
+		bool first = false,
+		string[]? tags = null
 	) =>
 		await Guard(async () =>
 		{
+			if ((why is not null || first) && (match is null || match.Length == 0))
+				throw new FormatException("--why and --first describe the page that is right, so they need --match.");
 			var text = string.Join(' ', query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 			if (text.Length is 0 or > QueryLog.MaxLength)
 				throw new FormatException($"A query is 1 to {QueryLog.MaxLength} characters.");
@@ -2423,16 +2428,26 @@ internal sealed partial class JudyCli(
 					);
 			}
 
-			var added = new JudgedQuery { Id = id ?? text, Q = text, Ratings = [.. ids.Select(i => new KeyValuePair<string, int>(i, 3))], };
+			var added = new JudgedQuery
+			{
+				Id = id ?? text,
+				Q = text,
+				Intent = string.IsNullOrWhiteSpace(why) ? null : why.Trim(),
+				RequiredRank = first ? 1 : null,
+				Tags = tags ?? [],
+				Ratings = [.. ids.Select(i => new KeyValuePair<string, int>(i, 3))],
+			};
 			// the query is already there with no rated page, as a first `add` without --match leaves it: --match now rates it
 			var existing = set.Queries.FirstOrDefault(q => string.Equals(q.Q, text, StringComparison.OrdinalIgnoreCase) && q.Ratings.Count == 0);
 			if (existing is not null && ids.Count == 0)
 				throw new FormatException($"The set already has \"{text}\" with no rated page. Name the page with --match <id>, or run judy judge on it.");
-			var updated = existing is not null ? SetAppender.Rate(File.ReadAllText(file), existing.Id, ids) : SetAppender.Append(File.ReadAllText(file), added);
+			var updated = existing is not null
+				? SetAppender.Rate(File.ReadAllText(file), existing.Id, ids, why, first ? 1 : null, tags)
+				: SetAppender.Append(File.ReadAllText(file), added);
 			Write(file, updated);
 			output.WriteLine(
 				$"{Relative(file)}: " + (existing is not null ? "rated" : "added") + $" \"{text}\"" +
-					(ids.Count > 0 ? $" with {string.Join(", ", ids)} rated 3" : ", with no rated page yet")
+					(ids.Count > 0 ? $" with {string.Join(", ", ids)} rated 3" : ", with no rated page yet") + (first ? ", which must be first" : "")
 			);
 
 			if (ids.Count > 0)

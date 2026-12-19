@@ -152,6 +152,8 @@ judy add "bulk api" --set contributed-queries --match /docs/api/bulk            
 | `--target <name>` | **repeatable.** With no `--match`: the targets to search (default the ones the set's gates name, else all) |
 | `--pool <n>` | with no `--match`: how many results of each target to list (default 5) |
 | `--no-check` | add the ids without looking them up |
+| `--why <text>` | with `--match`: why the page is right. It becomes the query's `intent`, which the LLM judge reads. An existing intent keeps its text and gains the reason as a new sentence |
+| `--first` | with `--match`: the page must be the first result. Sets `required_rank: 1` |
 | `--config <file>` | the configuration file |
 
 **The page is known.** `--match` writes the query with its page rated 3. The check needs a target that can look a page up by id

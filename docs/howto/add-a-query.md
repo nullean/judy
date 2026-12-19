@@ -61,6 +61,16 @@ Read the list and choose. If one page is right, rate it. The query is already in
 judy add "how do I rotate an api key" --set contributed-queries --match /docs/security/api-keys
 ```
 
+To record why the page is right, add `--why`. Add `--first` when it must be the first result:
+
+```sh
+judy add "b" --set contributed-queries --match /docs/api/bulk \
+  --why "Elasticsearch is the most installed product, so its bulk API is what most people mean" --first
+```
+
+`--why` becomes the query's `intent`, which the LLM judge reads for every page it grades for that query. When the query already has an
+intent, judy adds the reason as a new sentence. `--first` sets `required_rank: 1`. Both need `--match`.
+
 `--match` always rates a page 3, so use it only for a page that answers the query. A page that answers it only in part is a 1: change the number in the file by hand. If none is clearly right, leave the query unrated rather than pick the nearest page. Or, if none is clearly right, or the list is long, have a model grade the pool. Count the calls first. A person must review the grades,
 because a model grade does not count until a person approves it:
 

@@ -43,7 +43,10 @@ judy measures a search against judged queries and shows what to fix. Follow the 
 `judy add "QUERY" --set SET` adds one query and extends the file as text, so comments stay. Never edit the set's YAML by hand for this.
 
 - **The page is known:** add `--match PAGE_ID` (repeatable). judy looks the id up in the index first and refuses one that is not there, so
-  nothing is written for a typo. The page is rated 3.
+  nothing is written for a typo. The page is rated 3. When the person says why it is right, add `--why "REASON"`: it becomes the query's
+  intent, which the judge reads. Add `--first` when it must be the first result (`required_rank: 1`). A person's own pick needs no
+  approval: it is a rating they made, not a model grade. `judy guide` asks for four such examples (a letter, the start of a word, a real
+  term, a description) right after it connects.
 - **The page is unknown:** leave `--match` out. judy writes the query with no rated page, searches every target and lists the pooled
   results with each target's rank. Say that the list holds only what the targets return: a right page that none retrieves is not in it.
   Rate the right page with `judy add "QUERY" --set SET --match ID`, or have a model grade the pool with `judy judge SET --pool --query ID

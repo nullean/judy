@@ -11,6 +11,7 @@ using Nullean.Judy.Elasticsearch;
 using Nullean.Judy.Import;
 using Nullean.Judy.Judging;
 using Nullean.Judy.Model;
+using Nullean.Judy.Running;
 using Nullean.Judy.Yaml;
 
 namespace Nullean.Judy.Cli;
@@ -577,7 +578,211 @@ internal sealed partial class JudyCli
 
 	// ------------------------------------------------------------ queries
 
-	private async Task<bool> GuideQueriesAsync(IUi ui, string folder, CancellationToken cancellationToken)
+	internal async Task<bool> GuideQueriesAsync(IUi ui, string folder, CancellationToken cancellationToken)
+	{
+		var picks = await GuideExamplesAsync(ui, folder, cancellationToken).ConfigureAwait(false);
+		var sourced = await GuideQueriesFromSourceAsync(ui, folder, cancellationToken).ConfigureAwait(false);
+		var written = picks.Count > 0 && await WriteExamplesAsync(ui, picks, folder, cancellationToken).ConfigureAwait(false);
+		return sourced || written;
+	}
+
+	/// <summary>A query a person gave as an example, the document they say should be first, and why.</summary>
+	internal sealed record ExamplePick(string Query, string Id, string? Why, bool First);
+
+	private static readonly (string Kind, string Prompt)[] ExampleKinds =
+	[
+		("a single letter", "A single letter someone types first, such as b (Enter to skip):"),
+		("the start of a word", "The first letters of a word, such as bulk ind (Enter to skip):"),
+		("a word that exists in your documents", "A word or name your documents contain (Enter to skip):"),
+		("a description without the exact words", "How someone describes what they want, in their own words (Enter to skip):"),
+	];
+
+	private const int ExamplePool = 30;
+	private const int ExamplePageSize = 10;
+
+	/// <summary>
+	/// Asks for a few example queries, shows what the search returns for each, and asks which document should be first and why. Each
+	/// answer is a person's judgement: it becomes a rating of 3, the query's intent and a required rank of 1, so it anchors the scores
+	/// and tells the LLM judge what a good result is. Writes nothing itself, and returns the picks for <see cref="WriteExamplesAsync"/>.
+	/// </summary>
+	internal async Task<List<ExamplePick>> GuideExamplesAsync(IUi ui, string folder, CancellationToken cancellationToken)
+	{
+		List<ExamplePick> picks = [];
+		var configFile = Path.Combine(folder, "judy.yaml");
+		if (!File.Exists(configFile))
+			return picks;
+		var config = JudyConfig.Load(configFile);
+		var spec = config.Targets.Values.FirstOrDefault(t => t.Kind != "run")?.Name;
+		if (spec is null)
+			return picks;
+		await using var target = _createTarget(config, config.Target(spec));
+
+		ui.Say(
+			"You know some searches that should find a particular document. Four examples teach judy what a good result is for your search: " +
+				"you type a query, see what comes back, and say which document should be first and why. I record it as a rating you made yourself, so " +
+				"it counts as ground truth and the judge model is not asked about that document."
+		);
+		foreach (var (kind, prompt) in ExampleKinds)
+		{
+			var query = (await ui.AskAsync(prompt, "", cancellationToken).ConfigureAwait(false)).Trim();
+			if (query.Length == 0)
+				continue;
+			if (picks.Any(p => string.Equals(p.Query, query, StringComparison.OrdinalIgnoreCase)))
+			{
+				ui.Warn($"You already gave \"{query}\".");
+				continue;
+			}
+
+			IReadOnlyList<Hit> hits;
+			try
+			{
+				hits = (await target.SearchAsync(new SearchRequest(query, ExamplePool, config.Target(spec).Params), cancellationToken).ConfigureAwait(
+					false
+				)).Hits;
+			}
+			catch (Exception e) when (e is not OperationCanceledException)
+			{
+				ui.Warn($"The search for \"{query}\" failed: {e.Message}");
+				continue;
+			}
+
+			var id = await PickDocumentAsync(ui, kind, query, hits, target as IDocLookup, config, cancellationToken).ConfigureAwait(false);
+			if (id is null)
+				continue;
+			var why = (await ui.AskAsync(
+				"Why is that the right first result? A few words help the judge; Enter to skip:",
+				"",
+				cancellationToken
+			).ConfigureAwait(false)).Trim();
+			var first = await ui.ConfirmAsync("Must it be the first result?", true, cancellationToken).ConfigureAwait(false);
+			picks.Add(new ExamplePick(query, id, why.Length == 0 ? null : why, first));
+		}
+
+		return picks;
+	}
+
+	/// <summary>Shows the hits ten at a time and asks which one is right. Returns its id, or null when the person has no preference.</summary>
+	private static async Task<string?> PickDocumentAsync(
+		IUi ui,
+		string kind,
+		string query,
+		IReadOnlyList<Hit> hits,
+		IDocLookup? lookup,
+		JudyConfig config,
+		CancellationToken cancellationToken
+	)
+	{
+		var pages = Math.Max(1, (hits.Count + ExamplePageSize - 1) / ExamplePageSize);
+		var page = 0;
+		if (hits.Count == 0)
+			ui.Warn(
+				$"Nothing came back for \"{query}\" ({kind}). The starter request matches whole words, so a letter or the start of a word often finds nothing. " +
+					"That is worth recording: name the document that should come back and judy will show the miss."
+			);
+		while (true)
+		{
+			if (hits.Count > 0)
+			{
+				var from = page * ExamplePageSize;
+				ui.Table(
+					["#", "id", "title"],
+					[
+						.. hits
+							.Skip(from)
+							.Take(ExamplePageSize)
+							.Select((h, i) => (IReadOnlyList<string>)[(from + i + 1).ToString(CultureInfo.InvariantCulture), h.Id, Snippet(h)])
+					]
+				);
+			}
+
+			var prompt = hits.Count == 0
+				? $"The id of the document that should come back for \"{query}\", or Enter for none:"
+				: $"Which should be first for \"{query}\"? A number, id <value> for another document, {(pages > 1 ? $"n or p for another page ({page + 1} of {pages}), " : "")}or Enter for none:";
+			var answer = (await ui.AskAsync(prompt, "", cancellationToken).ConfigureAwait(false)).Trim();
+			if (answer.Length == 0)
+				return null;
+			if (hits.Count > 0 && answer.Equals("n", StringComparison.OrdinalIgnoreCase))
+			{
+				page = Math.Min(pages - 1, page + 1);
+				continue;
+			}
+
+			if (hits.Count > 0 && answer.Equals("p", StringComparison.OrdinalIgnoreCase))
+			{
+				page = Math.Max(0, page - 1);
+				continue;
+			}
+
+			if (int.TryParse(answer, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number >= 1 && number <= hits.Count)
+				return config.Normalizer.Normalize(hits[number - 1].Id);
+			var named = answer.StartsWith("id ", StringComparison.OrdinalIgnoreCase) ? answer[3..].Trim() : hits.Count == 0 ? answer : "";
+			if (named.Length == 0)
+			{
+				ui.Warn("Type a row number, id <value>, n or p, or press Enter.");
+				continue;
+			}
+
+			var normalized = config.Normalizer.Normalize(named);
+			if (lookup is not null)
+			{
+				var found = await lookup.LookupAsync([normalized], cancellationToken).ConfigureAwait(false);
+				if (!found.Any(h => config.Normalizer.Normalize(h.Id) == normalized))
+				{
+					ui.Warn($"No document has the id {named}. Check the {config.Docs.Id} field.");
+					continue;
+				}
+			}
+
+			return normalized;
+		}
+	}
+
+	private static string Snippet(Hit hit)
+	{
+		var text = !string.IsNullOrWhiteSpace(hit.Title) ? hit.Title : hit.Text ?? "";
+		text = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+		return text.Length <= 70 ? text : text[..67] + "...";
+	}
+
+	/// <summary>Writes the picks into the set as queries rated 3, with the reason as intent and the tag <c>bootstrap</c>. Creates the set when there is none.</summary>
+	internal async Task<bool> WriteExamplesAsync(IUi ui, IReadOnlyList<ExamplePick> picks, string folder, CancellationToken cancellationToken)
+	{
+		var state = GuideState.Load(folder);
+		var set = state.Index is { Length: > 0 } i ? Importers.FileStem(i) : "queries";
+		var path = Path.Combine(folder, set + ".judgements.yaml");
+		if (!File.Exists(path))
+			Write(path, new JudgementSet { Name = set, K = 10, Queries = [] }.ToYaml());
+		var written = 0;
+		foreach (var pick in picks)
+		{
+			if (
+				await AddAsync(
+					pick.Query,
+					path,
+					[pick.Id],
+					null,
+					Path.Combine(folder, "judy.yaml"),
+					null,
+					5,
+					true,
+					cancellationToken,
+					pick.Why,
+					pick.First,
+					["bootstrap"]
+				).ConfigureAwait(false) == ExitCode.Ok
+			)
+				written++;
+		}
+
+		if (written > 0)
+			ui.Say(
+				$"Recorded {written} of your examples in {Relative(path)}, tagged bootstrap. They anchor the scores. They are also the searches you had in mind, " +
+					"so add queries from elsewhere (a search log, or a model) before you trust a number."
+			);
+		return written > 0;
+	}
+
+	private async Task<bool> GuideQueriesFromSourceAsync(IUi ui, string folder, CancellationToken cancellationToken)
 	{
 		var state = GuideState.Load(folder);
 		ui.Say("A query is something a person types. I need some, so I can tell whether a change helps.");

@@ -10,6 +10,18 @@ Use it when you have an index and no queries, no `judy.yaml`, or a project you s
 judy guide
 ```
 
+## The short version
+
+1. `judy guide` connects to your index and asks for a few example searches: a letter, the start of a word, a real term and a description.
+   For each one you say which document should come first and why.
+2. It adds queries from a search log, a model or your own typing, so the set is more than your own examples.
+3. A model grades the other pages. You approve a sample. Your own picks always count first.
+4. `judy improve --run` says what to change next. `judy why` and `judy diagnose` explain a miss. `judy tune`, `judy suggest` and
+   `judy experiment` try a change. `judy compare` shows whether it helped.
+
+An agent with no person at the keyboard skips the guide: `judy init`, `judy import queries LOG`,
+`judy add QUERY --set SET --match ID --why "..." --first`, then `judy improve --run`.
+
 ## What happens
 
 ```mermaid
@@ -55,7 +67,37 @@ sends it. The question names nothing of your project. If the docs are down, judy
 
 ### 2. Queries
 
-A [query](../concepts/judgements.md) is what a person types. judy needs some, to tell whether a change helps. It offers three sources:
+A [query](../concepts/judgements.md) is what a person types. judy needs some, to tell whether a change helps.
+
+**Your examples come first.** You usually know a few searches that should find a particular document. judy asks for four, and you can skip
+any of them:
+
+| It asks for | Example |
+|---|---|
+| a single letter | `b` |
+| the start of a word | `bulk ind` |
+| a word or name your documents contain | `elasticsearch` |
+| a description in your own words | `how do I load many documents at once` |
+
+For each, judy runs the search and shows ten results at a time. You answer with a row number, `n` or `p` for another page, or
+`id <value>` for a document that is not in the list. A document that the search did not return at all is a useful answer: it records
+a miss. Then judy asks why that document is right, and whether it must be the first result.
+
+judy writes each example into the set with the tag `bootstrap`:
+
+- The document gets a rating of **3** that you made yourself. A person's rating always counts first, so the judge model is never asked
+  about that document.
+- Your reason becomes the query's **intent**. The judge model reads it for every other document it grades for this query.
+- "Must be first" sets the query's **required rank** to 1, so the report says whether the first result is the one you named.
+
+These queries are the searches you already had in mind, and the search is probably tuned to them. They anchor the scores, but
+they do not make a test set. Add queries from a log or a model too, before you trust a number.
+
+A single letter or the start of a word finds nothing in the starter request, because it matches whole words. judy says so, and you can
+still name the document that should come back. The report then shows the miss. Prefix matching is a change to the request, which
+`judy suggest` or a hand edit can make.
+
+After your examples, judy offers three sources for more queries:
 
 - **A model writes them** from a sample of your documents. Fast, a little artificial. judy shows the number of model calls first.
 - **Your search log.** The best source. See [Start from your query log](../howto/query-log.md).
