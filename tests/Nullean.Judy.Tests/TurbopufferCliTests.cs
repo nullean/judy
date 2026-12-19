@@ -207,7 +207,8 @@ public class TurbopufferCliTests
 			null,
 			false,
 			1,
-			CancellationToken.None
+			CancellationToken.None,
+			noJudge: true
 		);
 
 	[Test]

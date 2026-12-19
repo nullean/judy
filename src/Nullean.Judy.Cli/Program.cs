@@ -569,12 +569,12 @@ namespace Nullean.Judy.Cli
 				.ConfigureAwait(false);
 
 		/// <summary>
-		/// Have an LLM propose variants of a dsl or esql target's template, or of the template derived from a builder's request, run each against the set and compare it with the
+		/// Have an LLM propose variants of a dsl, esql or tpuf target's template, or of the template derived from a builder's request, run each against the set and compare it with the
 		/// current one. The model only sees queries outside the holdout, so the holdout shows whether a gain carries over.
 		/// Variants are written next to the set; nothing in your configuration changes.
 		/// </summary>
 		/// <param name="set">The judgement set.</param>
-		/// <param name="target">A dsl, esql or builder target.</param>
+		/// <param name="target">A dsl, esql, tpuf or builder target.</param>
 		/// <param name="config">The configuration file. Defaults to judy.yaml in the current folder.</param>
 		/// <param name="variants">How many variants to ask for.</param>
 		/// <param name="maxQueries">How many of the worst training queries the model sees.</param>
@@ -586,6 +586,8 @@ namespace Nullean.Judy.Cli
 		/// <param name="dryRun">Say what would be sent, and send nothing.</param>
 		/// <param name="concurrency">How many queries run at once.</param>
 		/// <param name="noIndexInfo">Do not send the index mapping and settings to the model.</param>
+		/// <param name="noJudge">Do not have the judge label the pages a variant returns that no one has judged. Without labels a variant is marked down for finding them.</param>
+		/// <param name="maxCalls">With the judge on: the most model calls it may make to label those pages.</param>
 		public static async Task<int> Suggest(
 			[Argument] string set,
 			string target,
@@ -599,7 +601,9 @@ namespace Nullean.Judy.Cli
 			string? output = null,
 			bool dryRun = false,
 			int concurrency = 4,
-			bool noIndexInfo = false
+			bool noIndexInfo = false,
+			bool noJudge = false,
+			int maxCalls = 200
 		) =>
 			await Cli()
 				.SuggestAsync(
@@ -616,7 +620,9 @@ namespace Nullean.Judy.Cli
 					dryRun,
 					concurrency,
 					CancellationToken.None,
-					noIndexInfo
+					noIndexInfo,
+					noJudge,
+					maxCalls
 				)
 				.ConfigureAwait(false);
 

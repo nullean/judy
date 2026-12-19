@@ -2682,7 +2682,9 @@ internal sealed partial class JudyCli(
 		bool dryRun,
 		int concurrency,
 		CancellationToken cancellationToken,
-		bool noIndexInfo = false
+		bool noIndexInfo = false,
+		bool noJudge = false,
+		int maxCalls = 200
 	) =>
 		await Guard(async () =>
 		{
@@ -2768,11 +2770,8 @@ internal sealed partial class JudyCli(
 				throw new InvalidOperationException($"The model proposed no variant that could be run. Its answer is in {saved}.");
 			}
 
-			output.WriteLine(
-				$"{name} on {targetConfig.Name}: {baseline.Data.Scorecard.GetValueOrDefault(name):0.000}; model {chat.Model} saw {failures.Count} of {train.Count} training queries; holdout {held.Count} queries"
-			);
-			output.WriteLine();
-			output.WriteLine($"{"variant",-28} {"train",-22} {"holdout",-22} verdict");
+			// every variant runs first. A variant that finds pages nobody judged would be marked down for them, so those pages are labelled before anything is compared.
+			List<(Variant Variant, string File, Executed Run)> candidates = [];
 			foreach (var variant in proposed.Take(variants))
 			{
 				var file = Path.Combine(directory, $"{stem}.{variant.Name}{(kind == "esql" ? ".esql" : ".json")}");
@@ -2781,6 +2780,72 @@ internal sealed partial class JudyCli(
 				var run = await ExecuteOnAsync(config, set, cache, candidate, targetConfig.Params, "all", null, concurrency, cancellationToken).ConfigureAwait(
 					false
 				);
+				candidates.Add((variant, file, run));
+			}
+
+			if (!noJudge && candidates.Any(c => c.Run.Data.Errors == 0))
+			{
+				var labelled = await LabelNewPagesAsync(
+					config,
+					set,
+					setPath,
+					cache,
+					[baseline.Run, .. candidates.Where(c => c.Run.Data.Errors == 0).Select(c => c.Run.Run)],
+					provider,
+					model,
+					maxCalls,
+					concurrency,
+					cancellationToken
+				).ConfigureAwait(false);
+				if (labelled > 0)
+				{
+					// score everything again, now that the new pages have labels
+					baseline = await ExecuteOnAsync(
+						config,
+						set,
+						cache,
+						target,
+						targetConfig.Params,
+						"all",
+						null,
+						concurrency,
+						cancellationToken
+					).ConfigureAwait(false);
+					for (var i = 0; i < candidates.Count; i++)
+					{
+						if (candidates[i].Run.Data.Errors > 0)
+							continue;
+						await using var again = _createVariant(
+							config,
+							variantConfig,
+							targetConfig.Name + "+" + candidates[i].Variant.Name,
+							candidates[i].Variant.Template
+						);
+						candidates[i] = candidates[i] with
+						{
+							Run = await ExecuteOnAsync(
+								config,
+								set,
+								cache,
+								again,
+								targetConfig.Params,
+								"all",
+								null,
+								concurrency,
+								cancellationToken
+							).ConfigureAwait(false),
+						};
+					}
+				}
+			}
+
+			output.WriteLine(
+				$"{name} on {targetConfig.Name}: {baseline.Data.Scorecard.GetValueOrDefault(name):0.000}; model {chat.Model} saw {failures.Count} of {train.Count} training queries; holdout {held.Count} queries"
+			);
+			output.WriteLine();
+			output.WriteLine($"{"variant",-28} {"train",-22} {"holdout",-22} verdict");
+			foreach (var (variant, file, run) in candidates)
+			{
 				if (run.Data.Errors > 0)
 				{
 					output.WriteLine(
@@ -2806,6 +2871,48 @@ internal sealed partial class JudyCli(
 			);
 			return ExitCode.Ok;
 		}).ConfigureAwait(false);
+
+	/// <summary>
+	/// Has the judge label the pages the runs returned that nobody has judged, then saves the labels. A variant that finds a relevant page no one labelled
+	/// would otherwise score that page as not relevant and look worse than the request it improves. Returns how many pages it labelled.
+	/// </summary>
+	private async Task<int> LabelNewPagesAsync(
+		JudyConfig config,
+		JudgementSet set,
+		string setPath,
+		JudgeCache cache,
+		IReadOnlyList<RunResult> runs,
+		string? provider,
+		string? model,
+		int maxCalls,
+		int concurrency,
+		CancellationToken cancellationToken
+	)
+	{
+		var judge = _createJudge(config, provider, model);
+		var report = await JudgeRunner.RunAsync(
+			set,
+			Pooling.Merge(runs),
+			config.Normalizer,
+			cache,
+			judge,
+			maxCalls,
+			false,
+			Math.Min(concurrency, 4),
+			cancellationToken
+		).ConfigureAwait(false);
+		if (report.Planned == 0)
+			return 0;
+		cache.Save(JudgeCache.PathFor(set.SourcePath ?? setPath));
+		output.WriteLine(
+			$"{judge.Model} labelled {report.Labelled} of {report.Planned} pages the variants returned that no one had judged, so a variant is not marked down for finding them (--no-judge skips this)"
+		);
+		foreach (var failure in report.Failures)
+			error.WriteLine("failed: " + failure);
+		if (report.OverBudget > 0)
+			output.WriteLine($"{report.OverBudget} queries were left unlabelled because --max-calls {maxCalls} was reached.");
+		return report.Labelled;
+	}
 
 	/// <summary>A value is taken only when its gain on the training queries has a paired-test p below this.</summary>
 	private const double TuneSignificance = 0.10;
