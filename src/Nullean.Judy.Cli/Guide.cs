@@ -758,7 +758,9 @@ internal sealed partial class JudyCli
 
 			if (int.TryParse(answer, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number >= 1 && number <= hits.Count)
 				return config.Normalizer.Normalize(hits[number - 1].Id);
-			var named = answer.StartsWith("id ", StringComparison.OrdinalIgnoreCase) ? answer[3..].Trim() : hits.Count == 0 ? answer : "";
+			// "id 98" names a document. A bare answer that is not a row may still be an id, so it is looked up before it is refused
+			var explicitId = answer.StartsWith("id ", StringComparison.OrdinalIgnoreCase);
+			var named = explicitId ? answer[3..].Trim() : answer.Any(char.IsWhiteSpace) ? "" : answer;
 			if (named.Length == 0)
 			{
 				ui.Warn("Type a row number, id <value>, n or p, or press Enter.");
@@ -771,7 +773,11 @@ internal sealed partial class JudyCli
 				var found = await lookup.LookupAsync([normalized], cancellationToken).ConfigureAwait(false);
 				if (!found.Any(h => config.Normalizer.Normalize(h.Id) == normalized))
 				{
-					ui.Warn($"No document has the id {named}. Check the {config.Docs.Id} field.");
+					ui.Warn(
+						explicitId || hits.Count == 0
+							? $"No document has the id {named}. Check the {config.Docs.Id} field."
+							: "Type a row number, id <value>, n or p, or press Enter."
+					);
 					continue;
 				}
 			}

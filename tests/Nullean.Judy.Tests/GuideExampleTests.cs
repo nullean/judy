@@ -132,6 +132,17 @@ public class GuideExampleTests
 	}
 
 	[Test]
+	public async Task A_bare_id_outside_the_rows_is_taken_when_the_document_exists_and_a_reason_typed_there_is_refused()
+	{
+		using var p = new Project(_ => Docs(3), "98");
+
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n98 it starts with b\n98\n\ny\n"), p.Dir, CancellationToken.None);
+
+		picks.Single().Id.Should().Be("98");
+		p.Out.ToString().Should().Contain("Type a row number");
+	}
+
+	[Test]
 	public async Task A_query_that_finds_nothing_still_records_the_document_it_should_find()
 	{
 		using var p = new Project(_ => [], "bulk-api");
