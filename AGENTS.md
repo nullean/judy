@@ -70,6 +70,10 @@ signed, with a warning. The `tap` job then writes `Formula/judy.rb` to `nullean/
 build. **To prove the secrets before a release,** run CI by hand (Actions, CI, Run workflow, `release_dry_run`): it builds, signs and notarizes the
 archives for every RID and prints `SHA256SUMS` and the formula, and publishes nothing.
 
+**Linux packages.** A release also attaches a `.deb` and an `.rpm` for linux-x64 and linux-arm64, built with nfpm (pinned and checksum-verified in
+`ci.yml`) from the same archives. CI installs the x64 deb and runs it, and installs the x64 rpm in a Fedora container. The packages are not signed
+and there is no apt or yum repository yet, so an rpm installs with `dnf install ./judy-*.rpm`: plain `rpm -i` refuses an unsigned package.
+
 Packages: `Nullean.Judy`, `Nullean.Judy.Elasticsearch`, `Nullean.Judy.Turbopuffer`, and the `judy` tool (`Nullean.Judy.Cli`): one native AOT package per
 RID, a root package and a portable `any` fallback. The nuget.org trusted publishing policy names `ci.yml` and the `release`
 environment. Never publish a release (or the draft) without the owner's approval.
