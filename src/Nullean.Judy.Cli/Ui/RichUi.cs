@@ -165,7 +165,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	/// <inheritdoc />
 	public async Task<ExplorerOutcome?> ExploreAsync(ExplorerRequest request, CancellationToken cancellationToken)
 	{
-		var model = new ExplorerModel(request.PageSize, lookOnly: !request.PickMode);
+		var model = new ExplorerModel(request.PageSize, lookOnly: !request.PickMode, fixedQuery: request.PickMode);
 		var pool = request.InitialPool;
 		var status = "Type to search.";
 		var version = 0;
@@ -223,15 +223,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 				? ""
 				: !request.PickMode
 					? string.Join("   ", Key("type", "to search"), Key("←/→", "page"), Key("Enter", "judge these results", "green"), Key("Esc", "skip", "red"))
-					: model.Focus == ExplorerFocus.Query
-						? string.Join("   ", Key("type", "to search"), Key("Tab", "go to the list"), Key("←/→", "page"), Key("Esc", "none of these", "red"))
-						: string.Join(
-							"   ",
-							Key("↑/↓", "move"),
-							Key("←/→", "page"),
-							Key("Enter", "pick this one", "green"),
-							Key("Esc", "edit the query", "red")
-						);
+					: string.Join("   ", Key("↑/↓", "move"), Key("←/→", "page"), Key("Enter", "pick", "green"), Key("Esc", "none of these", "red"));
 			return new Rows(head, query, new Text(""), model.Hits.Count > 0 ? table : new Text(""), new Markup(line), new Markup(keys));
 		}
 
@@ -341,7 +333,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		if (result is { Picked: { } picked })
 			console.MarkupLine("[green]\u2713[/] [grey]" + Markup.Escape($"{result.Query} → {picked.Id} {picked.Title}".Trim()) + "[/]");
 		else if (result is not null && (skipped || request.PickMode || result.Query.Length == 0))
-			console.MarkupLine("[grey]" + Markup.Escape(skipped || result.Query.Length == 0 ? "skipped" : "none of these") + "[/]");
+			console.MarkupLine("[grey]" + Markup.Escape(request.PickMode ? "none of these" : "skipped") + "[/]");
 		// leaving the query empty or with Esc is "skip", whatever was typed
 		if (skipped && !request.PickMode)
 			result = new ExplorerOutcome("", null, result?.Hits);

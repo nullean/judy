@@ -120,16 +120,17 @@ public class GuideExampleTests
 	}
 
 	[Test]
-	public async Task A_bad_page_whose_best_result_is_too_low_makes_the_picked_result_required_first()
+	public async Task A_bad_page_is_never_asked_for_a_best_result_even_when_the_reasons_say_it_is_too_low()
 	{
 		using var p = new Project(_ => Docs(5));
 
 		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n2\n2\n\n4\n"), p.Dir, CancellationToken.None);
 
 		var pick = picks.Single();
-		pick.Id.Should().Be("d4");
-		pick.First.Should().BeTrue();
+		pick.Id.Should().BeNull("the person says what is wrong, not which result is best");
 		pick.Why.Should().Be("The best result must come first.");
+		pick.First.Should().BeFalse("with no result named there is nothing to require first");
+		p.Out.ToString().Should().NotContain("Which is the best result");
 	}
 
 	[Test]
@@ -208,14 +209,14 @@ public class GuideExampleTests
 	}
 
 	[Test]
-	public async Task A_query_that_finds_nothing_is_a_bad_page_and_the_missing_document_can_be_named()
+	public async Task A_query_that_finds_nothing_is_a_bad_page_with_the_reason_recorded()
 	{
 		using var p = new Project(_ => [], "bulk-api");
 
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n2\n1\n\nbulk-api\n"), p.Dir, CancellationToken.None);
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n2\n1\n\n"), p.Dir, CancellationToken.None);
 
 		p.Out.ToString().Should().Contain("Nothing came back for \"b\"").And.Contain("An empty page is a bad page");
-		picks.Single().Should().Be(new JudyCli.ExamplePick("b", "bulk-api", "The right result must appear in the list.", false, "bad"));
+		picks.Single().Should().Be(new JudyCli.ExamplePick("b", null, "The right result must appear in the list.", false, "bad"));
 	}
 
 	[Test]
@@ -383,10 +384,10 @@ public class GuideExampleTests
 	}
 
 	[Test]
-	public async Task Leaving_the_pick_without_a_row_still_records_the_reasons()
+	public async Task Leaving_the_pick_without_a_row_on_a_good_page_still_records_the_reasons()
 	{
 		using var p = new Project(_ => Docs(3));
-		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("2\n1\nAnything that starts with b\n")), Look("b"), PickRow(-1));
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("1\n1\nAnything that starts with b\n")), Look("b"), PickRow(-1));
 
 		var picks = await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
 
@@ -395,7 +396,18 @@ public class GuideExampleTests
 			.ContainSingle()
 			.Which
 			.Should()
-			.Be(new JudyCli.ExamplePick("b", null, "The right result must appear in the list. Anything that starts with b.", false, "bad"));
+			.Be(new JudyCli.ExamplePick("b", null, "Results should be the kind of thing the searcher means. Anything that starts with b.", false, "good"));
+	}
+
+	[Test]
+	public async Task The_explorer_does_not_ask_for_a_pick_on_a_bad_page()
+	{
+		using var p = new Project(_ => Docs(3));
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("2\n1\n\n")), Look("b"));
+
+		await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
+
+		ui.Requests.Should().OnlyContain(r => !r.PickMode);
 	}
 
 	[Test]

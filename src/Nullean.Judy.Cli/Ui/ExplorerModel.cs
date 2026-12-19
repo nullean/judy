@@ -39,7 +39,7 @@ internal enum ExplorerAction
 /// Up and Down move the highlight, Left and Right (or PageUp and PageDown) change the page, Enter on a row picks it, and Esc goes back to the query,
 /// or skips the example from the query.
 /// </summary>
-internal sealed class ExplorerModel(int pageSize, bool lookOnly = false)
+internal sealed class ExplorerModel(int pageSize, bool lookOnly = false, bool fixedQuery = false)
 {
 	/// <summary>The query as typed so far.</summary>
 	public string Query { get; private set; } = "";
@@ -99,6 +99,20 @@ internal sealed class ExplorerModel(int pageSize, bool lookOnly = false)
 	/// <summary>Applies one key.</summary>
 	public ExplorerAction OnKey(ConsoleKeyInfo key)
 	{
+		if (fixedQuery)
+		{
+			// the query is set and only the rows are chosen from: Esc means none of them, and nothing edits the query
+			Focus = ExplorerFocus.Table;
+			if (key.Key == ConsoleKey.Escape)
+				return ExplorerAction.Skip;
+			if (
+				key.Key is ConsoleKey.Tab or ConsoleKey.Backspace ||
+				(!char.IsControl(key.KeyChar) && key.KeyChar != '\0' &&
+					key.Key is not (ConsoleKey.UpArrow or ConsoleKey.DownArrow or ConsoleKey.LeftArrow or ConsoleKey.RightArrow or ConsoleKey.PageUp or ConsoleKey.PageDown or ConsoleKey.Enter))
+			)
+				return ExplorerAction.None;
+		}
+
 		switch (key.Key)
 		{
 			case ConsoleKey.Escape:
@@ -157,7 +171,8 @@ internal sealed class ExplorerModel(int pageSize, bool lookOnly = false)
 
 				if (Page == 0)
 				{
-					Focus = ExplorerFocus.Query;
+					if (!fixedQuery)
+						Focus = ExplorerFocus.Query;
 					return ExplorerAction.None;
 				}
 

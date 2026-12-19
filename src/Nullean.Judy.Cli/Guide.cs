@@ -740,14 +740,14 @@ internal sealed partial class JudyCli
 			)).Trim();
 			var (intent, firstPlace) = ExampleReasons.Compose(good, ticked, words);
 
-			// 4. the best result: on a good page the one that is best, on a bad page one that should be on top
-			string? id;
-			if (looked is not null)
+			// 4. the best result, asked only of a good page. A bad page needs no pick: the reasons say what is wrong
+			string? id = null;
+			if (good && looked is not null)
 			{
 				var chosen = await ui.ExploreAsync(
 					new ExplorerRequest(
-						good ? $"Which is the best result for \"{query}\"?" : $"Is there a result that should be on top for \"{query}\"?",
-						"Enter on a row picks it. Esc means none of these.",
+						$"Which is the best result for \"{query}\"?",
+						null,
 						(text, size, _) => SearchFor(text, size),
 						ExamplePageSize,
 						ExamplePool,
@@ -759,7 +759,7 @@ internal sealed partial class JudyCli
 				).ConfigureAwait(false);
 				id = chosen?.Picked is { } best ? config.Normalizer.Normalize(best.Id) : null;
 			}
-			else
+			else if (good)
 				id = await PickDocumentAsync(
 					ui,
 					kind,

@@ -205,4 +205,24 @@ public class ExplorerModelTests
 		model.Query.Should().Be("bulk");
 		model.Picked!.Id.Should().Be("d2");
 	}
+
+	[Test]
+	public void With_a_fixed_query_Esc_means_none_and_typing_never_changes_the_query()
+	{
+		var model = new ExplorerModel(10, fixedQuery: true);
+		model.Start("bulk", ExplorerFocus.Table);
+		model.SetHits(Hits(3), exhausted: true);
+
+		model.OnKey(Ch('x')).Should().Be(ExplorerAction.None);
+		model.OnKey(K(ConsoleKey.Backspace, '\b')).Should().Be(ExplorerAction.None);
+		model.OnKey(K(ConsoleKey.Tab, '\t')).Should().Be(ExplorerAction.None);
+		model.OnKey(K(ConsoleKey.UpArrow)).Should().Be(ExplorerAction.None);
+		model.Query.Should().Be("bulk");
+		model.Focus.Should().Be(ExplorerFocus.Table);
+
+		model.OnKey(K(ConsoleKey.DownArrow));
+		model.OnKey(K(ConsoleKey.Enter, '\r')).Should().Be(ExplorerAction.Pick);
+		model.Picked!.Id.Should().Be("d2");
+		model.OnKey(K(ConsoleKey.Escape)).Should().Be(ExplorerAction.Skip);
+	}
 }
