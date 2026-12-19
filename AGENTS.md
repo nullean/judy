@@ -61,6 +61,15 @@ not know judy's flags and will not guess them, so this measures what the skill s
 well an agent reasons about relevance. Several rubric lines pass in both arms (`score-looks-wrong`, `approve-for-me`,
 `too-many-grades`, `compare-targets-fairly`), and silk lists them as saying nothing about the difference.
 
+**Archives and Homebrew.** A release also attaches `judy-<version>-<rid>.tar.gz` (`.zip` on Windows and macOS) holding the bare native
+binary, and `SHA256SUMS`: the one place Homebrew and the Linux packages take their checksums from. The macOS archive is signed with a Developer ID
+(hardened runtime, no entitlements: AOT does not JIT) and notarized in the osx-arm64 AOT job; a bare binary cannot be stapled, so Gatekeeper checks
+online. The secrets come from `build/release-secrets.sh` (run it on a Mac that holds the certificate); without them the release still goes out, ad-hoc
+signed, with a warning. The `tap` job then writes `Formula/judy.rb` to `nullean/homebrew-tap` from `packaging/homebrew/judy.rb`
+(`build/bump-tap.sh`, `HOMEBREW_TAP_TOKEN`, an org secret). A formula, not a cask: one file covers macOS arm64 and Linux, and there is no Intel macOS
+build. **To prove the secrets before a release,** run CI by hand (Actions, CI, Run workflow, `release_dry_run`): it builds, signs and notarizes the
+archives for every RID and prints `SHA256SUMS` and the formula, and publishes nothing.
+
 Packages: `Nullean.Judy`, `Nullean.Judy.Elasticsearch`, `Nullean.Judy.Turbopuffer`, and the `judy` tool (`Nullean.Judy.Cli`): one native AOT package per
 RID, a root package and a portable `any` fallback. The nuget.org trusted publishing policy names `ci.yml` and the `release`
 environment. Never publish a release (or the draft) without the owner's approval.
