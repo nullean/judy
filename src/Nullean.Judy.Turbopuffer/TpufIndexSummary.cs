@@ -44,6 +44,10 @@ internal static class TpufIndexSummary
 		return attributes;
 	}
 
+	/// <summary>The approximate number of rows in the namespace, or null when the metadata does not say.</summary>
+	public static long? RowCount(JsonNode metadata) =>
+		(metadata["approx_row_count"] ?? metadata["approx_num_rows"]) is JsonValue v && v.TryGetValue<long>(out var rows) ? rows : null;
+
 	/// <summary>The type of the <c>id</c> attribute: <c>uint</c>, <c>uuid</c> or <c>string</c>. A schema that does not say reads as <c>string</c>.</summary>
 	public static string IdType(JsonNode metadata) => Attributes(metadata).FirstOrDefault(a => a.Name == "id")?.Type ?? "string";
 

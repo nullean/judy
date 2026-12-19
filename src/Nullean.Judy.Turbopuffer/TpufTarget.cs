@@ -14,7 +14,7 @@ public sealed class TpufTarget(
 	string ns,
 	JsonNode template,
 	DocFields fields
-) : ISearchTarget, IDocLookup, IIndexInfo, IDocScoreBreakdown, IAnnRecall, ISchemaTunable, IPrefixSearch
+) : ISearchTarget, IDocLookup, IIndexInfo, IDocScoreBreakdown, IAnnRecall, ISchemaTunable, IPrefixSearch, IDocSample
 {
 	private const int RrfK = 60;
 	private Task<JsonNode>? _metadata;
@@ -542,6 +542,59 @@ public sealed class TpufTarget(
 					return (JsonNode)f.Row;
 				})
 		];
+	}
+
+	/// <inheritdoc />
+	public async Task<DocSample> SampleAsync(int count, CancellationToken cancellationToken)
+	{
+		var metadata = await MetadataAsync(cancellationToken).ConfigureAwait(false);
+		var total = TpufIndexSummary.RowCount(metadata) ?? 0;
+		var attributes = Attributes();
+
+		JsonArray Include() => [.. attributes.Select(a => (JsonNode)JsonValue.Create(a))];
+
+		async Task<List<JsonNode>> Ask(JsonNode? filters, int limit)
+		{
+			var body = new JsonObject { ["rank_by"] = new JsonArray("id", "asc"), ["limit"] = limit, ["include_attributes"] = Include() };
+			if (filters is not null)
+				body["filters"] = filters;
+			return Rows(await client.QueryAsync(ns, body, cancellationToken).ConfigureAwait(false));
+		}
+
+		// a sample of the first rows by id is one corner of the index. With numeric ids the probes are spread from the lowest to the highest id,
+		// and each takes the next document at or after its point, so the same index gives the same sample.
+		if (TpufIndexSummary.IdType(metadata) == "uint" && total > count)
+		{
+			var first = (await Ask(null, 1).ConfigureAwait(false)).FirstOrDefault();
+			var lastBody = new JsonObject { ["rank_by"] = new JsonArray("id", "desc"), ["limit"] = 1, ["include_attributes"] = Include() };
+			var last = Rows(await client.QueryAsync(ns, lastBody, cancellationToken).ConfigureAwait(false)).FirstOrDefault();
+			if (
+				first is not null && last is not null && ulong.TryParse(JsonHits.Scalar(first["id"]), out var low) && ulong.TryParse(
+					JsonHits.Scalar(last["id"]),
+					out var high
+				) && high > low
+			)
+			{
+				var points = Enumerable.Range(0, count).Select(i => low + (ulong)((double)(high - low) * i / count)).Distinct().ToList();
+				using var gate = new SemaphoreSlim(8);
+				var found = await Task.WhenAll(points.Select(async point =>
+				{
+					await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+					try
+					{
+						return (await Ask(new JsonArray("id", "Gte", (JsonNode)JsonValue.Create(point)), 1).ConfigureAwait(false)).FirstOrDefault();
+					}
+					finally
+					{
+						gate.Release();
+					}
+				})).ConfigureAwait(false);
+				var distinct = found.OfType<JsonNode>().GroupBy(r => JsonHits.Scalar(r["id"])).Select(g => g.First()).ToList();
+				return new DocSample(ToHits(distinct, int.MaxValue), total);
+			}
+		}
+
+		return new DocSample(ToHits(await Ask(null, count).ConfigureAwait(false), count), total);
 	}
 
 	private List<Hit> ToHits(List<JsonNode> rows, int size)
