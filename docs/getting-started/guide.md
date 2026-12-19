@@ -80,8 +80,22 @@ any of them:
 | a description in your own words | `how do I load many documents at once` |
 
 For each, judy runs the search and shows ten results at a time. You answer with a row number, `n` or `p` for another page, or
-`id <value>` for a document that is not in the list. A document that the search did not return at all is a useful answer: it records
-a miss. Then judy asks why that document is right, and whether it must be the first result.
+`id <value>` for a document that is not in the list. Past the first 30 results, `n` fetches more, up to 300. A document that the search
+did not return at all is a useful answer: it records a miss. Then judy asks why that document is right, and whether it must be the
+first result.
+
+**Say it in words instead.** You do not have to name a document. Press Enter at the question and describe what the search should
+return, such as "products whose name starts with b, the most installed one first". judy records the query with that sentence as its
+intent and no rating. The judge model then grades the results against your sentence. A sentence is the way to state a rule that no
+single document captures.
+
+**Letters and word starts are searched by prefix.** For the first two examples, judy shows the documents whose words *start* with what you
+typed, so `b` finds beds and bookcases and `bul` finds bulbs. It does this for the example only. Your configured request still matches whole
+words, so the recorded query shows as a miss until you change the request. Turbopuffer gets `last_as_prefix` on its BM25 clauses.
+Elasticsearch gets `bool_prefix`. A request with no such clause is searched as it is.
+
+The table shows the columns that help tell documents apart. It always shows the id. It adds the score only when the scores differ, and
+the text beside the title only when titles are short or repeat. A title that only repeats the id is replaced by the text.
 
 judy writes each example into the set with the tag `bootstrap`:
 

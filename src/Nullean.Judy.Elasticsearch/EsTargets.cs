@@ -13,7 +13,7 @@ public sealed class DslTarget(
 	string index,
 	JsonNode template,
 	DocFields fields
-) : ISearchTarget, IDocLookup, IIndexInfo, IDocExplain, IDocEvidence
+) : ISearchTarget, IDocLookup, IIndexInfo, IDocExplain, IDocEvidence, IPrefixSearch
 {
 	/// <inheritdoc />
 	public Task<string> GatherAsync(JsonNode query, DocExplanation? doc, EvidenceOptions options, CancellationToken cancellationToken) =>
@@ -27,7 +27,58 @@ public sealed class DslTarget(
 	public string Name { get; } = name;
 
 	/// <inheritdoc />
-	public async Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
+	public Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken) => SearchWithAsync(template, request, cancellationToken);
+
+	/// <inheritdoc />
+	public Func<SearchRequest, CancellationToken, Task<SearchOutcome>>? PrefixSearch =>
+		WithPrefix(template) is { } prefixed ? (request, cancellationToken) => SearchWithAsync(prefixed, request, cancellationToken) : null;
+
+	/// <summary>
+	/// A copy of the template in which <c>multi_match</c> has type <c>bool_prefix</c> and <c>match</c> is <c>match_bool_prefix</c>, so the last term
+	/// matches by its start. Null when the template has neither.
+	/// </summary>
+	internal static JsonNode? WithPrefix(JsonNode template)
+	{
+		var copy = template.DeepClone();
+		return Prefix(copy) ? copy : null;
+	}
+
+	private static bool Prefix(JsonNode? node)
+	{
+		var changed = false;
+		switch (node)
+		{
+			case JsonObject obj:
+				foreach (var (key, value) in obj.ToList())
+				{
+					if (key == "multi_match" && value is JsonObject multi)
+					{
+						multi.Remove("type");
+						multi["type"] = "bool_prefix";
+						changed = true;
+					}
+					else if (key == "match" && value is JsonObject { Count: 1 } match && match.First().Value is JsonObject or JsonValue)
+					{
+						var (field, spec) = match.First();
+						obj.Remove("match");
+						obj["match_bool_prefix"] = new JsonObject { [field] = spec?.DeepClone() };
+						changed = true;
+					}
+					else
+						changed |= Prefix(value);
+				}
+
+				break;
+			case JsonArray array:
+				foreach (var item in array.ToList())
+					changed |= Prefix(item);
+				break;
+		}
+
+		return changed;
+	}
+
+	private async Task<SearchOutcome> SearchWithAsync(JsonNode template, SearchRequest request, CancellationToken cancellationToken)
 	{
 		var body = JsonTemplate.Render(template, request) as JsonObject ?? throw new FormatException("A Query DSL template must be a JSON object.");
 		// A template may list the requests its search sends after the first when a page comes back empty, under a key judy removes before sending.

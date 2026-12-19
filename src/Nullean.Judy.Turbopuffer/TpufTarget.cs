@@ -14,7 +14,7 @@ public sealed class TpufTarget(
 	string ns,
 	JsonNode template,
 	DocFields fields
-) : ISearchTarget, IDocLookup, IIndexInfo, IDocScoreBreakdown, IAnnRecall, ISchemaTunable
+) : ISearchTarget, IDocLookup, IIndexInfo, IDocScoreBreakdown, IAnnRecall, ISchemaTunable, IPrefixSearch
 {
 	private const int RrfK = 60;
 	private Task<JsonNode>? _metadata;
@@ -23,7 +23,51 @@ public sealed class TpufTarget(
 	public string Name { get; } = name;
 
 	/// <inheritdoc />
-	public async Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
+	public Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken) => SearchWithAsync(template, request, cancellationToken);
+
+	/// <inheritdoc />
+	public Func<SearchRequest, CancellationToken, Task<SearchOutcome>>? PrefixSearch =>
+		WithPrefix(template) is { } prefixed ? (request, cancellationToken) => SearchWithAsync(prefixed, request, cancellationToken) : null;
+
+	/// <summary>A copy of the template whose BM25 clauses match the last query token as a prefix (<c>last_as_prefix</c>), or null when it has none.</summary>
+	internal static JsonNode? WithPrefix(JsonNode template)
+	{
+		var copy = template.DeepClone();
+		return Prefix(copy) ? copy : null;
+	}
+
+	private static bool Prefix(JsonNode? node)
+	{
+		var changed = false;
+		switch (node)
+		{
+			case JsonArray { Count: >= 3 } clause when clause[1] is JsonValue v && v.TryGetValue<string>(out var op) && op == "BM25":
+				if (clause.Count == 3)
+				{
+					clause.Add((JsonNode)new JsonObject { ["last_as_prefix"] = true });
+					changed = true;
+				}
+				else if (clause[3] is JsonObject options)
+				{
+					options["last_as_prefix"] = true;
+					changed = true;
+				}
+
+				break;
+			case JsonArray array:
+				foreach (var item in array.ToList())
+					changed |= Prefix(item);
+				break;
+			case JsonObject obj:
+				foreach (var item in obj.Select(p => p.Value).ToList())
+					changed |= Prefix(item);
+				break;
+		}
+
+		return changed;
+	}
+
+	private async Task<SearchOutcome> SearchWithAsync(JsonNode template, SearchRequest request, CancellationToken cancellationToken)
 	{
 		var body = JsonTemplate.Render(template, request) as JsonObject ?? throw new FormatException("A tpuf template must be a JSON object.");
 		if (body["queries"] is null && body["limit"] is null && body["top_k"] is null)

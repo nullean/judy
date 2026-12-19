@@ -69,7 +69,8 @@ judy add "b" --set contributed-queries --match /docs/api/bulk \
 ```
 
 `--why` becomes the query's `intent`, which the LLM judge reads for every page it grades for that query. When the query already has an
-intent, judy adds the reason as a new sentence. `--first` sets `required_rank: 1`. Both need `--match`.
+intent, judy adds the reason as a new sentence. `--first` sets `required_rank: 1` and needs `--match`. `--why` works without `--match`: it
+states a rule in words, such as `--why "products whose name starts with b"`, and the judge grades the results against it.
 
 `--match` always rates a page 3, so use it only for a page that answers the query. A page that answers it only in part is a 1: change the number in the file by hand. If none is clearly right, leave the query unrated rather than pick the nearest page. Or, if none is clearly right, or the list is long, have a model grade the pool. Count the calls first. A person must review the grades,
 because a model grade does not count until a person approves it:

@@ -2387,8 +2387,8 @@ internal sealed partial class JudyCli(
 	) =>
 		await Guard(async () =>
 		{
-			if ((why is not null || first) && (match is null || match.Length == 0))
-				throw new FormatException("--why and --first describe the page that is right, so they need --match.");
+			if (first && (match is null || match.Length == 0))
+				throw new FormatException("--first says a page must come first, so it needs --match.");
 			var text = string.Join(' ', query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 			if (text.Length is 0 or > QueryLog.MaxLength)
 				throw new FormatException($"A query is 1 to {QueryLog.MaxLength} characters.");

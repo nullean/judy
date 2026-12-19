@@ -161,15 +161,19 @@ public class AddTests
 	}
 
 	[Test]
-	public async Task Why_and_first_without_a_page_are_refused_because_they_describe_the_right_page()
+	public async Task First_without_a_page_is_refused_but_why_alone_is_kept_as_the_intent_of_an_unrated_query()
 	{
 		using var s = new Scratch();
 
-		var code = await s.Cli().AddAsync("blue shoes", "shop", null, null, null, null, 5, false, CancellationToken.None, why: "x");
+		var refused = await s.Cli().AddAsync("blue shoes", "shop", null, null, null, null, 5, false, CancellationToken.None, first: true);
+		var kept = await s.Cli().AddAsync("blue shoes", "shop", null, null, null, null, 5, false, CancellationToken.None, why: "Blue ones, any style");
 
-		code.Should().Be(ExitCode.Usage);
-		s.Err.ToString().Should().Contain("--why and --first").And.Contain("--match");
-		s.SetText.Should().NotContain("blue shoes");
+		refused.Should().Be(ExitCode.Usage);
+		s.Err.ToString().Should().Contain("--first").And.Contain("--match");
+		kept.Should().Be(ExitCode.Ok);
+		var query = JudgementSet.Parse(s.SetText).Queries.Single(q => q.Q == "blue shoes");
+		query.Intent.Should().Be("Blue ones, any style");
+		query.Ratings.Should().BeEmpty();
 	}
 
 	[Test]

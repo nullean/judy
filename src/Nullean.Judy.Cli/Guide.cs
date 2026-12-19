@@ -587,17 +587,18 @@ internal sealed partial class JudyCli
 	}
 
 	/// <summary>A query a person gave as an example, the document they say should be first, and why.</summary>
-	internal sealed record ExamplePick(string Query, string Id, string? Why, bool First);
+	internal sealed record ExamplePick(string Query, string? Id, string? Why, bool First);
 
-	private static readonly (string Kind, string Prompt)[] ExampleKinds =
+	private static readonly (string Kind, string Prompt, bool Prefix)[] ExampleKinds =
 	[
-		("a single letter", "A single letter someone types first, such as b (Enter to skip):"),
-		("the start of a word", "The first letters of a word, such as bulk ind (Enter to skip):"),
-		("a word that exists in your documents", "A word or name your documents contain (Enter to skip):"),
-		("a description without the exact words", "How someone describes what they want, in their own words (Enter to skip):"),
+		("a single letter", "A single letter someone types first, such as b (Enter to skip):", true),
+		("the start of a word", "The first letters of a word, such as bulk ind (Enter to skip):", true),
+		("a word that exists in your documents", "A word or name your documents contain (Enter to skip):", false),
+		("a description without the exact words", "How someone describes what they want, in their own words (Enter to skip):", false),
 	];
 
 	private const int ExamplePool = 30;
+	private const int ExampleMaxPool = 300;
 	private const int ExamplePageSize = 10;
 
 	/// <summary>
@@ -622,7 +623,7 @@ internal sealed partial class JudyCli
 				"you type a query, see what comes back, and say which document should be first and why. I record it as a rating you made yourself, so " +
 				"it counts as ground truth and the judge model is not asked about that document."
 		);
-		foreach (var (kind, prompt) in ExampleKinds)
+		foreach (var (kind, prompt, prefix) in ExampleKinds)
 		{
 			var query = (await ui.AskAsync(prompt, "", cancellationToken).ConfigureAwait(false)).Trim();
 			if (query.Length == 0)
@@ -633,12 +634,33 @@ internal sealed partial class JudyCli
 				continue;
 			}
 
+			var targetParams = config.Target(spec).Params;
+			var prefixSearch = prefix ? (target as IPrefixSearch)?.PrefixSearch : null;
+			var usePrefix = prefixSearch is not null;
+
+			async Task<IReadOnlyList<Hit>> Search(int size)
+			{
+				if (usePrefix)
+				{
+					try
+					{
+						return (await prefixSearch!(new SearchRequest(query, size, targetParams), cancellationToken).ConfigureAwait(false)).Hits;
+					}
+					catch (Exception e) when (e is not OperationCanceledException)
+					{
+						// the engine refused the changed request: say so and show what the normal request finds
+						ui.Warn($"The prefix search failed ({e.Message}), so these are the results of your normal request.");
+						usePrefix = false;
+					}
+				}
+
+				return (await target.SearchAsync(new SearchRequest(query, size, targetParams), cancellationToken).ConfigureAwait(false)).Hits;
+			}
+
 			IReadOnlyList<Hit> hits;
 			try
 			{
-				hits = (await target.SearchAsync(new SearchRequest(query, ExamplePool, config.Target(spec).Params), cancellationToken).ConfigureAwait(
-					false
-				)).Hits;
+				hits = await Search(ExamplePool).ConfigureAwait(false);
 			}
 			catch (Exception e) when (e is not OperationCanceledException)
 			{
@@ -646,15 +668,21 @@ internal sealed partial class JudyCli
 				continue;
 			}
 
-			var id = await PickDocumentAsync(ui, kind, query, hits, target as IDocLookup, config, cancellationToken).ConfigureAwait(false);
-			if (id is null)
-				continue;
+			if (usePrefix)
+				ui.Say(
+					$"Showing documents whose words START with \"{query}\" (a prefix search), because your request matches whole words and would find almost nothing for {kind}."
+				);
+			var id = await PickDocumentAsync(ui, kind, query, hits, Search, usePrefix, target as IDocLookup, config, cancellationToken).ConfigureAwait(false);
 			var why = (await ui.AskAsync(
-				"Why is that the right first result? A few words help the judge; Enter to skip:",
+				id is null
+					? $"Or say in your own words what a search for \"{query}\" should return. The judge model grades the results against it. Enter to skip:"
+					: "Why is that the right first result? A few words help the judge; Enter to skip:",
 				"",
 				cancellationToken
 			).ConfigureAwait(false)).Trim();
-			var first = await ui.ConfirmAsync("Must it be the first result?", true, cancellationToken).ConfigureAwait(false);
+			if (id is null && why.Length == 0)
+				continue;
+			var first = id is not null && await ui.ConfirmAsync("Must it be the first result?", true, cancellationToken).ConfigureAwait(false);
 			picks.Add(new ExamplePick(query, id, why.Length == 0 ? null : why, first));
 		}
 
@@ -667,42 +695,57 @@ internal sealed partial class JudyCli
 		string kind,
 		string query,
 		IReadOnlyList<Hit> hits,
+		Func<int, Task<IReadOnlyList<Hit>>> search,
+		bool prefix,
 		IDocLookup? lookup,
 		JudyConfig config,
 		CancellationToken cancellationToken
 	)
 	{
-		var pages = Math.Max(1, (hits.Count + ExamplePageSize - 1) / ExamplePageSize);
+		var pool = ExamplePool;
+		var exhausted = hits.Count < pool;
 		var page = 0;
 		if (hits.Count == 0)
 			ui.Warn(
-				$"Nothing came back for \"{query}\" ({kind}). The starter request matches whole words, so a letter or the start of a word often finds nothing. " +
-					"That is worth recording: name the document that should come back and judy will show the miss."
+				$"Nothing came back for \"{query}\" ({kind}). " +
+					(prefix ? "" : "The request matches whole words, so a letter or the start of a word often finds nothing. ") +
+					"That is worth recording: name the document that should come back, or describe it in words, and judy will show the miss."
 			);
 		while (true)
 		{
+			var pages = Math.Max(1, (hits.Count + ExamplePageSize - 1) / ExamplePageSize);
+			var more = !exhausted && page == pages - 1;
 			if (hits.Count > 0)
 			{
 				var from = page * ExamplePageSize;
-				ui.Table(
-					["#", "id", "title"],
-					[
-						.. hits
-							.Skip(from)
-							.Take(ExamplePageSize)
-							.Select((h, i) => (IReadOnlyList<string>)[(from + i + 1).ToString(CultureInfo.InvariantCulture), h.Id, Snippet(h)])
-					]
-				);
+				var (headers, rows) = ExampleColumns.Build(hits, from, ExamplePageSize, TerminalWidth());
+				ui.Table(headers, rows);
 			}
 
 			var prompt = hits.Count == 0
-				? $"The id of the document that should come back for \"{query}\", or Enter for none:"
-				: $"Which should be first for \"{query}\"? A number, id <value> for another document, {(pages > 1 ? $"n or p for another page ({page + 1} of {pages}), " : "")}or Enter for none:";
+				? $"The id of the document that should come back for \"{query}\", or Enter to describe it in words instead:"
+				: $"Which should be first for \"{query}\"? A number, id <value> for another document, {(pages > 1 || more ? $"n or p for another page ({page + 1} of {pages}{(more ? "+" : "")}), " : "")}or Enter to describe it in words instead:";
 			var answer = (await ui.AskAsync(prompt, "", cancellationToken).ConfigureAwait(false)).Trim();
 			if (answer.Length == 0)
 				return null;
 			if (hits.Count > 0 && answer.Equals("n", StringComparison.OrdinalIgnoreCase))
 			{
+				if (more)
+				{
+					// the last page of what was fetched: ask for more, up to a cap, and say so when there is no more
+					pool = Math.Min(ExampleMaxPool, pool * 3);
+					var bigger = await search(pool).ConfigureAwait(false);
+					exhausted = bigger.Count < pool || pool >= ExampleMaxPool;
+					if (bigger.Count > hits.Count)
+					{
+						hits = bigger;
+						page++;
+					}
+					else
+						ui.Say("That is every match. Use id <value> for a document that is not listed.");
+					continue;
+				}
+
 				page = Math.Min(pages - 1, page + 1);
 				continue;
 			}
@@ -737,11 +780,16 @@ internal sealed partial class JudyCli
 		}
 	}
 
-	private static string Snippet(Hit hit)
+	private static int TerminalWidth()
 	{
-		var text = !string.IsNullOrWhiteSpace(hit.Title) ? hit.Title : hit.Text ?? "";
-		text = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-		return text.Length <= 70 ? text : text[..67] + "...";
+		try
+		{
+			return Console.IsOutputRedirected ? 100 : Math.Clamp(Console.WindowWidth, 60, 200);
+		}
+		catch (IOException)
+		{
+			return 100;
+		}
 	}
 
 	/// <summary>Writes the picks into the set as queries rated 3, with the reason as intent and the tag <c>bootstrap</c>. Creates the set when there is none.</summary>
@@ -759,7 +807,7 @@ internal sealed partial class JudyCli
 				await AddAsync(
 					pick.Query,
 					path,
-					[pick.Id],
+					pick.Id is null ? null : [pick.Id],
 					null,
 					Path.Combine(folder, "judy.yaml"),
 					null,

@@ -16,15 +16,30 @@ public class GuideExampleTests
 	private const string Config =
 		"clusters:\n  live: {url: \"env:ES_URL\"}\ntargets:\n  lexical:\n    dsl: {cluster: live, index: docs, file: queries/lexical.json}\ndocs: {id: _id, title: title, text: [body]}\njudge: {provider: anthropic}\n";
 
-	private sealed class Index(Func<string, string[]> returns, params string[] present) : ISearchTarget, IDocLookup
+	private sealed class Index(Func<string, string[]> returns, params string[] present) : ISearchTarget, IDocLookup, IPrefixSearch
 	{
 		public List<(string Query, int Size)> Searches { get; } = [];
+		public List<(string Query, int Size)> PrefixSearches { get; } = [];
+		public Func<string, string[]>? Prefixed { get; init; }
 		public string Name => "lexical";
+
+		public Func<SearchRequest, CancellationToken, Task<SearchOutcome>>? PrefixSearch =>
+			Prefixed is null
+				? null
+				: (request, _) =>
+				{
+					PrefixSearches.Add((request.Query, request.Size));
+					return Task.FromResult(
+						new SearchOutcome([.. Prefixed(request.Query).Take(request.Size).Select(r => new Hit(r, "Title of " + r, null, null))], null)
+					);
+				};
 
 		public Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
 		{
 			Searches.Add((request.Query, request.Size));
-			return Task.FromResult(new SearchOutcome([.. returns(request.Query).Select(r => new Hit(r, "Title of " + r, null, null))], null));
+			return Task.FromResult(
+				new SearchOutcome([.. returns(request.Query).Take(request.Size).Select(r => new Hit(r, "Title of " + r, null, null))], null)
+			);
 		}
 
 		public Task<IReadOnlyList<Hit>> LookupAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken) =>
@@ -40,9 +55,12 @@ public class GuideExampleTests
 		public StringWriter Err { get; } = new();
 		public Index Search { get; }
 
-		public Project(Func<string, string[]> returns, params string[] present)
+		public Project(Func<string, string[]> returns, params string[] present) : this(new Index(returns, present))
+		{ }
+
+		public Project(Index search)
 		{
-			Search = new Index(returns, present);
+			Search = search;
 			File.WriteAllText(Path.Combine(Dir, "judy.yaml"), Config);
 		}
 
@@ -121,7 +139,7 @@ public class GuideExampleTests
 		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\nbulk-api\nMost installed\ny\n"), p.Dir, CancellationToken.None);
 
 		picks.Single().Id.Should().Be("bulk-api");
-		p.Out.ToString().Should().Contain("Nothing came back for \"b\"").And.Contain("starter request matches whole words");
+		p.Out.ToString().Should().Contain("Nothing came back for \"b\"").And.Contain("matches whole words");
 	}
 
 	[Test]
@@ -219,5 +237,76 @@ public class GuideExampleTests
 		report.Planned.Should().Be(1, "d2 is rated by the person, so only d1 goes to the model");
 		var prompt = chat.Prompts.Should().ContainSingle().Which;
 		prompt.Should().Contain("Intent: Most installed product").And.Contain("Title of d1").And.NotContain("Title of d2");
+	}
+
+	[Test]
+	public async Task A_letter_and_the_start_of_a_word_are_searched_by_prefix_and_a_whole_word_is_not()
+	{
+		var index = new Index(_ => ["whole-1"]) { Prefixed = q => [$"prefix-{q}-1", $"prefix-{q}-2"] };
+		using var p = new Project(index);
+
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n2\n\ny\nbulk ind\n1\n\ny\nelastic\n1\n\ny\n"), p.Dir, CancellationToken.None);
+
+		picks.Select(x => x.Id).Should().Equal("prefix-b-2", "prefix-bulk ind-1", "whole-1");
+		index.PrefixSearches.Select(s => s.Query).Should().Equal("b", "bulk ind");
+		index.Searches.Select(s => s.Query).Should().Equal("elastic");
+		p.Out.ToString().Should().Contain("START with \"b\"");
+	}
+
+	[Test]
+	public async Task A_target_with_nothing_to_prefix_falls_back_to_the_normal_search_without_saying_prefix()
+	{
+		using var p = new Project(_ => Docs(2));
+
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n\ny\n"), p.Dir, CancellationToken.None);
+
+		picks.Single().Id.Should().Be("d1");
+		p.Out.ToString().Should().NotContain("START with");
+	}
+
+	[Test]
+	public async Task More_than_thirty_hits_are_fetched_when_the_person_goes_past_the_last_page()
+	{
+		using var p = new Project(_ => Docs(100));
+
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("bulk\nn\nn\nn\n31\n\ny\n"), p.Dir, CancellationToken.None);
+
+		picks.Single().Id.Should().Be("d31");
+		p.Search.Searches.Select(s => s.Size).Should().Equal(30, 90);
+		p.Out.ToString().Should().Contain("+)");
+	}
+
+	[Test]
+	public async Task The_end_of_the_matches_is_said_not_looped()
+	{
+		using var p = new Project(_ => Docs(35));
+
+		await p.Cli().GuideExamplesAsync(p.Ui("bulk\nn\nn\nn\nn\nn\n\n"), p.Dir, CancellationToken.None);
+
+		p.Search.Searches.Select(s => s.Size).Should().Equal(30, 90);
+	}
+
+	[Test]
+	public async Task Words_without_a_pick_are_recorded_as_the_intent_of_an_unrated_query()
+	{
+		using var p = new Project(_ => Docs(3));
+
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n\nProducts starting with b, the most installed one first\n"), p.Dir, CancellationToken.None);
+		await p.Cli().WriteExamplesAsync(p.Ui(""), picks, p.Dir, CancellationToken.None);
+
+		picks.Single().Id.Should().BeNull();
+		var query = p.Set().Queries.Single();
+		query.Intent.Should().Be("Products starting with b, the most installed one first");
+		query.Ratings.Should().BeEmpty();
+		query.RequiredRank.Should().BeNull();
+		query.Tags.Should().Contain("bootstrap");
+	}
+
+	[Test]
+	public async Task No_pick_and_no_words_records_nothing()
+	{
+		using var p = new Project(_ => Docs(3));
+
+		(await p.Cli().GuideExamplesAsync(p.Ui("b\n\n\n"), p.Dir, CancellationToken.None)).Should().BeEmpty();
 	}
 }
