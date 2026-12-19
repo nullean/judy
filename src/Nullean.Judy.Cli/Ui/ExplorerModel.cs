@@ -27,6 +27,9 @@ internal enum ExplorerAction
 	/// <summary>A row was chosen: <see cref="ExplorerModel.Picked"/> holds it.</summary>
 	Pick,
 
+	/// <summary>The person has seen enough of the results for the query (look mode).</summary>
+	Done,
+
 	/// <summary>The person gave up on this example.</summary>
 	Skip,
 }
@@ -36,7 +39,7 @@ internal enum ExplorerAction
 /// Up and Down move the highlight, Left and Right (or PageUp and PageDown) change the page, Enter on a row picks it, and Esc goes back to the query,
 /// or skips the example from the query.
 /// </summary>
-internal sealed class ExplorerModel(int pageSize)
+internal sealed class ExplorerModel(int pageSize, bool lookOnly = false)
 {
 	/// <summary>The query as typed so far.</summary>
 	public string Query { get; private set; } = "";
@@ -67,6 +70,13 @@ internal sealed class ExplorerModel(int pageSize)
 
 	/// <summary>How many rows the page has.</summary>
 	public int RowsOnPage => Math.Max(0, Math.Min(pageSize, Hits.Count - From));
+
+	/// <summary>Starts with a query already typed, for picking among its results.</summary>
+	public void Start(string query, ExplorerFocus focus)
+	{
+		Query = query;
+		Focus = focus;
+	}
 
 	/// <summary>Takes the results of a search. <paramref name="more"/> keeps the person's place and moves to the next page, as paging past the end asked.</summary>
 	public void SetHits(IReadOnlyList<Hit> hits, bool exhausted, bool more = false)
@@ -100,9 +110,11 @@ internal sealed class ExplorerModel(int pageSize)
 
 				return ExplorerAction.Skip;
 			case ConsoleKey.Tab:
-				Focus = Focus == ExplorerFocus.Query && Hits.Count > 0 ? ExplorerFocus.Table : ExplorerFocus.Query;
+				Focus = !lookOnly && Focus == ExplorerFocus.Query && Hits.Count > 0 ? ExplorerFocus.Table : ExplorerFocus.Query;
 				return ExplorerAction.None;
 			case ConsoleKey.Enter:
+				if (lookOnly)
+					return Query.Trim().Length > 0 ? ExplorerAction.Done : ExplorerAction.None;
 				if (Focus == ExplorerFocus.Query)
 				{
 					// Enter in the query box locks the query and moves to the rows
@@ -122,7 +134,7 @@ internal sealed class ExplorerModel(int pageSize)
 			case ConsoleKey.DownArrow:
 				if (Focus == ExplorerFocus.Query)
 				{
-					if (Hits.Count > 0)
+					if (Hits.Count > 0 && !lookOnly)
 						Focus = ExplorerFocus.Table;
 					return ExplorerAction.None;
 				}

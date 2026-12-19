@@ -75,106 +75,147 @@ public class GuideExampleTests
 
 	private static string[] Docs(int count) => [.. Enumerable.Range(1, count).Select(i => $"d{i}")];
 
+	// one example in the typed flow: the query, then (only when there are several pages) the paging answers, then the verdict (1 good, 2 bad, 3 not sure),
+	// the ticked reasons, the person's own words, and the best result
+
+	private const string GoodRule = "Results should be the kind of thing the searcher means.";
+	private const string TopRule = "The best result should be near the top.";
+
 	[Test]
-	public async Task A_pick_by_number_becomes_a_rating_of_3_with_the_reason_as_intent_and_a_required_rank_of_1()
+	public async Task A_good_page_with_ticked_reasons_and_a_best_result_is_recorded_as_a_rating_a_rubric_and_a_required_rank()
 	{
 		using var p = new Project(_ => Docs(3));
 
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n2\nElasticsearch is the most installed product\ny\n"), p.Dir, CancellationToken.None);
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n1,2\nMost installed\n2\n"), p.Dir, CancellationToken.None);
 		await p.Cli().WriteExamplesAsync(p.Ui(""), picks, p.Dir, CancellationToken.None);
 
-		picks.Should().ContainSingle().Which.Should().Be(new JudyCli.ExamplePick("b", "d2", "Elasticsearch is the most installed product", true));
+		picks.Should().ContainSingle().Which.Should().Be(new JudyCli.ExamplePick("b", "d2", $"{GoodRule} {TopRule} Most installed.", true, "good"));
 		var query = p.Set().Queries.Should().ContainSingle().Which;
 		query.Q.Should().Be("b");
 		query.Ratings.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, int>("d2", 3));
-		query.Intent.Should().Be("Elasticsearch is the most installed product");
+		query.Intent.Should().Be($"{GoodRule} {TopRule} Most installed.");
 		query.RequiredRank.Should().Be(1);
-		query.Tags.Should().Contain("bootstrap");
+		query.Tags.Should().BeEquivalentTo(["bootstrap", "page-good"]);
 		p.Search.Searches.Should().ContainSingle().Which.Should().Be(("b", 30));
 	}
 
 	[Test]
-	public async Task Declining_the_first_place_leaves_the_required_rank_off()
+	public async Task A_bad_page_with_no_best_result_is_recorded_as_a_rubric_on_an_unrated_query()
 	{
 		using var p = new Project(_ => Docs(3));
 
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n\nn\n"), p.Dir, CancellationToken.None);
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n2\n3\n\n\n"), p.Dir, CancellationToken.None);
 		await p.Cli().WriteExamplesAsync(p.Ui(""), picks, p.Dir, CancellationToken.None);
 
+		picks
+			.Should()
+			.ContainSingle()
+			.Which
+			.Should()
+			.Be(new JudyCli.ExamplePick("b", null, "A result of the wrong kind of thing is not relevant, however well it matches the words.", false, "bad"));
 		var query = p.Set().Queries.Single();
+		query.Ratings.Should().BeEmpty();
 		query.RequiredRank.Should().BeNull();
-		query.Intent.Should().BeNull();
+		query.Tags.Should().BeEquivalentTo(["bootstrap", "page-bad"]);
 	}
 
 	[Test]
-	public async Task Paging_with_n_and_p_reaches_the_eleventh_hit_and_back()
+	public async Task A_bad_page_whose_best_result_is_too_low_makes_the_picked_result_required_first()
+	{
+		using var p = new Project(_ => Docs(5));
+
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n2\n2\n\n4\n"), p.Dir, CancellationToken.None);
+
+		var pick = picks.Single();
+		pick.Id.Should().Be("d4");
+		pick.First.Should().BeTrue();
+		pick.Why.Should().Be("The best result must come first.");
+	}
+
+	[Test]
+	public async Task Not_sure_and_a_page_with_nothing_to_say_record_nothing()
+	{
+		using var unsure = new Project(_ => Docs(3));
+		(await unsure.Cli().GuideExamplesAsync(unsure.Ui("b\n3\n1\nsome words\n1\n"), unsure.Dir, CancellationToken.None)).Should().BeEmpty(
+			"not sure skips the example even if more answers follow"
+		);
+		(await unsure.Cli().GuideExamplesAsync(unsure.Ui("b\n\n"), unsure.Dir, CancellationToken.None)).Should().BeEmpty("Enter is not sure");
+
+		using var nothing = new Project(_ => Docs(3));
+		(await nothing.Cli().GuideExamplesAsync(nothing.Ui("b\n1\n\n\n\n"), nothing.Dir, CancellationToken.None)).Should().BeEmpty(
+			"a good page with no reason and no best result teaches nothing"
+		);
+
+		using var none = new Project(_ => Docs(3));
+		(await none.Cli().GuideExamplesAsync(none.Ui(""), none.Dir, CancellationToken.None)).Should().BeEmpty();
+		none.Search.Searches.Should().BeEmpty();
+		Directory.GetFiles(none.Dir, "*.judgements.yaml").Should().BeEmpty();
+	}
+
+	[Test]
+	public async Task The_person_pages_through_the_results_before_the_verdict_and_reaches_the_eleventh_hit()
 	{
 		using var p = new Project(_ => Docs(25));
 
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("bulk\nn\nn\np\n11\n\ny\n"), p.Dir, CancellationToken.None);
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("bulk\nn\nn\np\n\n1\n\nlooks right\n11\n"), p.Dir, CancellationToken.None);
 
 		picks.Single().Id.Should().Be("d11");
 		var shown = p.Out.ToString();
-		shown.Should().Contain("(1 of 3)").And.Contain("(3 of 3)").And.Contain("d11");
-		// the pages shown in order are 1, 2, 3 and then 2 again after p
-		System.Text.RegularExpressions.Regex.Matches(shown, @"\((\d) of 3\)").Select(m => m.Groups[1].Value).Should().Equal("1", "2", "3", "2");
+		System.Text.RegularExpressions.Regex.Matches(shown, @"\((\d) of 3\)").Select(m => m.Groups[1].Value).Take(4).Should().Equal("1", "2", "3", "2");
 	}
 
 	[Test]
-	public async Task Another_document_is_named_with_id_and_checked_against_the_index()
+	public async Task More_than_thirty_hits_are_fetched_when_the_person_goes_past_the_last_page()
 	{
-		using var p = new Project(_ => Docs(3), "zz-9");
+		using var p = new Project(_ => Docs(100));
 
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\nid nope\nid zz-9\n\ny\n"), p.Dir, CancellationToken.None);
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("bulk\nn\nn\nn\n\n1\n\nok\nn\nn\nn\n31\n"), p.Dir, CancellationToken.None);
 
-		picks.Single().Id.Should().Be("zz-9");
-		p.Out.ToString().Should().Contain("No document has the id nope");
+		picks.Single().Id.Should().Be("d31");
+		p.Search.Searches.Select(s => s.Size).Should().Equal(30, 90, 90);
 	}
 
 	[Test]
-	public async Task A_bare_id_outside_the_rows_is_taken_when_the_document_exists_and_a_reason_typed_there_is_refused()
+	public async Task The_end_of_the_matches_is_said_not_looped()
+	{
+		using var p = new Project(_ => Docs(35));
+
+		await p.Cli().GuideExamplesAsync(p.Ui("bulk\nn\nn\nn\nn\nn\n\n"), p.Dir, CancellationToken.None);
+
+		p.Search.Searches.Select(s => s.Size).Should().Equal(30, 90);
+	}
+
+	[Test]
+	public async Task The_best_result_can_be_named_by_a_bare_id_that_exists_and_a_row_typed_wrongly_is_asked_again()
 	{
 		using var p = new Project(_ => Docs(3), "98");
 
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n98 it starts with b\n98\n\ny\n"), p.Dir, CancellationToken.None);
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n1\n\n98 it starts with b\n98\n"), p.Dir, CancellationToken.None);
 
 		picks.Single().Id.Should().Be("98");
 		p.Out.ToString().Should().Contain("Type a row number");
 	}
 
 	[Test]
-	public async Task A_query_that_finds_nothing_still_records_the_document_it_should_find()
+	public async Task An_unknown_id_is_refused_with_its_name()
+	{
+		using var p = new Project(_ => Docs(3), "zz-9");
+
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n1\n\nid nope\nid zz-9\n"), p.Dir, CancellationToken.None);
+
+		picks.Single().Id.Should().Be("zz-9");
+		p.Out.ToString().Should().Contain("No document has the id nope");
+	}
+
+	[Test]
+	public async Task A_query_that_finds_nothing_is_a_bad_page_and_the_missing_document_can_be_named()
 	{
 		using var p = new Project(_ => [], "bulk-api");
 
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\nbulk-api\nMost installed\ny\n"), p.Dir, CancellationToken.None);
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n2\n1\n\nbulk-api\n"), p.Dir, CancellationToken.None);
 
-		picks.Single().Id.Should().Be("bulk-api");
-		p.Out.ToString().Should().Contain("Nothing came back for \"b\"").And.Contain("matches whole words");
-	}
-
-	[Test]
-	public async Task A_number_outside_the_list_and_a_word_are_asked_again_not_taken()
-	{
-		using var p = new Project(_ => Docs(3));
-
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n9\nfoo\n3\n\ny\n"), p.Dir, CancellationToken.None);
-
-		picks.Single().Id.Should().Be("d3");
-		p.Out.ToString().Should().Contain("Type a row number");
-	}
-
-	[Test]
-	public async Task Blank_answers_and_no_input_record_nothing_and_write_no_file()
-	{
-		using var none = new Project(_ => Docs(3));
-		var picks = await none.Cli().GuideExamplesAsync(none.Ui(""), none.Dir, CancellationToken.None);
-		picks.Should().BeEmpty();
-		none.Search.Searches.Should().BeEmpty();
-		Directory.GetFiles(none.Dir, "*.judgements.yaml").Should().BeEmpty();
-
-		using var skipped = new Project(_ => Docs(3));
-		(await skipped.Cli().GuideExamplesAsync(skipped.Ui("b\n\n\nx\n"), skipped.Dir, CancellationToken.None)).Should().BeEmpty();
+		p.Out.ToString().Should().Contain("Nothing came back for \"b\"").And.Contain("An empty page is a bad page");
+		picks.Single().Should().Be(new JudyCli.ExamplePick("b", "bulk-api", "The right result must appear in the list.", false, "bad"));
 	}
 
 	[Test]
@@ -182,18 +223,43 @@ public class GuideExampleTests
 	{
 		using var p = new Project(_ => Docs(3));
 
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n\ny\nB\n"), p.Dir, CancellationToken.None);
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n1\n\n1\nB\n\n\n"), p.Dir, CancellationToken.None);
 
 		picks.Should().ContainSingle();
 		p.Out.ToString().Should().Contain("You already gave");
 	}
 
 	[Test]
+	public async Task A_letter_and_the_start_of_a_word_are_searched_by_prefix_and_a_whole_word_is_not()
+	{
+		var index = new Index(_ => ["whole-1"]) { Prefixed = q => [$"prefix-{q}-1", $"prefix-{q}-2"] };
+		using var p = new Project(index);
+
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n1\n\n2\nbulk ind\n1\n1\n\n1\nelastic\n1\n1\n\n1\n"), p.Dir, CancellationToken.None);
+
+		picks.Select(x => x.Id).Should().Equal("prefix-b-2", "prefix-bulk ind-1", "whole-1");
+		index.PrefixSearches.Select(s => s.Query).Should().Equal("b", "bulk ind");
+		index.Searches.Select(s => s.Query).Should().Equal("elastic");
+		p.Out.ToString().Should().Contain("START with \"b\"");
+	}
+
+	[Test]
+	public async Task A_target_with_nothing_to_prefix_falls_back_to_the_normal_search_without_saying_prefix()
+	{
+		using var p = new Project(_ => Docs(2));
+
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n1\n\n1\n"), p.Dir, CancellationToken.None);
+
+		picks.Single().Id.Should().Be("d1");
+		p.Out.ToString().Should().NotContain("START with");
+	}
+
+	[Test]
 	public async Task The_picks_are_asked_first_and_written_into_the_set_the_next_step_makes()
 	{
 		using var p = new Project(q => q == "b" ? ["x", "d2"] : Docs(2));
-		// kind 1: b, pick row 2, a reason, first; kinds 2 to 4: skip; source 3: I type them; one more query, then Enter
-		var answers = "b\n2\nMost installed\ny\n\n\n\n3\nred shoes\n\n";
+		// kind 1: b, good, tick one, no words, best row 2; kinds 2 to 4 skipped; source 3 (I type them): one more query, then Enter
+		var answers = "b\n1\n1\n\n2\n\n\n\n3\nred shoes\n\n";
 
 		var ok = await p.Cli().GuideQueriesAsync(p.Ui(answers), p.Dir, CancellationToken.None);
 
@@ -209,7 +275,7 @@ public class GuideExampleTests
 	{
 		using var p = new Project(_ => Docs(2));
 
-		var ok = await p.Cli().GuideQueriesAsync(p.Ui("b\n1\n\ny\n\n\n\n3\n\n"), p.Dir, CancellationToken.None);
+		var ok = await p.Cli().GuideQueriesAsync(p.Ui("b\n1\n1\n\n1\n\n\n\n3\n\n"), p.Dir, CancellationToken.None);
 
 		ok.Should().BeTrue();
 		p.Set().Queries.Should().ContainSingle();
@@ -228,10 +294,10 @@ public class GuideExampleTests
 	}
 
 	[Test]
-	public async Task The_judge_is_not_asked_about_the_picked_document_and_reads_the_reason_for_the_others()
+	public async Task The_judge_is_not_asked_about_the_best_result_and_reads_the_rubric_for_the_others()
 	{
 		using var p = new Project(_ => Docs(2));
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n2\nMost installed product\ny\n"), p.Dir, CancellationToken.None);
+		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n\nMost installed product\n2\n"), p.Dir, CancellationToken.None);
 		await p.Cli().WriteExamplesAsync(p.Ui(""), picks, p.Dir, CancellationToken.None);
 		var set = p.Set();
 		var run = await SetRunner.RunAsync(
@@ -247,78 +313,7 @@ public class GuideExampleTests
 
 		report.Planned.Should().Be(1, "d2 is rated by the person, so only d1 goes to the model");
 		var prompt = chat.Prompts.Should().ContainSingle().Which;
-		prompt.Should().Contain("Intent: Most installed product").And.Contain("Title of d1").And.NotContain("Title of d2");
-	}
-
-	[Test]
-	public async Task A_letter_and_the_start_of_a_word_are_searched_by_prefix_and_a_whole_word_is_not()
-	{
-		var index = new Index(_ => ["whole-1"]) { Prefixed = q => [$"prefix-{q}-1", $"prefix-{q}-2"] };
-		using var p = new Project(index);
-
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n2\n\ny\nbulk ind\n1\n\ny\nelastic\n1\n\ny\n"), p.Dir, CancellationToken.None);
-
-		picks.Select(x => x.Id).Should().Equal("prefix-b-2", "prefix-bulk ind-1", "whole-1");
-		index.PrefixSearches.Select(s => s.Query).Should().Equal("b", "bulk ind");
-		index.Searches.Select(s => s.Query).Should().Equal("elastic");
-		p.Out.ToString().Should().Contain("START with \"b\"");
-	}
-
-	[Test]
-	public async Task A_target_with_nothing_to_prefix_falls_back_to_the_normal_search_without_saying_prefix()
-	{
-		using var p = new Project(_ => Docs(2));
-
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n1\n\ny\n"), p.Dir, CancellationToken.None);
-
-		picks.Single().Id.Should().Be("d1");
-		p.Out.ToString().Should().NotContain("START with");
-	}
-
-	[Test]
-	public async Task More_than_thirty_hits_are_fetched_when_the_person_goes_past_the_last_page()
-	{
-		using var p = new Project(_ => Docs(100));
-
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("bulk\nn\nn\nn\n31\n\ny\n"), p.Dir, CancellationToken.None);
-
-		picks.Single().Id.Should().Be("d31");
-		p.Search.Searches.Select(s => s.Size).Should().Equal(30, 90);
-		p.Out.ToString().Should().Contain("+)");
-	}
-
-	[Test]
-	public async Task The_end_of_the_matches_is_said_not_looped()
-	{
-		using var p = new Project(_ => Docs(35));
-
-		await p.Cli().GuideExamplesAsync(p.Ui("bulk\nn\nn\nn\nn\nn\n\n"), p.Dir, CancellationToken.None);
-
-		p.Search.Searches.Select(s => s.Size).Should().Equal(30, 90);
-	}
-
-	[Test]
-	public async Task Words_without_a_pick_are_recorded_as_the_intent_of_an_unrated_query()
-	{
-		using var p = new Project(_ => Docs(3));
-
-		var picks = await p.Cli().GuideExamplesAsync(p.Ui("b\n\nProducts starting with b, the most installed one first\n"), p.Dir, CancellationToken.None);
-		await p.Cli().WriteExamplesAsync(p.Ui(""), picks, p.Dir, CancellationToken.None);
-
-		picks.Single().Id.Should().BeNull();
-		var query = p.Set().Queries.Single();
-		query.Intent.Should().Be("Products starting with b, the most installed one first");
-		query.Ratings.Should().BeEmpty();
-		query.RequiredRank.Should().BeNull();
-		query.Tags.Should().Contain("bootstrap");
-	}
-
-	[Test]
-	public async Task No_pick_and_no_words_records_nothing()
-	{
-		using var p = new Project(_ => Docs(3));
-
-		(await p.Cli().GuideExamplesAsync(p.Ui("b\n\n\n"), p.Dir, CancellationToken.None)).Should().BeEmpty();
+		prompt.Should().Contain("Intent: Most installed product.").And.Contain("Title of d1").And.NotContain("Title of d2");
 	}
 
 	/// <summary>A form that can explore: the scripted outcomes stand for what a person did with the live table.</summary>
@@ -346,6 +341,8 @@ public class GuideExampleTests
 			inner.ConfirmAsync(question, fallback, cancellationToken, spends);
 		public Task<int> ChooseAsync(string question, IReadOnlyList<Choice> choices, int fallback, CancellationToken cancellationToken) =>
 			inner.ChooseAsync(question, choices, fallback, cancellationToken);
+		public Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken) =>
+			inner.ChooseManyAsync(question, choices, cancellationToken);
 		public Task<T> WorkAsync<T>(string what, Func<Task<T>> work) => inner.WorkAsync(what, work);
 
 		public async Task<ExplorerOutcome?> ExploreAsync(ExplorerRequest request, CancellationToken cancellationToken)
@@ -355,50 +352,86 @@ public class GuideExampleTests
 		}
 	}
 
-	private static Func<ExplorerRequest, Task<ExplorerOutcome>> Typed(string query, int pick) =>
+	private static Func<ExplorerRequest, Task<ExplorerOutcome>> Look(string query) =>
+		async request => new ExplorerOutcome(query, null, await request.Search(query, request.InitialPool, CancellationToken.None));
+
+	private static Func<ExplorerRequest, Task<ExplorerOutcome>> PickRow(int row) =>
 		async request =>
 		{
-			var hits = await request.Search(query, request.InitialPool, CancellationToken.None);
-			return new ExplorerOutcome(query, pick < 0 ? null : hits[pick]);
+			var hits = await request.Search(request.Query, request.InitialPool, CancellationToken.None);
+			return new ExplorerOutcome(request.Query, row < 0 ? null : hits[row], hits);
 		};
 
 	[Test]
-	public async Task The_live_explorer_replaces_the_typed_query_and_pick_and_the_reason_is_still_asked()
+	public async Task The_live_explorer_looks_first_then_picks_the_best_result_after_the_reasons()
 	{
 		var index = new Index(_ => ["whole-1"]) { Prefixed = q => [$"p-{q}-1", $"p-{q}-2"] };
 		using var p = new Project(index);
-		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("Most installed\ny\n")), Typed("b", 1));
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("1\n2\nMost installed\n")), Look("b"), PickRow(1));
 
 		var picks = await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
 
-		picks.Should().ContainSingle().Which.Should().Be(new JudyCli.ExamplePick("b", "p-b-2", "Most installed", true));
-		ui.Requests.Should().HaveCount(4, "one explorer for each of the four kinds");
+		picks.Should().ContainSingle().Which.Should().Be(new JudyCli.ExamplePick("b", "p-b-2", $"{TopRule} Most installed.", true, "good"));
+		ui.Requests.Should().HaveCount(5, "kind 1 looks and picks, kinds 2 to 4 only look");
+		ui.Requests[0].PickMode.Should().BeFalse();
 		ui.Requests[0].Note.Should().Contain("START");
-		ui.Requests[2].Note.Should().BeNull();
+		ui.Requests[1].PickMode.Should().BeTrue();
+		ui.Requests[1].Query.Should().Be("b");
+		ui.Requests[3].Note.Should().BeNull();
 		index.PrefixSearches.Should().NotBeEmpty();
 		p.Out.ToString().Should().NotContain("Enter to skip):", "the query is typed in the explorer, not asked");
 	}
 
 	[Test]
-	public async Task A_query_left_without_a_row_is_asked_for_in_words_and_an_empty_query_is_skipped()
+	public async Task Leaving_the_pick_without_a_row_still_records_the_reasons()
 	{
 		using var p = new Project(_ => Docs(3));
-		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("Anything that starts with b\n")), Typed("b", -1));
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("2\n1\nAnything that starts with b\n")), Look("b"), PickRow(-1));
 
 		var picks = await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
 
-		picks.Should().ContainSingle().Which.Should().Be(new JudyCli.ExamplePick("b", null, "Anything that starts with b", false));
+		picks
+			.Should()
+			.ContainSingle()
+			.Which
+			.Should()
+			.Be(new JudyCli.ExamplePick("b", null, "The right result must appear in the list. Anything that starts with b.", false, "bad"));
 	}
 
 	[Test]
 	public async Task The_same_query_in_the_explorer_twice_is_asked_about_once()
 	{
 		using var p = new Project(_ => Docs(3));
-		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("\ny\n")), Typed("b", 0), Typed("B", 0));
+		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("1\n1\n\n")), Look("b"), PickRow(0), Look("B"));
 
 		var picks = await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
 
 		picks.Should().ContainSingle();
 		p.Out.ToString().Should().Contain("You already gave");
+	}
+
+	[Test]
+	public async Task The_plain_form_asks_for_numbers_and_refuses_what_is_not_one()
+	{
+		var ui = new PlainUi(new StringWriter(), new StringReader("9\n1,3\n\n"));
+		Choice[] choices = [new("a", "x"), new("b", "y"), new("c", "z")];
+
+		(await ui.ChooseManyAsync("Tick", choices, CancellationToken.None)).Should().Equal(0, 2);
+		(await ui.ChooseManyAsync("Tick", choices, CancellationToken.None)).Should().BeEmpty();
+		(await ui.ChooseManyAsync("Tick", choices, CancellationToken.None)).Should().BeEmpty("no input at all ticks nothing");
+	}
+
+	[Test]
+	public void The_reasons_become_rules_for_the_judge_followed_by_the_persons_own_words()
+	{
+		var (intent, first) = ExampleReasons.Compose(good: false, [5, 3, 6, 3], "Beds before benches");
+
+		intent.Should().Be(
+			"A result that only shares a word with the query, and not its meaning, is not relevant. The main, current thing ranks above old or minor ones. Beds before benches."
+		);
+		first.Should().BeFalse();
+		ExampleReasons.Compose(good: true, [], "  ").Should().Be((null, false));
+		ExampleReasons.Compose(good: true, [1], null).Intent.Should().Be("The best result should be near the top.");
+		ExampleReasons.Menu(good: true).Should().HaveCount(5).And.Subject.Last().Label.Should().Be("Something else");
 	}
 }

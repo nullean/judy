@@ -174,4 +174,35 @@ public class ExplorerModelTests
 		model.Page.Should().Be(0);
 		model.Selected.Should().Be(0);
 	}
+
+	[Test]
+	public void In_look_mode_Enter_says_the_person_has_seen_enough_and_Tab_does_not_move_to_the_rows()
+	{
+		var model = new ExplorerModel(10, lookOnly: true);
+		model.OnKey(K(ConsoleKey.Enter, '\r')).Should().Be(ExplorerAction.None, "there is no query yet");
+		model.OnKey(Ch('b'));
+		model.SetHits(Hits(3), exhausted: true);
+
+		model.OnKey(K(ConsoleKey.Tab, '\t'));
+		model.Focus.Should().Be(ExplorerFocus.Query);
+		model.OnKey(K(ConsoleKey.DownArrow));
+		model.Focus.Should().Be(ExplorerFocus.Query);
+		model.OnKey(K(ConsoleKey.RightArrow));
+		model.OnKey(K(ConsoleKey.Enter, '\r')).Should().Be(ExplorerAction.Done);
+		model.Picked.Should().BeNull();
+	}
+
+	[Test]
+	public void A_model_started_with_a_query_and_the_rows_in_focus_picks_with_Enter()
+	{
+		var model = new ExplorerModel(10);
+		model.Start("bulk", ExplorerFocus.Table);
+		model.SetHits(Hits(4), exhausted: true);
+		model.OnKey(K(ConsoleKey.DownArrow));
+
+		model.OnKey(K(ConsoleKey.Enter, '\r')).Should().Be(ExplorerAction.Pick);
+
+		model.Query.Should().Be("bulk");
+		model.Picked!.Id.Should().Be("d2");
+	}
 }

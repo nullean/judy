@@ -587,7 +587,7 @@ internal sealed partial class JudyCli
 	}
 
 	/// <summary>A query a person gave as an example, the document they say should be first, and why.</summary>
-	internal sealed record ExamplePick(string Query, string? Id, string? Why, bool First);
+	internal sealed record ExamplePick(string Query, string? Id, string? Why, bool First, string? Verdict = null);
 
 	private static readonly (string Kind, string Prompt, bool Prefix)[] ExampleKinds =
 	[
@@ -619,9 +619,9 @@ internal sealed partial class JudyCli
 		await using var target = _createTarget(config, config.Target(spec));
 
 		ui.Say(
-			"You know some searches that should find a particular document. Four examples teach judy what a good result is for your search: " +
-				"you type a query, see what comes back, and say which document should be first and why. I record it as a rating you made yourself, so " +
-				"it counts as ground truth and the judge model is not asked about that document."
+			"Four example searches teach judy what a good page of results is for yours. For each one you look at the results, say whether the page " +
+				"is good or bad, and tick why. You do not need to know the best answer: a reason such as \"matches a word, not what I meant\" is enough. " +
+				"judy turns your reasons into rules the judge model follows when it grades the rest."
 		);
 		foreach (var (kind, prompt, prefix) in ExampleKinds)
 		{
@@ -649,8 +649,8 @@ internal sealed partial class JudyCli
 				return (await target.SearchAsync(new SearchRequest(text, size, targetParams), cancellationToken).ConfigureAwait(false)).Hits;
 			}
 
-			// a terminal gets the live explorer: the table follows the query as it is typed. Anywhere else the same questions are typed line by line.
-			var explored = await ui.ExploreAsync(
+			// 1. look: at a terminal the table follows the query as it is typed. Anywhere else the same is asked line by line.
+			var looked = await ui.ExploreAsync(
 				new ExplorerRequest(
 					prompt.Replace(" (Enter to skip):", ""),
 					usePrefix ? "Matches the START of words, so a letter or the start of a word finds something." : null,
@@ -662,33 +662,19 @@ internal sealed partial class JudyCli
 				cancellationToken
 			).ConfigureAwait(false);
 			string query;
-			string? id;
-			if (explored is not null)
+			IReadOnlyList<Hit> hits;
+			if (looked is not null)
 			{
+				query = looked.Query.Trim();
+				hits = looked.Hits ?? [];
 				if (prefixError is not null)
 					ui.Warn($"The prefix search failed ({prefixError}), so these are the results of your normal request.");
-				query = explored.Query.Trim();
-				if (query.Length == 0)
-					continue;
-				id = explored.Picked is { } chosen ? config.Normalizer.Normalize(chosen.Id) : null;
-				if (picks.Any(p => string.Equals(p.Query, query, StringComparison.OrdinalIgnoreCase)))
-				{
-					ui.Warn($"You already gave \"{query}\".");
-					continue;
-				}
 			}
 			else
 			{
 				query = (await ui.AskAsync(prompt, "", cancellationToken).ConfigureAwait(false)).Trim();
 				if (query.Length == 0)
 					continue;
-				if (picks.Any(p => string.Equals(p.Query, query, StringComparison.OrdinalIgnoreCase)))
-				{
-					ui.Warn($"You already gave \"{query}\".");
-					continue;
-				}
-
-				IReadOnlyList<Hit> hits;
 				try
 				{
 					hits = await SearchFor(query, ExamplePool).ConfigureAwait(false);
@@ -705,6 +691,74 @@ internal sealed partial class JudyCli
 					ui.Say(
 						$"Showing documents whose words START with \"{query}\" (a prefix search), because your request matches whole words and would find almost nothing for {kind}."
 					);
+				await PickDocumentAsync(
+					ui,
+					kind,
+					query,
+					hits,
+					size => SearchFor(query, size),
+					usePrefix,
+					null,
+					config,
+					cancellationToken,
+					browseOnly: true
+				).ConfigureAwait(false);
+			}
+
+			if (query.Length == 0)
+				continue;
+			if (picks.Any(p => string.Equals(p.Query, query, StringComparison.OrdinalIgnoreCase)))
+			{
+				ui.Warn($"You already gave \"{query}\".");
+				continue;
+			}
+
+			// 2. the verdict on the page
+			var verdictIndex = await ui.ChooseAsync(
+				$"Is this a good page of results for \"{query}\"?",
+				[
+					new Choice("good", "the results are what someone typing this would want"),
+					new Choice("bad", "something is wrong with them, even if you cannot say what yet"),
+					new Choice("not sure", "skip this example"),
+				],
+				2,
+				cancellationToken
+			).ConfigureAwait(false);
+			if (verdictIndex == 2)
+				continue;
+			var good = verdictIndex == 0;
+
+			// 3. why: a menu to tick from, then the person's own words
+			var ticked = await ui.ChooseManyAsync(
+				good ? "What makes it good? Tick all that apply." : "What is wrong with it? Tick all that apply.",
+				ExampleReasons.Menu(good),
+				cancellationToken
+			).ConfigureAwait(false);
+			var words = (await ui.AskAsync("In your own words, what should this search return? Enter to skip:", "", cancellationToken).ConfigureAwait(
+				false
+			)).Trim();
+			var (intent, firstPlace) = ExampleReasons.Compose(good, ticked, words);
+
+			// 4. the best result: on a good page the one that is best, on a bad page one that should be on top
+			string? id;
+			if (looked is not null)
+			{
+				var chosen = await ui.ExploreAsync(
+					new ExplorerRequest(
+						good ? $"Which is the best result for \"{query}\"?" : $"Is there a result that should be on top for \"{query}\"?",
+						"Enter on a row picks it. Esc means none of these.",
+						(text, size, _) => SearchFor(text, size),
+						ExamplePageSize,
+						ExamplePool,
+						ExampleMaxPool,
+						PickMode: true,
+						Query: query
+					),
+					cancellationToken
+				).ConfigureAwait(false);
+				id = chosen?.Picked is { } best ? config.Normalizer.Normalize(best.Id) : null;
+			}
+			else
 				id = await PickDocumentAsync(
 					ui,
 					kind,
@@ -714,21 +768,13 @@ internal sealed partial class JudyCli
 					usePrefix,
 					target as IDocLookup,
 					config,
-					cancellationToken
+					cancellationToken,
+					good
 				).ConfigureAwait(false);
-			}
 
-			var why = (await ui.AskAsync(
-				id is null
-					? $"Or say in your own words what a search for \"{query}\" should return. The judge model grades the results against it. Enter to skip:"
-					: "Why is that the right first result? A few words help the judge; Enter to skip:",
-				"",
-				cancellationToken
-			).ConfigureAwait(false)).Trim();
-			if (id is null && why.Length == 0)
+			if (id is null && intent is null)
 				continue;
-			var first = id is not null && await ui.ConfirmAsync("Must it be the first result?", true, cancellationToken).ConfigureAwait(false);
-			picks.Add(new ExamplePick(query, id, why.Length == 0 ? null : why, first));
+			picks.Add(new ExamplePick(query, id, intent, id is not null && firstPlace, good ? "good" : "bad"));
 		}
 
 		return picks;
@@ -744,18 +790,24 @@ internal sealed partial class JudyCli
 		bool prefix,
 		IDocLookup? lookup,
 		JudyConfig config,
-		CancellationToken cancellationToken
+		CancellationToken cancellationToken,
+		bool good = true,
+		bool browseOnly = false
 	)
 	{
 		var pool = ExamplePool;
 		var exhausted = hits.Count < pool;
 		var page = 0;
-		if (hits.Count == 0)
+		if (hits.Count == 0 && browseOnly)
+		{
 			ui.Warn(
 				$"Nothing came back for \"{query}\" ({kind}). " +
 					(prefix ? "" : "The request matches whole words, so a letter or the start of a word often finds nothing. ") +
-					"That is worth recording: name the document that should come back, or describe it in words, and judy will show the miss."
+					"An empty page is a bad page: say so next."
 			);
+			return null;
+		}
+
 		while (true)
 		{
 			var pages = Math.Max(1, (hits.Count + ExamplePageSize - 1) / ExamplePageSize);
@@ -767,12 +819,22 @@ internal sealed partial class JudyCli
 				ui.Table(headers, rows);
 			}
 
-			var prompt = hits.Count == 0
-				? $"The id of the document that should come back for \"{query}\", or Enter to describe it in words instead:"
-				: $"Which should be first for \"{query}\"? A number, id <value> for another document, {(pages > 1 || more ? $"n or p for another page ({page + 1} of {pages}{(more ? "+" : "")}), " : "")}or Enter to describe it in words instead:";
+			if (browseOnly && pages == 1 && !more)
+				return null;
+			var paging = pages > 1 || more ? $"n or p for another page ({page + 1} of {pages}{(more ? "+" : "")}), " : "";
+			var prompt = browseOnly
+				? $"Type {paging}or press Enter when you have seen enough:"
+				: hits.Count == 0
+					? $"The id of a document that should come back for \"{query}\", or Enter for none:"
+					: $"{(good ? "Which is the best result" : "Is there one that should be on top")} for \"{query}\"? A number, id <value> for another document, {paging}or Enter for none:";
 			var answer = (await ui.AskAsync(prompt, "", cancellationToken).ConfigureAwait(false)).Trim();
 			if (answer.Length == 0)
 				return null;
+			if (browseOnly && !answer.Equals("n", StringComparison.OrdinalIgnoreCase) && !answer.Equals("p", StringComparison.OrdinalIgnoreCase))
+			{
+				ui.Warn("Type n or p, or press Enter.");
+				continue;
+			}
 			if (hits.Count > 0 && answer.Equals("n", StringComparison.OrdinalIgnoreCase))
 			{
 				if (more)
@@ -867,7 +929,7 @@ internal sealed partial class JudyCli
 					cancellationToken,
 					pick.Why,
 					pick.First,
-					["bootstrap"]
+					pick.Verdict is null ? ["bootstrap"] : ["bootstrap", "page-" + pick.Verdict]
 				).ConfigureAwait(false) == ExitCode.Ok
 			)
 				written++;

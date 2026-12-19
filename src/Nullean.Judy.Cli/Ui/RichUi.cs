@@ -128,19 +128,46 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		return result;
 	}
 
+	/// <inheritdoc />
+	public Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken)
+	{
+		var labels = choices.Select(c => $"{Markup.Escape(c.Label)} [grey]({Markup.Escape(c.Benefit)})[/]").ToList();
+		var prompt = new MultiSelectionPrompt<string>()
+			.Title("[bold]" + Markup.Escape(question) + "[/]")
+			.NotRequired()
+			.InstructionsText("[grey](space to tick, enter to go on)[/]")
+			.AddChoices(labels.Select(l => l));
+		var picked = console.Prompt(prompt);
+		IReadOnlyList<int> result = [.. labels.Select((l, i) => (l, i)).Where(x => picked.Contains(x.l)).Select(x => x.i)];
+		console.MarkupLine(
+			"[green]\u2713[/] [grey]" + Markup.Escape(result.Count == 0 ? "none" : string.Join(", ", result.Select(i => choices[i].Label))) + "[/]"
+		);
+		return Task.FromResult(result);
+	}
+
 	private static readonly TimeSpan SearchPause = TimeSpan.FromMilliseconds(250);
 
 	/// <inheritdoc />
 	public async Task<ExplorerOutcome?> ExploreAsync(ExplorerRequest request, CancellationToken cancellationToken)
 	{
-		var model = new ExplorerModel(request.PageSize);
+		var model = new ExplorerModel(request.PageSize, lookOnly: !request.PickMode);
 		var pool = request.InitialPool;
 		var status = "Type to search.";
 		var version = 0;
 		var dirty = false;
 		var changed = DateTime.UtcNow;
+		if (request.Query.Length > 0)
+		{
+			// a query to start with: search at once, and in pick mode go straight to the rows
+			model.Start(request.Query, request.PickMode ? ExplorerFocus.Table : ExplorerFocus.Query);
+			dirty = true;
+			changed = DateTime.UtcNow - SearchPause;
+			status = "searching…";
+		}
+
 		Task<(int Version, IReadOnlyList<Hit> Hits, bool More, string? Error)>? running = null;
 		var result = default(ExplorerOutcome);
+		var skipped = false;
 
 		IRenderable Render()
 		{
@@ -162,9 +189,11 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 
 			var more = !model.Exhausted && model.Page == model.PageCount - 1 ? "+" : "";
 			var counts = model.Hits.Count == 0 ? status : $"{status}  page {model.Page + 1} of {model.PageCount}{more}";
-			var keys = model.Focus == ExplorerFocus.Query
-				? "type to search · Tab: list · ←/→ page · Esc: skip"
-				: "↑/↓ move · ←/→ page · Enter: pick · Esc: edit query";
+			var keys = !request.PickMode
+				? "type to search · ←/→ page · Enter: I have seen enough · Esc: skip"
+				: model.Focus == ExplorerFocus.Query
+					? "type to search · Tab: list · ←/→ page · Esc: none of these"
+					: "↑/↓ move · ←/→ page · Enter: pick · Esc: edit query";
 			return new Rows(
 				head,
 				query,
@@ -208,15 +237,10 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 							break;
 						var action = model.OnKey(key.Value);
 						redraw = true;
-						if (action == ExplorerAction.Pick)
+						if (action is ExplorerAction.Pick or ExplorerAction.Skip or ExplorerAction.Done)
 						{
-							result = new ExplorerOutcome(model.Query, model.Picked);
-							return;
-						}
-
-						if (action == ExplorerAction.Skip)
-						{
-							result = new ExplorerOutcome(model.Query, null);
+							result = new ExplorerOutcome(model.Query, action == ExplorerAction.Pick ? model.Picked : null, model.Hits);
+							skipped = action == ExplorerAction.Skip;
 							return;
 						}
 
@@ -281,7 +305,12 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		if (result is { Picked: { } picked })
 			console.MarkupLine("[green]\u2713[/] [grey]" + Markup.Escape($"{result.Query} → {picked.Id} {picked.Title}".Trim()) + "[/]");
 		else if (result is not null)
-			console.MarkupLine("[grey]" + Markup.Escape(result.Query.Length == 0 ? "skipped" : $"{result.Query} (no row chosen)") + "[/]");
+			console.MarkupLine(
+				"[grey]" + Markup.Escape(skipped || result.Query.Length == 0 ? "skipped" : request.PickMode ? "none of these" : $"{result.Query}") + "[/]"
+			);
+		// leaving the query empty or with Esc is "skip", whatever was typed
+		if (skipped && !request.PickMode)
+			result = new ExplorerOutcome("", null, result?.Hits);
 		return result;
 	}
 }

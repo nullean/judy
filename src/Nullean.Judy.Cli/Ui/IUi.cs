@@ -14,19 +14,24 @@ public sealed record Choice(string Label, string Benefit);
 /// <param name="PageSize">Rows per page.</param>
 /// <param name="InitialPool">How many results the first search asks for.</param>
 /// <param name="MaxPool">The most results any search asks for.</param>
+/// <param name="PickMode">False to look: Enter in the query says "I have seen enough". True to pick: the query is fixed to <paramref name="Query"/> at the start and Enter on a row chooses it.</param>
+/// <param name="Query">The query to start with. Empty to start typing.</param>
 internal sealed record ExplorerRequest(
 	string Prompt,
 	string? Note,
 	Func<string, int, CancellationToken, Task<IReadOnlyList<Hit>>> Search,
 	int PageSize,
 	int InitialPool,
-	int MaxPool
+	int MaxPool,
+	bool PickMode = false,
+	string Query = ""
 );
 
 /// <summary>What the person did in the live explorer.</summary>
 /// <param name="Query">The query as it stood when they chose or left.</param>
 /// <param name="Picked">The row they chose, or null when they left without one.</param>
-internal sealed record ExplorerOutcome(string Query, Hit? Picked);
+/// <param name="Hits">The results they were looking at.</param>
+internal sealed record ExplorerOutcome(string Query, Hit? Picked, IReadOnlyList<Hit>? Hits = null);
 
 /// <summary>
 /// How the guided commands talk to a person: say things, ask one question at a time, and show a table. There are two forms. The rich form
@@ -88,6 +93,12 @@ internal interface IUi
 	/// (the plain form), and the caller asks with <see cref="AskAsync"/> instead.
 	/// </summary>
 	Task<ExplorerOutcome?> ExploreAsync(ExplorerRequest request, CancellationToken cancellationToken);
+
+	/// <summary>
+	/// Asks the person to tick any number of choices. Returns their positions, empty when they tick none. The plain form takes numbers such as
+	/// <c>1,3</c>; a terminal shows a list to tick with the space bar.
+	/// </summary>
+	Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken);
 
 	/// <summary>Runs work that takes a while, such as a search or a model call, and shows that it is running.</summary>
 	Task<T> WorkAsync<T>(string what, Func<Task<T>> work);

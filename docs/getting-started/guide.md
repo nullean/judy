@@ -79,10 +79,14 @@ any of them:
 | a word or name your documents contain | `elasticsearch` |
 | a description in your own words | `how do I load many documents at once` |
 
-**At a terminal the search is live.** You type the query and the table follows it, a quarter of a second after your last key. `Tab` or
-`Enter` moves into the table. `↑` and `↓` move the highlight, `←` and `→` change the page, and `Enter` picks the highlighted row.
-`Esc` goes back to the query, and `Esc` again skips the example. Typing from the table edits the query again. Past the last page,
-`→` fetches more results. In a pipe, in CI, with `--plain` or in a test, the same questions are asked line by line, as below.
+**You do not need to know the best answer.** For each example you look at the results, say whether the page is **good** or **bad**, and tick why from a short
+menu ("the right result is missing", "they match a word, not what I meant", "too many near-duplicates", and so on), then add a sentence in your own words if you like.
+Each ticked reason becomes a rule for the LLM judge, written into the query's `intent`. Last, you may pick the result that is best (or that should be on top).
+That pick becomes a rating of 3 and, when your reasons say the best result must come first, a required rank of 1.
+
+**At a terminal the search is live.** You type the query and the table follows it, a quarter of a second after your last key. `←` and `→` change the page and
+`Enter` says you have seen enough. In a pipe, in CI, with `--plain` or in a test, the same questions are asked line by line, as below. When you pick the best result,
+`Tab` or `Enter` moves into the table, `↑` and `↓` move the highlight, and `Enter` picks the row. `Esc` goes back to the query, and `Esc` again means none of these.
 
 For each, judy runs the search and shows ten results at a time. You answer with a row number, `n` or `p` for another page, or
 `id <value>` for a document that is not in the list. Past the first 30 results, `n` fetches more, up to 300. A document that the search
