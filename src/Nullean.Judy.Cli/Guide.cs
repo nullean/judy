@@ -628,11 +628,12 @@ internal sealed partial class JudyCli
 		foreach (var (kind, prompt, prefix) in ExampleKinds)
 		{
 			number++;
-			if (number > 1 && ui.Interactive)
+			if (ui.Interactive)
 			{
-				// start each example at the top, with what is already locked in above it
-				ui.Reset();
+				// each example gets a heading, with what is locked in under it. Nothing is cleared, so earlier results stay in the scrollback
 				ui.Heading($"Example {number} of {ExampleKinds.Length}");
+				if (number == 1)
+					ui.Say("Type a search below and the results appear as you type. Enter on an empty search skips the example. Ctrl+C quits.");
 				if (picks.Count > 0)
 					ui.Table(
 						["locked in", "page", "best result", "why"],

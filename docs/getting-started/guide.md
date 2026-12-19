@@ -84,7 +84,7 @@ menu ("the right result is missing", "they match a word, not what I meant", "too
 Each ticked reason becomes a rule for the LLM judge, written into the query's `intent`. On a good page you may also pick the best result. A bad page asks for no pick.
 That pick becomes a rating of 3 and, when your reasons say the best result must come first, a required rank of 1.
 
-At a terminal, each example after the first starts on a clean screen, with a table of the answers already locked in above it.
+At a terminal, each example shows a heading and a table of the answers already locked in above it.
 
 **At a terminal the search is live.** You type the query and the table follows it, a quarter of a second after your last key. `←` and `→` change the page and
 `Enter` (green: judge these results) says you have seen enough. In a pipe, in CI, with `--plain` or in a test, the same questions are asked line by line, as below. When you pick the best result,

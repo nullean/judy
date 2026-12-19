@@ -198,8 +198,4 @@ internal sealed class PlainUi(TextWriter output, TextReader input, bool interact
 			output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Answer numbers from 1 to {choices.Count}, separated by commas."));
 		}
 	}
-
-	/// <inheritdoc />
-	public void Reset()
-	{ }
 }

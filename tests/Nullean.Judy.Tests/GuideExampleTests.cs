@@ -327,8 +327,6 @@ public class GuideExampleTests
 		public void Say(string text) => inner.Say(text);
 		public void Panel(string title, string body) => inner.Panel(title, body);
 		public void Warn(string text) => inner.Warn(text);
-		public int Resets { get; private set; }
-		public void Reset() => Resets++;
 		public void Hint(string text) => inner.Hint(text);
 		public void Table(IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows) => inner.Table(headers, rows);
 		public Task<string> AskAsync(string question, string? fallback, CancellationToken cancellationToken, Func<string, Task<string?>>? validate = null) =>
@@ -450,14 +448,13 @@ public class GuideExampleTests
 	}
 
 	[Test]
-	public async Task Each_example_after_the_first_starts_at_the_top_with_the_locked_in_answers_above()
+	public async Task Each_example_has_a_heading_and_shows_the_locked_in_answers_without_clearing_the_screen()
 	{
 		using var p = new Project(_ => Docs(3));
 		var ui = new ExploringUi(new PlainUi(p.Out, new StringReader("1\n1\n\n")), Look("b"), PickRow(0));
 
 		await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
 
-		ui.Resets.Should().Be(3, "examples 2, 3 and 4 each start on a clean screen");
 		var shown = p.Out.ToString();
 		shown.Should().Contain("Example 2 of 4").And.Contain("locked in").And.Contain("good");
 	}

@@ -225,4 +225,11 @@ public class ExplorerModelTests
 		model.Picked!.Id.Should().Be("d2");
 		model.OnKey(K(ConsoleKey.Escape)).Should().Be(ExplorerAction.Skip);
 	}
+
+	[Test]
+	public void Paragraphs_wrap_at_the_width_and_keep_their_line_breaks()
+	{
+		RichUi.Wrap("one two three four five\nsix", 12).Should().Equal("one two", "three four", "five", "six");
+		RichUi.Wrap("short", 40).Should().Equal("short");
+	}
 }

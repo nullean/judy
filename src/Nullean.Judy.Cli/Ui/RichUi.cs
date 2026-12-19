@@ -37,7 +37,35 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	}
 
 	/// <inheritdoc />
-	public void Say(string text) => console.MarkupLine(Markup.Escape(text));
+	public void Say(string text)
+	{
+		foreach (var line in Wrap(text, Math.Min(console.Profile.Width, ReadableWidth)))
+			console.MarkupLine(Markup.Escape(line));
+	}
+
+	/// <summary>A paragraph is easier to read at about this many columns, however wide the terminal is.</summary>
+	private const int ReadableWidth = 84;
+
+	/// <summary>Breaks text at spaces so no line is longer than <paramref name="width"/>. Existing line breaks stay.</summary>
+	internal static IEnumerable<string> Wrap(string text, int width)
+	{
+		foreach (var paragraph in text.Split('\n'))
+		{
+			var line = "";
+			foreach (var word in paragraph.Split(' '))
+			{
+				if (line.Length > 0 && line.Length + 1 + word.Length > width)
+				{
+					yield return line;
+					line = word;
+				}
+				else
+					line = line.Length == 0 ? word : line + " " + word;
+			}
+
+			yield return line;
+		}
+	}
 
 	/// <inheritdoc />
 	public void Panel(string title, string body) =>
@@ -52,7 +80,12 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	public void Warn(string text) => console.MarkupLine("[yellow]warning:[/] " + Markup.Escape(text));
 
 	/// <inheritdoc />
-	public void Hint(string text) => console.MarkupLine("[grey]next:[/] " + Markup.Escape(text));
+	public void Hint(string text)
+	{
+		var lines = Wrap(text, Math.Min(console.Profile.Width, ReadableWidth) - 6).ToList();
+		for (var i = 0; i < lines.Count; i++)
+			console.MarkupLine((i == 0 ? "[grey]next:[/] " : "      ") + Markup.Escape(lines[i]));
+	}
 
 	/// <inheritdoc />
 	public void Table(IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows)
@@ -142,9 +175,6 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		await console.Status().StartAsync(Markup.Escape(what), async _ => result = await work().ConfigureAwait(false)).ConfigureAwait(false);
 		return result;
 	}
-
-	/// <inheritdoc />
-	public void Reset() => console.Clear(true);
 
 	/// <inheritdoc />
 	public Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken)
