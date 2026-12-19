@@ -50,6 +50,22 @@ public class TurbopufferTests
 	// ---- search ----
 
 	[Test]
+	public async Task The_prefix_search_of_the_target_sends_last_as_prefix_on_every_bm25_clause_and_the_normal_search_does_not()
+	{
+		var fake = new Fake((_, _) => (HttpStatusCode.OK, Rows("""{"id":1,"$dist":1,"title":"Bulk"}""")));
+		var target = Target(fake);
+
+		var prefixSearch = (target as IPrefixSearch)?.PrefixSearch;
+		await prefixSearch!(Request("bul"), CancellationToken.None);
+		await target.SearchAsync(Request("bul"), CancellationToken.None);
+
+		fake.Calls[0].Body!.ToJsonString().Should().Contain("\"last_as_prefix\":true");
+		fake.Calls[0].Body!["rank_by"]![1]![1]![3]!["last_as_prefix"]!.GetValue<bool>().Should().BeTrue();
+		fake.Calls[1].Body!.ToJsonString().Should().NotContain("last_as_prefix");
+		(Target(fake, """{"rank_by":["v","ANN",[1]]}""") as IPrefixSearch)!.PrefixSearch.Should().BeNull();
+	}
+
+	[Test]
 	public async Task Search_posts_the_rendered_body_with_a_bearer_key_and_reads_rows()
 	{
 		var fake = new Fake(

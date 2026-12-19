@@ -57,8 +57,21 @@ public static class SetAppender
 	/// Returns the file's text with <paramref name="pages"/> rated 3 on the query that has <paramref name="id"/>. It replaces that query's
 	/// lines only when they read exactly as judy writes them, so a hand-formatted query is refused, not rewritten.
 	/// </summary>
+	/// <param name="fileText">The file's text.</param>
+	/// <param name="id">The id of the query to rate.</param>
+	/// <param name="pages">The ids to rate 3.</param>
+	/// <param name="intent">Why those pages are right, added to the query's <c>intent</c> as a new sentence when it has one. Null leaves it.</param>
+	/// <param name="requiredRank">The rank the first relevant page must reach. Null leaves the query's own.</param>
+	/// <param name="tags">Tags to add to the query.</param>
 	/// <exception cref="FormatException">No such query, or its lines are not the ones judy writes.</exception>
-	public static string Rate(string fileText, string id, IReadOnlyList<string> pages)
+	public static string Rate(
+		string fileText,
+		string id,
+		IReadOnlyList<string> pages,
+		string? intent = null,
+		int? requiredRank = null,
+		IReadOnlyList<string>? tags = null
+	)
 	{
 		var set = JudgementSet.Parse(fileText);
 		var query = set.Queries.FirstOrDefault(q => string.Equals(q.Id, id, StringComparison.Ordinal)) ??
@@ -67,9 +80,9 @@ public static class SetAppender
 		{
 			Id = query.Id,
 			Q = query.Q,
-			Intent = query.Intent,
-			Tags = query.Tags,
-			RequiredRank = query.RequiredRank,
+			Intent = AddSentence(query.Intent, intent),
+			Tags = [.. query.Tags, .. (tags ?? []).Where(t => !query.Tags.Contains(t))],
+			RequiredRank = requiredRank ?? query.RequiredRank,
 			Answerable = query.Answerable,
 			MustInclude = query.MustInclude,
 			MustNot = query.MustNot,
@@ -85,5 +98,16 @@ public static class SetAppender
 		if (after.Queries.Count != set.Queries.Count || after.Queries.First(q => q.Id == id).Ratings.Count != rated.Ratings.Count)
 			throw new FormatException("The ratings would not land on the query, so nothing was changed. Add them by hand.");
 		return result;
+	}
+
+	/// <summary>The existing text with <paramref name="added"/> after it as a new sentence, or whichever is not blank.</summary>
+	public static string? AddSentence(string? existing, string? added)
+	{
+		if (string.IsNullOrWhiteSpace(added))
+			return existing;
+		if (string.IsNullOrWhiteSpace(existing))
+			return added.Trim();
+		var first = existing.TrimEnd();
+		return (first.EndsWith('.') ? first : first + ".") + " " + added.Trim();
 	}
 }

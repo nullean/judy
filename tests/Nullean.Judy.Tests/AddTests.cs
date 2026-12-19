@@ -105,6 +105,78 @@ public class AddTests
 	}
 
 	[Test]
+	public async Task Why_becomes_the_intent_and_first_the_required_rank_of_a_new_query()
+	{
+		using var s = new Scratch();
+
+		var code = await s.Cli().AddAsync(
+			"blue shoes",
+			"shop",
+			["/shoes/blue"],
+			null,
+			null,
+			null,
+			5,
+			false,
+			CancellationToken.None,
+			why: "Wants the blue pair",
+			first: true
+		);
+
+		code.Should().Be(ExitCode.Ok);
+		var added = JudgementSet.Parse(s.SetText).Queries.Single(q => q.Q == "blue shoes");
+		added.Intent.Should().Be("Wants the blue pair");
+		added.RequiredRank.Should().Be(1);
+		added.Ratings.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, int>("/shoes/blue", 3));
+		s.Out.ToString().Should().Contain("which must be first");
+	}
+
+	[Test]
+	public async Task Why_and_first_are_added_to_a_query_that_was_waiting_for_its_page_and_keep_its_own_intent()
+	{
+		using var s = new Scratch();
+		await s.Cli().AddAsync("crimson shoes", "shop", null, null, null, null, 5, false, CancellationToken.None);
+		var text = s.SetText.Replace("  - q: crimson shoes", "  - q: crimson shoes\n    intent: Looks for the dark red ones", StringComparison.Ordinal);
+		File.WriteAllText(Path.Combine(s.Dir, "shop.judgements.yaml"), text);
+
+		var code = await s.Cli().AddAsync(
+			"crimson shoes",
+			"shop",
+			["/shoes/red"],
+			null,
+			null,
+			null,
+			5,
+			false,
+			CancellationToken.None,
+			why: "Red is the closest",
+			first: true
+		);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		var query = JudgementSet.Parse(s.SetText).Queries.Single(q => q.Q == "crimson shoes");
+		query.Intent.Should().Be("Looks for the dark red ones. Red is the closest");
+		query.RequiredRank.Should().Be(1);
+		query.Ratings.Should().ContainSingle();
+	}
+
+	[Test]
+	public async Task First_without_a_page_is_refused_but_why_alone_is_kept_as_the_intent_of_an_unrated_query()
+	{
+		using var s = new Scratch();
+
+		var refused = await s.Cli().AddAsync("blue shoes", "shop", null, null, null, null, 5, false, CancellationToken.None, first: true);
+		var kept = await s.Cli().AddAsync("blue shoes", "shop", null, null, null, null, 5, false, CancellationToken.None, why: "Blue ones, any style");
+
+		refused.Should().Be(ExitCode.Usage);
+		s.Err.ToString().Should().Contain("--first").And.Contain("--match");
+		kept.Should().Be(ExitCode.Ok);
+		var query = JudgementSet.Parse(s.SetText).Queries.Single(q => q.Q == "blue shoes");
+		query.Intent.Should().Be("Blue ones, any style");
+		query.Ratings.Should().BeEmpty();
+	}
+
+	[Test]
 	public async Task A_page_that_exists_is_rated_3_and_the_comments_survive()
 	{
 		using var s = new Scratch();

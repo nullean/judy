@@ -169,4 +169,44 @@ internal sealed class PlainUi(TextWriter output, TextReader input, bool interact
 		output.WriteLine(what + "...");
 		return await work().ConfigureAwait(false);
 	}
+
+	/// <inheritdoc />
+	public Task<ExplorerOutcome?> ExploreAsync(ExplorerRequest request, CancellationToken cancellationToken) => Task.FromResult<ExplorerOutcome?>(null);
+
+	/// <inheritdoc />
+	public Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken)
+	{
+		output.WriteLine(question);
+		for (var i = 0; i < choices.Count; i++)
+			output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {i + 1}) {choices[i].Label}: {choices[i].Benefit}"));
+		while (true)
+		{
+			output.Write("Numbers, such as 1,3 (Enter for none): ");
+			var answer = ReadAnswer();
+			if (answer is null)
+			{
+				output.WriteLine();
+				return Task.FromResult<IReadOnlyList<int>>([]);
+			}
+
+			var parts = answer.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries);
+			var numbers = parts.Select(
+				p => int.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= choices.Count ? n - 1 : -1
+			).ToList();
+			if (numbers.All(n => n >= 0))
+				return Task.FromResult<IReadOnlyList<int>>([.. numbers.Distinct().Order()]);
+			output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Answer numbers from 1 to {choices.Count}, separated by commas."));
+		}
+	}
+
+	/// <inheritdoc />
+	public void Summary(string title, IReadOnlyList<IReadOnlyList<string>> rows)
+	{
+		output.WriteLine(title);
+		foreach (var row in rows)
+			output.WriteLine("  " + string.Join("  ", row.Where(c => c.Length > 0)));
+	}
+
+	/// <inheritdoc />
+	public Task<ReviewAction?> ReviewAsync(ReviewRequest request, CancellationToken cancellationToken) => Task.FromResult<ReviewAction?>(null);
 }

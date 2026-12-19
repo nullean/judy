@@ -11,6 +11,7 @@ using Nullean.Judy.Elasticsearch;
 using Nullean.Judy.Import;
 using Nullean.Judy.Judging;
 using Nullean.Judy.Model;
+using Nullean.Judy.Running;
 using Nullean.Judy.Yaml;
 
 namespace Nullean.Judy.Cli;
@@ -50,7 +51,8 @@ internal sealed partial class JudyCli
 			Directory.CreateDirectory(folder);
 			ui.Heading("judy guide");
 			ui.Say(
-				"I walk you from an index to a search you can trust, one step at a time. Run me again whenever you want to improve it: I read your files to see where you are."
+				"This guide helps you check and improve your search. It asks a few questions and does one step at a time. " +
+					"You can stop at any point and run it again later: it reads your files and carries on where you left off."
 			);
 			var state = GuideState.Load(folder);
 			for (var round = 0; round < 12; round++)
@@ -577,7 +579,441 @@ internal sealed partial class JudyCli
 
 	// ------------------------------------------------------------ queries
 
-	private async Task<bool> GuideQueriesAsync(IUi ui, string folder, CancellationToken cancellationToken)
+	internal async Task<bool> GuideQueriesAsync(IUi ui, string folder, CancellationToken cancellationToken)
+	{
+		var picks = await GuideExamplesAsync(ui, folder, cancellationToken).ConfigureAwait(false);
+		var sourced = await GuideQueriesFromSourceAsync(ui, folder, cancellationToken).ConfigureAwait(false);
+		var written = picks.Count > 0 && await WriteExamplesAsync(ui, picks, folder, cancellationToken).ConfigureAwait(false);
+		return sourced || written;
+	}
+
+	/// <summary>A query a person gave as an example, the document they say should be first, and why.</summary>
+	internal sealed record ExamplePick(string Query, string? Id, string? Why, bool First, string? Verdict = null);
+
+	private static readonly (string Kind, string Prompt, bool Prefix)[] ExampleKinds =
+	[
+		("a single letter", "A single letter someone types first, such as b (Enter to skip):", true),
+		("the start of a word", "The first letters of a word, such as bulk ind (Enter to skip):", true),
+		("a word that exists in your documents", "A word or name your documents contain (Enter to skip):", false),
+		("a description without the exact words", "How someone describes what they want, in their own words (Enter to skip):", false),
+	];
+
+	private const int ExamplePool = 30;
+	private const int ExampleMaxPool = 300;
+	private const int ExamplePageSize = 10;
+
+	/// <summary>
+	/// Asks for a few example queries, shows what the search returns for each, and asks which document should be first and why. Each
+	/// answer is a person's judgement: it becomes a rating of 3, the query's intent and a required rank of 1, so it anchors the scores
+	/// and tells the LLM judge what a good result is. Writes nothing itself, and returns the picks for <see cref="WriteExamplesAsync"/>.
+	/// </summary>
+	internal async Task<List<ExamplePick>> GuideExamplesAsync(IUi ui, string folder, CancellationToken cancellationToken)
+	{
+		List<ExamplePick> picks = [];
+		var configFile = Path.Combine(folder, "judy.yaml");
+		if (!File.Exists(configFile))
+			return picks;
+		var config = JudyConfig.Load(configFile);
+		var spec = config.Targets.Values.FirstOrDefault(t => t.Kind != "run")?.Name;
+		if (spec is null)
+			return picks;
+		await using var target = _createTarget(config, config.Target(spec));
+
+		ui.Say(
+			"Next, you try four searches and judge what comes back. For each search you see the results, say whether the page is good or bad, and tick the reasons. " +
+				"You do not need to know the best answer. A reason such as \"it matches a word, not what I meant\" is enough. " +
+				"The judge model later follows your reasons when it grades the other results."
+		);
+		var number = 0;
+		foreach (var (kind, prompt, prefix) in ExampleKinds)
+		{
+			number++;
+			if (ui.Interactive)
+			{
+				// each example gets a heading, with what is locked in under it. Nothing is cleared, so earlier results stay in the scrollback
+				ui.Heading($"Example {number} of {ExampleKinds.Length}: {kind}");
+				if (number == 1)
+					ui.Say("Type a search below and the results appear as you type. Enter on an empty search skips the example. Ctrl+C quits.");
+				if (picks.Count > 0)
+					ui.Summary(
+						"Locked in so far",
+						[
+							.. picks.Select(
+								x => (IReadOnlyList<string>)[x.Query, x.Verdict ?? "", x.Id ?? "", x.Why is { Length: > 70 } w ? w[..69] + "…" : x.Why ?? ""]
+							),
+						]
+					);
+			}
+
+			var targetParams = config.Target(spec).Params;
+			var prefixSearch = prefix ? (target as IPrefixSearch)?.PrefixSearch : null;
+			var usePrefix = prefixSearch is not null;
+			string? prefixError = null;
+
+			async Task<IReadOnlyList<Hit>> SearchFor(string text, int size)
+			{
+				if (usePrefix)
+				{
+					try
+					{
+						return (await prefixSearch!(new SearchRequest(text, size, targetParams), cancellationToken).ConfigureAwait(false)).Hits;
+					}
+					catch (Exception e) when (e is not OperationCanceledException)
+					{
+						// the engine refused the changed request: show what the normal request finds, and say so afterwards
+						prefixError = e.Message;
+						usePrefix = false;
+					}
+				}
+
+				return (await target.SearchAsync(new SearchRequest(text, size, targetParams), cancellationToken).ConfigureAwait(false)).Hits;
+			}
+
+			// 1. look: at a terminal the table follows the query as it is typed. Anywhere else the same is asked line by line.
+			var looked = await ui.ExploreAsync(
+				new ExplorerRequest(
+					prompt.Replace(" (Enter to skip):", ""),
+					usePrefix ? "Matches the START of words, so a letter or the start of a word finds something." : null,
+					(text, size, _) => SearchFor(text, size),
+					ExamplePageSize,
+					ExamplePool,
+					ExampleMaxPool
+				),
+				cancellationToken
+			).ConfigureAwait(false);
+			string query;
+			IReadOnlyList<Hit> hits;
+			if (looked is not null)
+			{
+				query = looked.Query.Trim();
+				hits = looked.Hits ?? [];
+				if (prefixError is not null)
+					ui.Warn($"The prefix search failed ({prefixError}), so these are the results of your normal request.");
+			}
+			else
+			{
+				query = (await ui.AskAsync(prompt, "", cancellationToken).ConfigureAwait(false)).Trim();
+				if (query.Length == 0)
+					continue;
+				try
+				{
+					hits = await SearchFor(query, ExamplePool).ConfigureAwait(false);
+				}
+				catch (Exception e) when (e is not OperationCanceledException)
+				{
+					ui.Warn($"The search for \"{query}\" failed: {e.Message}");
+					continue;
+				}
+
+				if (prefixError is not null)
+					ui.Warn($"The prefix search failed ({prefixError}), so these are the results of your normal request.");
+				if (usePrefix)
+					ui.Say(
+						$"Showing documents whose words START with \"{query}\" (a prefix search), because your request matches whole words and would find almost nothing for {kind}."
+					);
+				await PickDocumentAsync(
+					ui,
+					kind,
+					query,
+					hits,
+					size => SearchFor(query, size),
+					usePrefix,
+					null,
+					config,
+					cancellationToken,
+					browseOnly: true
+				).ConfigureAwait(false);
+			}
+
+			if (query.Length == 0)
+				continue;
+			if (picks.Any(p => string.Equals(p.Query, query, StringComparison.OrdinalIgnoreCase)))
+			{
+				ui.Warn($"You already gave \"{query}\".");
+				continue;
+			}
+
+			// 2 to 4. At a terminal one form takes the verdict, the reasons, the person's own words and the best result, and lets them go back and
+			// change an answer before they submit. Anywhere else the same questions are asked one by one.
+			ReviewState? form = null;
+			if (looked is not null)
+				while (true)
+				{
+					var state = form ?? new ReviewState();
+					var action = await ui.ReviewAsync(
+						new ReviewRequest(query, state, ExampleReasons.Menu(true), ExampleReasons.Menu(false)),
+						cancellationToken
+					).ConfigureAwait(false);
+					if (action is null)
+						break;
+					form = state;
+					if (action != ReviewAction.Pick)
+						break;
+					var chosen = await ui.ExploreAsync(
+						new ExplorerRequest(
+							$"Which is the best result for \"{query}\"?",
+							null,
+							(text, size, _) => SearchFor(text, size),
+							ExamplePageSize,
+							ExamplePool,
+							ExampleMaxPool,
+							PickMode: true,
+							Query: query
+						),
+						cancellationToken
+					).ConfigureAwait(false);
+					if (chosen?.Picked is { } best)
+					{
+						state.BestId = best.Id;
+						state.BestTitle = best.Title;
+					}
+				}
+
+			bool good;
+			string? id = null;
+			string? intent;
+			bool firstPlace;
+			if (form is not null)
+			{
+				if (form.Skipped || form.Verdict is not (0 or 1))
+					continue;
+				good = form.Verdict == 0;
+				id = form.BestId is null ? null : config.Normalizer.Normalize(form.BestId);
+				(intent, firstPlace) = ExampleReasons.Compose(good, [.. form.Ticked], form.Words.Trim());
+			}
+			else
+			{
+				// 2. the verdict on the page
+				var verdictIndex = await ui.ChooseAsync(
+					$"Is this a good page of results for \"{query}\"?",
+					[
+						new Choice("👍 good", "the results are what someone typing this would want", "green"),
+						new Choice("👎 bad", "something is wrong with them, even if you cannot say what yet", "red"),
+						new Choice("🤷 not sure", "skip this example", "grey"),
+					],
+					2,
+					cancellationToken
+				).ConfigureAwait(false);
+				if (verdictIndex == 2)
+					continue;
+				good = verdictIndex == 0;
+
+				// 3. why: a menu to tick from, then the person's own words
+				var ticked = await ui.ChooseManyAsync(
+					good ? "What makes it good? Tick all that apply." : "What is wrong with it? Tick all that apply.",
+					ExampleReasons.Menu(good),
+					cancellationToken
+				).ConfigureAwait(false);
+				var words = (await ui.AskAsync("In your own words, what should this search return? Enter to skip:", "", cancellationToken).ConfigureAwait(
+					false
+				)).Trim();
+				(intent, firstPlace) = ExampleReasons.Compose(good, ticked, words);
+
+				// 4. the best result, asked only of a good page. A bad page needs no pick: the reasons say what is wrong
+				if (good && looked is not null)
+				{
+					var chosen = await ui.ExploreAsync(
+						new ExplorerRequest(
+							$"Which is the best result for \"{query}\"?",
+							null,
+							(text, size, _) => SearchFor(text, size),
+							ExamplePageSize,
+							ExamplePool,
+							ExampleMaxPool,
+							PickMode: true,
+							Query: query
+						),
+						cancellationToken
+					).ConfigureAwait(false);
+					id = chosen?.Picked is { } best ? config.Normalizer.Normalize(best.Id) : null;
+				}
+				else if (good)
+					id = await PickDocumentAsync(
+						ui,
+						kind,
+						query,
+						hits,
+						size => SearchFor(query, size),
+						usePrefix,
+						target as IDocLookup,
+						config,
+						cancellationToken,
+						good
+					).ConfigureAwait(false);
+			}
+
+			if (id is null && intent is null)
+				continue;
+			picks.Add(new ExamplePick(query, id, intent, id is not null && firstPlace, good ? "good" : "bad"));
+		}
+
+		return picks;
+	}
+
+	/// <summary>Shows the hits ten at a time and asks which one is right. Returns its id, or null when the person has no preference.</summary>
+	private static async Task<string?> PickDocumentAsync(
+		IUi ui,
+		string kind,
+		string query,
+		IReadOnlyList<Hit> hits,
+		Func<int, Task<IReadOnlyList<Hit>>> search,
+		bool prefix,
+		IDocLookup? lookup,
+		JudyConfig config,
+		CancellationToken cancellationToken,
+		bool good = true,
+		bool browseOnly = false
+	)
+	{
+		var pool = ExamplePool;
+		var exhausted = hits.Count < pool;
+		var page = 0;
+		if (hits.Count == 0 && browseOnly)
+		{
+			ui.Warn(
+				$"Nothing came back for \"{query}\" ({kind}). " +
+					(prefix ? "" : "The request matches whole words, so a letter or the start of a word often finds nothing. ") +
+					"An empty page is a bad page: say so next."
+			);
+			return null;
+		}
+
+		while (true)
+		{
+			var pages = Math.Max(1, (hits.Count + ExamplePageSize - 1) / ExamplePageSize);
+			var more = !exhausted && page == pages - 1;
+			if (hits.Count > 0)
+			{
+				var from = page * ExamplePageSize;
+				var (headers, rows) = ExampleColumns.Build(hits, from, ExamplePageSize, TerminalWidth());
+				ui.Table(headers, rows);
+			}
+
+			if (browseOnly && pages == 1 && !more)
+				return null;
+			var paging = pages > 1 || more ? $"n or p for another page ({page + 1} of {pages}{(more ? "+" : "")}), " : "";
+			var prompt = browseOnly
+				? $"Type {paging}or press Enter when you have seen enough:"
+				: hits.Count == 0
+					? $"The id of a document that should come back for \"{query}\", or Enter for none:"
+					: $"{(good ? "Which is the best result" : "Is there one that should be on top")} for \"{query}\"? A number, id <value> for another document, {paging}or Enter for none:";
+			var answer = (await ui.AskAsync(prompt, "", cancellationToken).ConfigureAwait(false)).Trim();
+			if (answer.Length == 0)
+				return null;
+			if (browseOnly && !answer.Equals("n", StringComparison.OrdinalIgnoreCase) && !answer.Equals("p", StringComparison.OrdinalIgnoreCase))
+			{
+				ui.Warn("Type n or p, or press Enter.");
+				continue;
+			}
+			if (hits.Count > 0 && answer.Equals("n", StringComparison.OrdinalIgnoreCase))
+			{
+				if (more)
+				{
+					// the last page of what was fetched: ask for more, up to a cap, and say so when there is no more
+					pool = Math.Min(ExampleMaxPool, pool * 3);
+					var bigger = await search(pool).ConfigureAwait(false);
+					exhausted = bigger.Count < pool || pool >= ExampleMaxPool;
+					if (bigger.Count > hits.Count)
+					{
+						hits = bigger;
+						page++;
+					}
+					else
+						ui.Say("That is every match. Use id <value> for a document that is not listed.");
+					continue;
+				}
+
+				page = Math.Min(pages - 1, page + 1);
+				continue;
+			}
+
+			if (hits.Count > 0 && answer.Equals("p", StringComparison.OrdinalIgnoreCase))
+			{
+				page = Math.Max(0, page - 1);
+				continue;
+			}
+
+			if (int.TryParse(answer, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number >= 1 && number <= hits.Count)
+				return config.Normalizer.Normalize(hits[number - 1].Id);
+			// "id 98" names a document. A bare answer that is not a row may still be an id, so it is looked up before it is refused
+			var explicitId = answer.StartsWith("id ", StringComparison.OrdinalIgnoreCase);
+			var named = explicitId ? answer[3..].Trim() : answer.Any(char.IsWhiteSpace) ? "" : answer;
+			if (named.Length == 0)
+			{
+				ui.Warn("Type a row number, id <value>, n or p, or press Enter.");
+				continue;
+			}
+
+			var normalized = config.Normalizer.Normalize(named);
+			if (lookup is not null)
+			{
+				var found = await lookup.LookupAsync([normalized], cancellationToken).ConfigureAwait(false);
+				if (!found.Any(h => config.Normalizer.Normalize(h.Id) == normalized))
+				{
+					ui.Warn(
+						explicitId || hits.Count == 0
+							? $"No document has the id {named}. Check the {config.Docs.Id} field."
+							: "Type a row number, id <value>, n or p, or press Enter."
+					);
+					continue;
+				}
+			}
+
+			return normalized;
+		}
+	}
+
+	private static int TerminalWidth()
+	{
+		try
+		{
+			return Console.IsOutputRedirected ? 100 : Math.Clamp(Console.WindowWidth, 60, 200);
+		}
+		catch (IOException)
+		{
+			return 100;
+		}
+	}
+
+	/// <summary>Writes the picks into the set as queries rated 3, with the reason as intent and the tag <c>bootstrap</c>. Creates the set when there is none.</summary>
+	internal async Task<bool> WriteExamplesAsync(IUi ui, IReadOnlyList<ExamplePick> picks, string folder, CancellationToken cancellationToken)
+	{
+		var state = GuideState.Load(folder);
+		var set = state.Index is { Length: > 0 } i ? Importers.FileStem(i) : "queries";
+		var path = Path.Combine(folder, set + ".judgements.yaml");
+		if (!File.Exists(path))
+			Write(path, new JudgementSet { Name = set, K = 10, Queries = [] }.ToYaml());
+		var written = 0;
+		foreach (var pick in picks)
+		{
+			if (
+				await AddAsync(
+					pick.Query,
+					path,
+					pick.Id is null ? null : [pick.Id],
+					null,
+					Path.Combine(folder, "judy.yaml"),
+					null,
+					5,
+					true,
+					cancellationToken,
+					pick.Why,
+					pick.First,
+					pick.Verdict is null ? ["bootstrap"] : ["bootstrap", "page-" + pick.Verdict]
+				).ConfigureAwait(false) == ExitCode.Ok
+			)
+				written++;
+		}
+
+		if (written > 0)
+			ui.Say(
+				$"Recorded {written} of your examples in {Relative(path)}, tagged bootstrap. They anchor the scores. They are also the searches you had in mind, " +
+					"so add queries from elsewhere (a search log, or a model) before you trust a number."
+			);
+		return written > 0;
+	}
+
+	private async Task<bool> GuideQueriesFromSourceAsync(IUi ui, string folder, CancellationToken cancellationToken)
 	{
 		var state = GuideState.Load(folder);
 		ui.Say("A query is something a person types. I need some, so I can tell whether a change helps.");

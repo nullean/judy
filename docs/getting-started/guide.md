@@ -10,6 +10,18 @@ Use it when you have an index and no queries, no `judy.yaml`, or a project you s
 judy guide
 ```
 
+## The short version
+
+1. `judy guide` connects to your index and asks for a few example searches: a letter, the start of a word, a real term and a description.
+   For each one you say which document should come first and why.
+2. It adds queries from a search log, a model or your own typing, so the set is more than your own examples.
+3. A model grades the other pages. You approve a sample. Your own picks always count first.
+4. `judy improve --run` says what to change next. `judy why` and `judy diagnose` explain a miss. `judy tune`, `judy suggest` and
+   `judy experiment` try a change. `judy compare` shows whether it helped.
+
+An agent with no person at the keyboard skips the guide: `judy init`, `judy import queries LOG`,
+`judy add QUERY --set SET --match ID --why "..." --first`, then `judy improve --run`.
+
 ## What happens
 
 ```mermaid
@@ -55,7 +67,62 @@ sends it. The question names nothing of your project. If the docs are down, judy
 
 ### 2. Queries
 
-A [query](../concepts/judgements.md) is what a person types. judy needs some, to tell whether a change helps. It offers three sources:
+A [query](../concepts/judgements.md) is what a person types. judy needs some, to tell whether a change helps.
+
+**Your examples come first.** You usually know a few searches that should find a particular document. judy asks for four, and you can skip
+any of them:
+
+| It asks for | Example |
+|---|---|
+| a single letter | `b` |
+| the start of a word | `bulk ind` |
+| a word or name your documents contain | `elasticsearch` |
+| a description in your own words | `how do I load many documents at once` |
+
+**You do not need to know the best answer.** After each search you fill in one short form: is the page good or bad, why (tick as many reasons as apply, from a menu
+such as "the right result is missing", "they match a word, not what I meant" or "too many near-duplicates"), your own words if you like, and, on a good page, the best result.
+`↑` and `↓` (or `Tab` and `Shift+Tab`) move between the questions, so you can go back and change an answer, and `Enter` on Submit locks them in.
+Each ticked reason becomes a rule for the LLM judge, written into the query's `intent`. The best result becomes a rating of 3 and, when your reasons say it must come first, a required rank of 1.
+
+At a terminal, each example shows a heading and a table of the answers already locked in above it.
+
+**At a terminal the search is live.** You type the query and the table follows it, a quarter of a second after your last key. `←` and `→` change the page and
+`Enter` (green: judge these results) says you have seen enough. In a pipe, in CI, with `--plain` or in a test, the same questions are asked line by line, as below. When you pick the best result,
+`↑` and `↓` move the highlight, `←` and `→` change the page, and `Enter` picks the row. `Esc` means none of these.
+
+For each, judy runs the search and shows ten results at a time. You answer with a row number, `n` or `p` for another page, or
+`id <value>` for a document that is not in the list. Past the first 30 results, `n` fetches more, up to 300. A document that the search
+did not return at all is a useful answer: it records a miss. Then judy asks why that document is right, and whether it must be the
+first result.
+
+**Say it in words instead.** You do not have to name a document. Press Enter at the question and describe what the search should
+return, such as "products whose name starts with b, the most installed one first". judy records the query with that sentence as its
+intent and no rating. The judge model then grades the results against your sentence. A sentence is the way to state a rule that no
+single document captures.
+
+**Letters and word starts are searched by prefix.** For the first two examples, judy shows the documents whose words *start* with what you
+typed, so `b` finds beds and bookcases and `bul` finds bulbs. It does this for the example only. Your configured request still matches whole
+words, so the recorded query shows as a miss until you change the request. Turbopuffer gets `last_as_prefix` on its BM25 clauses.
+Elasticsearch gets `bool_prefix`. A request with no such clause is searched as it is.
+
+The table shows the columns that help tell documents apart. It always shows the id. It adds the score only when the scores differ, and
+the text beside the title only when titles are short or repeat. A title that only repeats the id is replaced by the text.
+
+judy writes each example into the set with the tag `bootstrap`:
+
+- The document gets a rating of **3** that you made yourself. A person's rating always counts first, so the judge model is never asked
+  about that document.
+- Your reason becomes the query's **intent**. The judge model reads it for every other document it grades for this query.
+- "Must be first" sets the query's **required rank** to 1, so the report says whether the first result is the one you named.
+
+These queries are the searches you already had in mind, and the search is probably tuned to them. They anchor the scores, but
+they do not make a test set. Add queries from a log or a model too, before you trust a number.
+
+A single letter or the start of a word finds nothing in the starter request, because it matches whole words. judy says so, and you can
+still name the document that should come back. The report then shows the miss. Prefix matching is a change to the request, which
+`judy suggest` or a hand edit can make.
+
+After your examples, judy offers three sources for more queries:
 
 - **A model writes them** from a sample of your documents. Fast, a little artificial. judy shows the number of model calls first.
 - **Your search log.** The best source. See [Start from your query log](../howto/query-log.md).
