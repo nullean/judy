@@ -252,4 +252,34 @@ public class AddTests
 
 		act.Should().Throw<FormatException>().WithMessage("*by hand*");
 	}
+
+	[Test]
+	public async Task A_set_that_does_not_exist_is_refused_with_the_flag_that_starts_one_and_created_with_it()
+	{
+		using var s = new Scratch();
+
+		var refused = await s.Cli().AddAsync("blue shoes", "fresh", ["/shoes/blue"], null, null, null, 5, false, CancellationToken.None);
+		var made = await s.Cli().AddAsync(
+			"blue shoes",
+			"fresh",
+			["/shoes/blue"],
+			null,
+			null,
+			null,
+			5,
+			false,
+			CancellationToken.None,
+			why: "The blue pair",
+			create: true
+		);
+
+		refused.Should().Be(ExitCode.Usage);
+		s.Err.ToString().Should().Contain("No set at fresh.judgements.yaml. Add --create to start one.");
+		made.Should().Be(ExitCode.Ok);
+		var set = JudgementSet.Parse(File.ReadAllText(Path.Combine(s.Dir, "fresh.judgements.yaml")));
+		set.Name.Should().Be("fresh");
+		set.K.Should().Be(10);
+		set.Queries.Should().ContainSingle().Which.Intent.Should().Be("The blue pair");
+		s.Out.ToString().Should().Contain("created, named fresh");
+	}
 }

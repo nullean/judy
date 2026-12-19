@@ -61,6 +61,8 @@ Read the list and choose. If one page is right, rate it. The query is already in
 judy add "how do I rotate an api key" --set contributed-queries --match /docs/security/api-keys
 ```
 
+To start a set from nothing, add `--create`. judy writes an empty set named after the file, then adds the query. Without `--create`, a missing set is an error, so a typo does not start a new file.
+
 To record why the page is right, add `--why`. Add `--first` when it must be the first result:
 
 ```sh
