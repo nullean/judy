@@ -106,7 +106,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		var model = new ReviewModel(request);
 		ReviewAction? outcome = null;
 
-		string Mark(bool on, string glyphOn, string glyphOff, string colour) => on ? $"[bold {colour}]{glyphOn}[/]" : $"[grey]{glyphOff}[/]";
+		string Mark(bool on, string glyphOn, string glyphOff, string colour) => on ? $"[bold {Hue(colour)}]{glyphOn}[/]" : $"[grey]{glyphOff}[/]";
 
 		IRenderable Render()
 		{
@@ -129,7 +129,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 				var v = ReviewModel.Verdicts[i];
 				var on = state.Verdict == i;
 				lines.Add(
-					$"  {Pointer(At(ReviewRowKind.Verdict, i))} {Mark(on, "◉", "○", v.Colour ?? "white")} [{(on ? "bold " : "")}{v.Colour ?? "white"}]{Markup.Escape(v.Label)}[/] [grey]{Markup.Escape(v.Benefit)}[/]"
+					$"  {Pointer(At(ReviewRowKind.Verdict, i))} {Mark(on, "◉", "○", v.Colour ?? "white")} [bold {Hue(v.Colour)}]{Markup.Escape(v.Label)}[/] [grey]{Markup.Escape(v.Benefit)}[/]"
 				);
 			}
 
@@ -145,7 +145,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 					var reason = model.Menu[i];
 					var on = state.Ticked.Contains(i);
 					lines.Add(
-						$"  {Pointer(At(ReviewRowKind.Reason, i))} {Mark(on, "☑", "☐", good ? "green" : "red")} {(on ? "[bold]" : "")}{Markup.Escape(reason.Label)}{(on ? "[/]" : "")} [grey]{Markup.Escape(reason.Benefit)}[/]"
+						$"  {Pointer(At(ReviewRowKind.Reason, i))} {Mark(on, "✅", "⬜", good ? "green" : "red")} {(on ? "[bold]" : "")}{Markup.Escape(reason.Label)}{(on ? "[/]" : "")} [grey]{Markup.Escape(reason.Benefit)}[/]"
 					);
 				}
 
@@ -218,6 +218,18 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		return outcome;
 	}
 
+	/// <summary>
+	/// A colour that reads well on light and dark themes. The plain ANSI red and green are dim or muddy in many terminal themes, so the two that carry meaning
+	/// (good and bad) are fixed RGB values. Anything else passes through.
+	/// </summary>
+	private static string Hue(string? colour) => colour switch
+	{
+		"red" => "#ff5f5f",
+		"green" => "#5fd75f",
+		null => "default",
+		_ => colour,
+	};
+
 	private static string Key(string key, string what, string colour = "cyan") => $"[bold {colour}]{Markup.Escape(key)}[/] [grey]{Markup.Escape(what)}[/]";
 
 	/// <inheritdoc />
@@ -231,7 +243,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		table.AddColumn("why");
 		foreach (var row in rows)
 		{
-			var verdict = row[1] == "good" ? "[green]👍 good[/]" : row[1] == "bad" ? "[red]👎 bad[/]" : Markup.Escape(row[1]);
+			var verdict = row[1] == "good" ? $"[bold {Hue("green")}]👍 good[/]" : row[1] == "bad" ? $"[bold {Hue("red")}]👎 bad[/]" : Markup.Escape(row[1]);
 			table.AddRow(
 				new Markup($"[bold cyan]{Markup.Escape(row[0])}[/]"),
 				new Markup(verdict),
@@ -307,7 +319,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	/// <inheritdoc />
 	public async Task<int> ChooseAsync(string question, IReadOnlyList<Choice> choices, int fallback, CancellationToken cancellationToken)
 	{
-		var labels = choices.Select(c => $"[bold {c.Colour ?? "default"}]{Markup.Escape(c.Label)}[/] [grey]{Markup.Escape(c.Benefit)}[/]").ToList();
+		var labels = choices.Select(c => $"[bold {Hue(c.Colour)}]{Markup.Escape(c.Label)}[/] [grey]{Markup.Escape(c.Benefit)}[/]").ToList();
 		var prompt = new SelectionPrompt<string>().Title("[bold]" + Markup.Escape(question) + "[/]").AddChoices(labels);
 		var picked = await prompt.ShowAsync(console, cancellationToken).ConfigureAwait(false);
 		var index = labels.IndexOf(picked);
@@ -325,7 +337,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	/// <inheritdoc />
 	public Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken)
 	{
-		var labels = choices.Select(c => $"[{c.Colour ?? "default"}]{Markup.Escape(c.Label)}[/] [grey]({Markup.Escape(c.Benefit)})[/]").ToList();
+		var labels = choices.Select(c => $"[{Hue(c.Colour)}]{Markup.Escape(c.Label)}[/] [grey]({Markup.Escape(c.Benefit)})[/]").ToList();
 		var prompt = new MultiSelectionPrompt<string>()
 			.Title("[bold]" + Markup.Escape(question) + "[/]")
 			.NotRequired()
