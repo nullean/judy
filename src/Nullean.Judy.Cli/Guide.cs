@@ -51,7 +51,8 @@ internal sealed partial class JudyCli
 			Directory.CreateDirectory(folder);
 			ui.Heading("judy guide");
 			ui.Say(
-				"I walk you from an index to a search you can trust, one step at a time. Run me again whenever you want to improve it: I read your files to see where you are."
+				"This guide helps you check and improve your search. It asks a few questions and does one step at a time. " +
+					"You can stop at any point and run it again later: it reads your files and carries on where you left off."
 			);
 			var state = GuideState.Load(folder);
 			for (var round = 0; round < 12; round++)
@@ -619,9 +620,9 @@ internal sealed partial class JudyCli
 		await using var target = _createTarget(config, config.Target(spec));
 
 		ui.Say(
-			"Four example searches teach judy what a good page of results is for yours. For each one you look at the results, say whether the page " +
-				"is good or bad, and tick why. You do not need to know the best answer: a reason such as \"matches a word, not what I meant\" is enough. " +
-				"judy turns your reasons into rules the judge model follows when it grades the rest."
+			"Next, you try four searches and judge what comes back. For each search you see the results, say whether the page is good or bad, and tick the reasons. " +
+				"You do not need to know the best answer. A reason such as \"it matches a word, not what I meant\" is enough. " +
+				"The judge model later follows your reasons when it grades the other results."
 		);
 		foreach (var (kind, prompt, prefix) in ExampleKinds)
 		{

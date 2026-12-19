@@ -169,39 +169,55 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		var result = default(ExplorerOutcome);
 		var skipped = false;
 
-		IRenderable Render()
+		static string Key(string key, string what, string colour = "cyan") => $"[bold {colour}]{Markup.Escape(key)}[/] [grey]{Markup.Escape(what)}[/]";
+
+		IRenderable Render(bool frozen = false)
 		{
-			var head = new Markup($"[bold]{Markup.Escape(request.Prompt)}[/]\n" + (request.Note is null ? "" : $"[grey]{Markup.Escape(request.Note)}[/]\n"));
-			var cursor = model.Focus == ExplorerFocus.Query ? "[invert] [/]" : "";
-			var query = new Markup($"[bold]Query:[/] {Markup.Escape(model.Query)}{cursor}");
-			var table = new Table().Border(TableBorder.Rounded);
+			var busy = running is not null || dirty;
+			var spinner = Spinner.Known.Dots.Frames[(int)(Environment.TickCount64 / 80 % Spinner.Known.Dots.Frames.Count)];
+			var head = new Markup($"[bold]{Markup.Escape(request.Prompt)}[/]" + (request.Note is null ? "" : $"\n[grey]{Markup.Escape(request.Note)}[/]"));
+			var cursor = !frozen && model.Focus == ExplorerFocus.Query ? "[invert] [/]" : "";
+			var query = new Markup($"[bold]Query[/] [cyan]{Markup.Escape(model.Query)}[/]{cursor}");
+			var table = new Table().Border(TableBorder.Rounded).BorderColor(Color.Grey);
 			if (model.Hits.Count > 0)
 			{
 				var (headers, rows) = ExampleColumns.Build(model.Hits, model.From, request.PageSize, Math.Max(40, console.Profile.Width - 6));
 				foreach (var header in headers)
-					table.AddColumn(new TableColumn($"[bold]{Markup.Escape(header)}[/]"));
+					table.AddColumn(new TableColumn($"[bold cyan]{Markup.Escape(header)}[/]"));
 				for (var r = 0; r < rows.Count; r++)
 				{
-					var highlighted = model.Focus == ExplorerFocus.Table && r == model.Selected;
-					table.AddRow([.. rows[r].Select(c => new Markup(highlighted ? "[invert]" + Markup.Escape(c) + "[/]" : Markup.Escape(c)))]);
+					var highlighted = !frozen && model.Focus == ExplorerFocus.Table && r == model.Selected;
+					table.AddRow([.. rows[r].Select(c => new Markup(highlighted ? "[black on cyan]" + Markup.Escape(c) + "[/]" : Markup.Escape(c)))]);
 				}
 			}
 
 			var more = !model.Exhausted && model.Page == model.PageCount - 1 ? "+" : "";
-			var counts = model.Hits.Count == 0 ? status : $"{status}  page {model.Page + 1} of {model.PageCount}{more}";
-			var keys = !request.PickMode
-				? "type to search · ←/→ page · Enter: I have seen enough · Esc: skip"
-				: model.Focus == ExplorerFocus.Query
-					? "type to search · Tab: list · ←/→ page · Esc: none of these"
-					: "↑/↓ move · ←/→ page · Enter: pick · Esc: edit query";
-			return new Rows(
-				head,
-				query,
-				new Text(""),
-				model.Hits.Count > 0 ? table : new Text(""),
-				new Markup($"[grey]{Markup.Escape(counts)}[/]"),
-				new Markup($"[grey]{Markup.Escape(keys)}[/]")
-			);
+			string line;
+			if (frozen)
+				line = model.Hits.Count == 0
+					? "[grey]no results[/]"
+					: $"[green]{model.Hits.Count}{(model.Exhausted ? "" : "+")} results[/] [grey]· page {model.Page + 1} of {model.PageCount}{more}[/]";
+			else if (busy)
+				line = $"[yellow]{spinner}[/] [yellow]{Markup.Escape(status.TrimEnd('…'))}[/]" +
+					(model.Hits.Count > 0 ? $" [grey]· page {model.Page + 1} of {model.PageCount}{more}[/]" : "");
+			else if (model.Hits.Count == 0)
+				line = $"[grey]{Markup.Escape(status)}[/]";
+			else
+				line = $"[green]{Markup.Escape(status)}[/] [grey]· page {model.Page + 1} of {model.PageCount}{more}[/]";
+			var keys = frozen
+				? ""
+				: !request.PickMode
+					? string.Join("   ", Key("type", "to search"), Key("←/→", "page"), Key("Enter", "judge these results", "green"), Key("Esc", "skip", "red"))
+					: model.Focus == ExplorerFocus.Query
+						? string.Join("   ", Key("type", "to search"), Key("Tab", "go to the list"), Key("←/→", "page"), Key("Esc", "none of these", "red"))
+						: string.Join(
+							"   ",
+							Key("↑/↓", "move"),
+							Key("←/→", "page"),
+							Key("Enter", "pick this one", "green"),
+							Key("Esc", "edit the query", "red")
+						);
+			return new Rows(head, query, new Text(""), model.Hits.Count > 0 ? table : new Text(""), new Markup(line), new Markup(keys));
 		}
 
 		Task<(int, IReadOnlyList<Hit>, bool, string?)> Start(int forVersion, string query, int size, bool more)
@@ -224,7 +240,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 
 		await console
 			.Live(Render())
-			.AutoClear(true)
+			.AutoClear(false)
 			.StartAsync(async context =>
 			{
 				while (!cancellationToken.IsCancellationRequested)
@@ -239,8 +255,11 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 						redraw = true;
 						if (action is ExplorerAction.Pick or ExplorerAction.Skip or ExplorerAction.Done)
 						{
+							dirty = false;
+							running = null;
 							result = new ExplorerOutcome(model.Query, action == ExplorerAction.Pick ? model.Picked : null, model.Hits);
 							skipped = action == ExplorerAction.Skip;
+							context.UpdateTarget(Render(frozen: true));
 							return;
 						}
 
@@ -295,7 +314,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 						redraw = true;
 					}
 
-					if (redraw)
+					if (redraw || running is not null || dirty)
 						context.UpdateTarget(Render());
 					await Task.Delay(30, cancellationToken).ConfigureAwait(false);
 				}
@@ -304,10 +323,8 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 
 		if (result is { Picked: { } picked })
 			console.MarkupLine("[green]\u2713[/] [grey]" + Markup.Escape($"{result.Query} → {picked.Id} {picked.Title}".Trim()) + "[/]");
-		else if (result is not null)
-			console.MarkupLine(
-				"[grey]" + Markup.Escape(skipped || result.Query.Length == 0 ? "skipped" : request.PickMode ? "none of these" : $"{result.Query}") + "[/]"
-			);
+		else if (result is not null && (skipped || request.PickMode || result.Query.Length == 0))
+			console.MarkupLine("[grey]" + Markup.Escape(skipped || result.Query.Length == 0 ? "skipped" : "none of these") + "[/]");
 		// leaving the query empty or with Esc is "skip", whatever was typed
 		if (skipped && !request.PickMode)
 			result = new ExplorerOutcome("", null, result?.Hits);
