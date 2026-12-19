@@ -101,6 +101,12 @@ internal interface IUi
 	/// </summary>
 	Task<IReadOnlyList<int>> ChooseManyAsync(string question, IReadOnlyList<Choice> choices, CancellationToken cancellationToken);
 
+	/// <summary>
+	/// Shows answers the person has already given, one per row: the query, the verdict on its page, the best result and the reason. Quiet and
+	/// borderless, so it reads as a record and not as a question.
+	/// </summary>
+	void Summary(string title, IReadOnlyList<IReadOnlyList<string>> rows);
+
 	/// <summary>Runs work that takes a while, such as a search or a model call, and shows that it is running.</summary>
 	Task<T> WorkAsync<T>(string what, Func<Task<T>> work);
 }

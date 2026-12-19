@@ -101,6 +101,30 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 	}
 
 	/// <inheritdoc />
+	public void Summary(string title, IReadOnlyList<IReadOnlyList<string>> rows)
+	{
+		console.MarkupLine($"[bold green]✓[/] [bold]{Markup.Escape(title)}[/]");
+		var table = new Table().Border(TableBorder.None).HideHeaders().Collapse();
+		table.AddColumn(new TableColumn("q").PadLeft(2));
+		table.AddColumn("verdict");
+		table.AddColumn("best");
+		table.AddColumn("why");
+		foreach (var row in rows)
+		{
+			var verdict = row[1] == "good" ? "[green]👍 good[/]" : row[1] == "bad" ? "[red]👎 bad[/]" : Markup.Escape(row[1]);
+			table.AddRow(
+				new Markup($"[bold cyan]{Markup.Escape(row[0])}[/]"),
+				new Markup(verdict),
+				new Markup(row[2].Length == 0 ? "[grey]no pick[/]" : $"best: [bold]{Markup.Escape(row[2])}[/]"),
+				new Markup($"[grey]{Markup.Escape(row[3])}[/]")
+			);
+		}
+
+		console.Write(table);
+		console.WriteLine();
+	}
+
+	/// <inheritdoc />
 	public async Task<string> AskAsync(string question, string? fallback, CancellationToken cancellationToken, Func<string, Task<string?>>? validate = null)
 	{
 		while (true)
@@ -225,9 +249,16 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 		{
 			var busy = running is not null || dirty;
 			var spinner = Spinner.Known.Dots.Frames[(int)(Environment.TickCount64 / 80 % Spinner.Known.Dots.Frames.Count)];
-			var head = new Markup($"[bold]{Markup.Escape(request.Prompt)}[/]" + (request.Note is null ? "" : $"\n[grey]{Markup.Escape(request.Note)}[/]"));
+			var head = new Markup(
+				$"[bold cyan]▸ {Markup.Escape(request.Prompt)}[/]" + (request.Note is null ? "" : $"\n  [grey italic]{Markup.Escape(request.Note)}[/]")
+			);
 			var cursor = !frozen && model.Focus == ExplorerFocus.Query ? "[slowblink invert] [/]" : "";
-			var query = new Markup($"[bold green]Query ›[/] [bold cyan]{Markup.Escape(model.Query)}[/]{cursor}");
+			var query = new Panel(new Markup($"[bold green]Query ›[/] [bold cyan]{Markup.Escape(model.Query)}[/]{cursor}"))
+			{
+				Border = BoxBorder.Rounded,
+				BorderStyle = new Style(frozen ? Color.Grey : Color.Green),
+				Expand = true,
+			};
 			var table = new Table().Border(TableBorder.Rounded).BorderColor(Color.Grey);
 			if (model.Hits.Count > 0)
 			{
@@ -269,7 +300,7 @@ internal sealed class RichUi(IAnsiConsole console) : IUi
 						Key("Esc", "skip", "red")
 					)
 					: string.Join("   ", Key("↑/↓", "move"), Key("←/→", "page"), Key("Enter", "pick", "green"), Key("Esc", "none of these", "red"));
-			return new Rows(head, query, new Text(""), model.Hits.Count > 0 ? table : new Text(""), new Markup(line), new Markup(keys));
+			return new Rows(head, query, model.Hits.Count > 0 ? table : new Text(""), new Markup(line), new Markup(keys));
 		}
 
 		Task<(int, IReadOnlyList<Hit>, bool, string?)> Start(int forVersion, string query, int size, bool more)

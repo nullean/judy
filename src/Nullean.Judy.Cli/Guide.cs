@@ -631,15 +631,15 @@ internal sealed partial class JudyCli
 			if (ui.Interactive)
 			{
 				// each example gets a heading, with what is locked in under it. Nothing is cleared, so earlier results stay in the scrollback
-				ui.Heading($"Example {number} of {ExampleKinds.Length}");
+				ui.Heading($"Example {number} of {ExampleKinds.Length}: {kind}");
 				if (number == 1)
 					ui.Say("Type a search below and the results appear as you type. Enter on an empty search skips the example. Ctrl+C quits.");
 				if (picks.Count > 0)
-					ui.Table(
-						["locked in", "page", "best result", "why"],
+					ui.Summary(
+						"Locked in so far",
 						[
 							.. picks.Select(
-								x => (IReadOnlyList<string>)[x.Query, x.Verdict ?? "", x.Id ?? "", x.Why is { Length: > 60 } w ? w[..59] + "…" : x.Why ?? ""]
+								x => (IReadOnlyList<string>)[x.Query, x.Verdict ?? "", x.Id ?? "", x.Why is { Length: > 70 } w ? w[..69] + "…" : x.Why ?? ""]
 							),
 						]
 					);

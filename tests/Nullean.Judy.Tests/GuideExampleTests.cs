@@ -328,6 +328,7 @@ public class GuideExampleTests
 		public void Panel(string title, string body) => inner.Panel(title, body);
 		public void Warn(string text) => inner.Warn(text);
 		public void Hint(string text) => inner.Hint(text);
+		public void Summary(string title, IReadOnlyList<IReadOnlyList<string>> rows) => inner.Summary(title, rows);
 		public void Table(IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows) => inner.Table(headers, rows);
 		public Task<string> AskAsync(string question, string? fallback, CancellationToken cancellationToken, Func<string, Task<string?>>? validate = null) =>
 			inner.AskAsync(question, fallback, cancellationToken, validate);
@@ -456,7 +457,7 @@ public class GuideExampleTests
 		await p.Cli().GuideExamplesAsync(ui, p.Dir, CancellationToken.None);
 
 		var shown = p.Out.ToString();
-		shown.Should().Contain("Example 2 of 4").And.Contain("locked in").And.Contain("good");
+		shown.Should().Contain("Example 2 of 4").And.Contain("Locked in so far").And.Contain("good");
 	}
 
 	[Test]
