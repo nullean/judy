@@ -263,6 +263,20 @@ public class AdvisingTests
 		}
 	}
 
+	/// <summary>Answers each call with the next scripted answer; the last one repeats.</summary>
+	private sealed class Scripted(params string[] answers) : IChatClient
+	{
+		public List<(string System, string User)> Calls { get; } = [];
+
+		public string Model => "scripted";
+
+		public Task<string> CompleteAsync(string system, string user, CancellationToken cancellationToken)
+		{
+			Calls.Add((system, user));
+			return Task.FromResult(answers[Math.Min(Calls.Count - 1, answers.Length - 1)]);
+		}
+	}
+
 	private sealed class Chat(string answer) : IChatClient
 	{
 		public List<(string System, string User)> Calls { get; } = [];
@@ -576,6 +590,44 @@ public class AdvisingTests
 
 		judgeChat.Prompts.Should().BeEmpty();
 		s.Out.ToString().Should().NotContain("pages the variants returned that no one had judged");
+	}
+
+	[Test]
+	public async Task Suggest_asks_once_more_when_the_first_answer_is_not_valid_json()
+	{
+		using var s = new Scratch();
+		var chat = new Scripted(
+			"""[{"name":"v","rationale":"r","template":""",
+			"""[{"name":"v","rationale":"r","template":{"query":{"match":{"title":"{{query}}"}},"size":"{{size}}"}}]"""
+		);
+
+		var code = await s.Cli(
+			(_, _) => new DelegateTarget("t", (_, _) => Task.FromResult(Hits("/bad", "/good", "/other"))),
+			chat,
+			(_, _, n, _) => new DelegateTarget(n, (_, _) => Task.FromResult(Hits("/good", "/other")))
+		).SuggestAsync("s.judgements.yaml", "t", null, 1, 8, 0.25, null, null, null, null, false, 1, CancellationToken.None, noJudge: true);
+
+		code.Should().Be(ExitCode.Ok, s.Err.ToString());
+		chat.Calls.Should().HaveCount(2);
+		s.Err.ToString().Should().Contain("Asking once more");
+		s.Out.ToString().Should().Contain("better on both");
+	}
+
+	[Test]
+	public async Task Suggest_fails_with_the_answer_saved_when_the_second_answer_is_not_valid_either()
+	{
+		using var s = new Scratch();
+		var chat = new Scripted("no json", "still no json");
+
+		var code = await s.Cli(
+			(_, _) => new DelegateTarget("t", (_, _) => Task.FromResult(Hits("/bad", "/good", "/other"))),
+			chat,
+			(_, _, n, _) => new DelegateTarget(n, (_, _) => Task.FromResult(Hits("/good")))
+		).SuggestAsync("s.judgements.yaml", "t", null, 1, 8, 0.25, null, null, null, null, false, 1, CancellationToken.None, noJudge: true);
+
+		code.Should().NotBe(ExitCode.Ok);
+		chat.Calls.Should().HaveCount(2);
+		File.ReadAllText(Path.Combine(s.Dir, "s.t.answer.txt")).Should().Contain("still no json");
 	}
 
 	[Test]

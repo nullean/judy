@@ -2757,9 +2757,20 @@ internal sealed partial class JudyCli(
 			{
 				proposed = Suggester.Parse(answer, kind, template, out rejected);
 			}
-			catch (SuggestFormatException e)
+			catch (SuggestFormatException first)
 			{
-				throw new InvalidOperationException($"{e.Message} Its answer is in {SaveAnswer(directory, stem, answer)}.", e);
+				// a model now and then closes a bracket twice; one more ask is cheaper than a failed run
+				error.WriteLine($"warning: the model's answer was not usable ({first.Message}). Asking once more.");
+				SaveAnswer(directory, stem, answer);
+				answer = await chat.CompleteAsync(Suggester.SystemPrompt(kind), prompt, cancellationToken).ConfigureAwait(false);
+				try
+				{
+					proposed = Suggester.Parse(answer, kind, template, out rejected);
+				}
+				catch (SuggestFormatException e)
+				{
+					throw new InvalidOperationException($"{e.Message} Its answer is in {SaveAnswer(directory, stem, answer)}.", e);
+				}
 			}
 
 			foreach (var why in rejected)
