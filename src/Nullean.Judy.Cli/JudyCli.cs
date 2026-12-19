@@ -2401,7 +2401,8 @@ internal sealed partial class JudyCli(
 		CancellationToken cancellationToken,
 		string? why = null,
 		bool first = false,
-		string[]? tags = null
+		string[]? tags = null,
+		bool create = false
 	) =>
 		await Guard(async () =>
 		{
@@ -2412,7 +2413,17 @@ internal sealed partial class JudyCli(
 				throw new FormatException($"A query is 1 to {QueryLog.MaxLength} characters.");
 			var file = Resolve(setPath.EndsWith(".yaml", StringComparison.Ordinal) ? setPath : setPath + ".judgements.yaml");
 			if (!File.Exists(file))
-				throw new FormatException($"No set at {Relative(file)}.");
+			{
+				if (!create)
+					throw new FormatException($"No set at {Relative(file)}. Add --create to start one.");
+				var stem = Path.GetFileName(file);
+				stem = stem.EndsWith(".judgements.yaml", StringComparison.Ordinal)
+					? stem[..^".judgements.yaml".Length]
+					: Path.GetFileNameWithoutExtension(stem);
+				Write(file, new JudgementSet { Name = stem, K = 10, Queries = [] }.ToYaml());
+				output.WriteLine($"{Relative(file)}: created, named {stem}");
+			}
+
 			var set = JudgementSet.Load(file);
 			var configFile = Resolve(configPath ?? "judy.yaml");
 			if (!File.Exists(configFile))

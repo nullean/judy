@@ -154,6 +154,7 @@ judy add "bulk api" --set contributed-queries --match /docs/api/bulk            
 | `--no-check` | add the ids without looking them up |
 | `--why <text>` | why the page is right, or, with no `--match`, what the search should return. It becomes the query's `intent`, which the LLM judge reads. An existing intent keeps its text and gains the reason as a new sentence |
 | `--first` | with `--match`: the page must be the first result. Sets `required_rank: 1` |
+| `--create` | start the set when its file does not exist, named after the file |
 | `--config <file>` | the configuration file |
 
 **The page is known.** `--match` writes the query with its page rated 3. The check needs a target that can look a page up by id

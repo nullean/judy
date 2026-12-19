@@ -368,6 +368,7 @@ namespace Nullean.Judy.Cli
 		/// <param name="noCheck">Add the ids without looking them up.</param>
 		/// <param name="why">With --match: why that page is right, in a sentence. It becomes the query's intent, which the LLM judge reads for every page it grades for this query.</param>
 		/// <param name="first">With --match: the page must be the first result. It sets the query's required rank to 1.</param>
+		/// <param name="create">Start the set when its file does not exist, named after the file.</param>
 		public static async Task<int> Add(
 			[Argument] string query,
 			string set,
@@ -378,8 +379,9 @@ namespace Nullean.Judy.Cli
 			int pool = 5,
 			bool noCheck = false,
 			string? why = null,
-			bool first = false
-		) => await Cli().AddAsync(query, set, match, id, config, target, pool, noCheck, CancellationToken.None, why, first).ConfigureAwait(false);
+			bool first = false,
+			bool create = false
+		) => await Cli().AddAsync(query, set, match, id, config, target, pool, noCheck, CancellationToken.None, why, first, null, create).ConfigureAwait(false);
 
 		/// <summary>
 		/// Walk from an index to a search you can trust, one step at a time: set up, write queries, have a model rate the pages and approve
