@@ -112,6 +112,8 @@ judy compare main.results.yaml pr.results.yaml --max-regression 0.01
 
 It exits 1 when the candidate's mean is lower than the baseline's by more than 0.01.
 
+For a committed baseline, see [snapshots](snapshots.md).
+
 ## A GitHub Actions job
 
 ```yaml
