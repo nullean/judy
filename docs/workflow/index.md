@@ -9,6 +9,7 @@ How people use judy day to day, from the first measurement to a gate in CI.
 | Decide whether a change is real | `judy compare` | [Comparing changes](compare.md) |
 | Check recorded answers | `judy grade` | [Grade recorded answers](answers.md) |
 | Stop regressions | gates, `--max-regression`, exit codes | [In CI](ci.md) |
+| Keep a committed baseline | snapshots, `compare` against a results file | [Snapshots](snapshots.md) |
 | Fill the unjudged gaps | `judy judge`, `judy review` | [LLM as a judge](../llm/index.md) |
 | Understand and fix bad queries | `judy diagnose`, `judy suggest` | [Diagnose](../llm/diagnose.md) and [suggest](../llm/suggest.md) |
 | Measure queries your code builds | a `builder` target | [Dynamic query building](dynamic-queries.md) |
