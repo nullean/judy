@@ -23,5 +23,8 @@ The model's proposals vary between runs, so stage 2 can fail on a bad draw: run 
 ## Recording
 
 Each stage has a [reel](https://mpdreamz.github.io/reel) script beside it (`bootstrap.reel`, `llm-loop.reel`, `battle-harden.reel`,
-`diagnose.reel`). Run `scenarios/run.sh` first so the work folder exists, then `reel scenarios/01-bootstrap/bootstrap.reel`.
-The script writes `docs/media/NN-name.mp4` and `.gif`. `reel check` validates a script without recording.
+`diagnose.reel`). Run `scenarios/run.sh` first so the work folder exists. The scripts restore the stage's starting state
+themselves, inside `Hide ... Show`. The reel shell does not inherit your environment, so record a copy whose first hidden line
+sources your Turbopuffer settings (`set -a; . /path/to/mise.local.env; set +a`). `Set WaitTimeout 300s` covers the model calls.
+The scripts write `docs/media/NN-name.mp4` and `.gif`; the landing page also uses a `.jpg` poster per video (the last frame,
+`ffmpeg -sseof -1 -i NN.mp4 -frames:v 1 NN.jpg`). `reel check` validates a script without recording.

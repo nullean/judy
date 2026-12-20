@@ -35,6 +35,8 @@ cp "$root/docs/judy-landing.html" "$out/index.html"
 cp "$root/docs/robots.txt" "$out/robots.txt"
 # A custom domain is optional: there is no docs/CNAME until one is chosen.
 if [[ -f "$root/docs/CNAME" ]]; then cp "$root/docs/CNAME" "$out/CNAME"; fi
+# The recorded terminal demos (scenarios/*.reel) are plain files.
+mkdir -p "$out/media" && cp "$root"/docs/media/*.mp4 "$root"/docs/media/*.gif "$root"/docs/media/*.jpg "$out/media/"
 # docs-builder copies images, not fonts; the theme needs these (it ships Inter and JetBrains Mono itself).
 mkdir -p "$out/fonts" && cp "$root"/docs/fonts/*.woff2 "$out/fonts/"
 echo "docs: finished $out (theme appended to ${css#"$out"/}, landing page applied)"
