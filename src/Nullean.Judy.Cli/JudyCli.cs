@@ -2854,13 +2854,14 @@ internal sealed partial class JudyCli(
 				$"{name} on {targetConfig.Name}: {baseline.Data.Scorecard.GetValueOrDefault(name):0.000}; model {chat.Model} saw {failures.Count} of {train.Count} training queries; holdout {held.Count} queries"
 			);
 			output.WriteLine();
-			output.WriteLine($"{"variant",-28} {"train",-22} {"holdout",-22} verdict");
+			var col = Math.Max(28, candidates.Max(c => c.Variant.Name.Length) + 2);
+			output.WriteLine($"{"variant".PadRight(col)} {"train",-22} {"holdout",-22} verdict");
 			foreach (var (variant, file, run) in candidates)
 			{
 				if (run.Data.Errors > 0)
 				{
 					output.WriteLine(
-						$"{variant.Name,-28} failed: {run.Data.Errors} queries errored, first: {run.Data.Items.First(i => i.Error is not null).Error}"
+						$"{variant.Name.PadRight(col)} failed: {run.Data.Errors} queries errored, first: {run.Data.Items.First(i => i.Error is not null).Error}"
 					);
 					continue;
 				}
@@ -2868,15 +2869,20 @@ internal sealed partial class JudyCli(
 				var onTrain = Comparison.Compute(baseline.Data.Only(train), run.Data.Only(train), name);
 				var onHeld = held.Count == 0 ? null : Comparison.Compute(baseline.Data.Only(held), run.Data.Only(held), name);
 				var verdict = Verdict(onTrain, onHeld);
-				output.WriteLine($"{variant.Name,-28} {Describe(onTrain),-22} {(onHeld is null ? "-" : Describe(onHeld)),-22} {verdict}");
-				output.WriteLine($"{"",-28} {variant.Rationale}");
-				output.WriteLine($"{"",-28} {Relative(file)}");
+				output.WriteLine($"{variant.Name.PadRight(col)} {Describe(onTrain),-22} {(onHeld is null ? "-" : Describe(onHeld)),-22} {verdict}");
+				foreach (var line in Wrap(variant.Rationale, col + 1, col + 1))
+					output.WriteLine(line);
+				output.WriteLine($"{"".PadRight(col)} {Relative(file)}");
+				output.WriteLine();
 			}
 
 			output.WriteLine();
-			output.WriteLine(
-				"Nothing was changed in your configuration. To adopt a variant, copy its file over the target's template and confirm with: judy compare <results> <results>."
-			);
+			foreach (var line in Wrap(
+				"Nothing was changed in your configuration. To adopt a variant, copy its file over the target's template and confirm with: judy compare <results> <results>.",
+				0,
+				0
+			))
+				output.WriteLine(line);
 			Next(
 				"a variant is a proposal. Make the change in the code that builds the request, then judy compare the baseline with the new run on every set, not only this one."
 			);
@@ -3265,7 +3271,49 @@ internal sealed partial class JudyCli(
 	}
 
 	/// <summary>Prints one line that says what to run after this command and why.</summary>
-	private void Next(string text) => output.WriteLine("next: " + text);
+	private void Next(string text)
+	{
+		var local = text.Replace(
+			Directory.GetCurrentDirectory().TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
+			"",
+			StringComparison.Ordinal
+		);
+		output.WriteLine("next: " + local);
+	}
+
+	/// <summary>Wraps text at the terminal width (100 columns when output is redirected): the first line is indented by
+	/// <paramref name="first"/> columns and the rest by <paramref name="indent"/>. A word longer than a line stays whole.</summary>
+	private static List<string> Wrap(string text, int first, int indent)
+	{
+		var width = 100;
+		try
+		{
+			if (!Console.IsOutputRedirected && Console.WindowWidth > 40)
+				width = Console.WindowWidth - 1;
+		}
+		catch (IOException) { }
+
+		var lines = new List<string>();
+		var line = new StringBuilder();
+		var pad = first;
+		foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+		{
+			if (line.Length > 0 && pad + line.Length + 1 + word.Length > width)
+			{
+				lines.Add(new string(' ', pad) + line);
+				line.Clear();
+				pad = indent;
+			}
+
+			if (line.Length > 0)
+				line.Append(' ');
+			line.Append(word);
+		}
+
+		if (line.Length > 0)
+			lines.Add(new string(' ', pad) + line);
+		return lines;
+	}
 
 	private static string ConfigArgument(string? configPath) => configPath is null ? "" : " --config " + ShellWords.Quote(configPath);
 

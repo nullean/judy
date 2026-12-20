@@ -209,4 +209,16 @@ public class PlainWordsTests
 			Directory.Delete(dir, true);
 		}
 	}
+
+	[Test]
+	public void The_text_report_lists_a_change_that_rounds_to_zero_in_neither_most_list()
+	{
+		var baseline = Data("old", [0.5, 0.5, 0.5, 0.5]);
+		var candidate = Data("new", [0.5002, 0.4998, 0.9, 0.1]);
+
+		var text = ReportWriter.Text(Comparison.Compute(baseline, candidate, "ndcg@10"));
+
+		text.Should().Contain("most improved").And.Contain("+0.400").And.Contain("most regressed").And.Contain("-0.400");
+		text.Should().NotContain("query 0").And.NotContain("query 1");
+	}
 }
