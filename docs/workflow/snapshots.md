@@ -52,6 +52,15 @@ case you have before you accept it.
 To accept, run `judy run` again and commit the new file in the same pull request as the change. The review then shows
 the request and its effect together.
 
+## Expect a little drift between runs
+
+A search engine does not always return the same order for pages that tie on score. Two runs of an unchanged request can then
+differ by a few thousandths of ndcg@10. Turbopuffer showed this on the WANDS set: a compare against a snapshot taken seconds earlier
+reported "8 better, 4 worse" with a mean change of +0.000.
+
+Set `--max-regression` above that noise, for example `0.01`, and never to `0`. Read the `p` value as well: a large `p` means the
+difference is not distinguishable from noise. Retake the snapshot with `judy run` when you accept a change on purpose.
+
 ## Why not only a gate
 
 A [gate](ci.md) protects an absolute level. A snapshot protects against going backwards from where you are, so it needs no
