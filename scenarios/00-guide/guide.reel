@@ -1,0 +1,28 @@
+Screen terminal
+Output //docs/media/00-guide.mp4
+Output //docs/media/00-guide.gif
+Set Columns 100
+Set Rows 28
+Set FontSize 18
+Set Title "judy — zsh"
+Set WaitTimeout 30s
+Set KeyBadges off
+# The hero: judy guide at step 2, searching as you type. Run scenarios/run.sh first so the work folder exists.
+Hide
+Type@0ms "cd ${SCENARIO_WORKDIR:-${TMPDIR:-/tmp}/judy-scenarios}; rm -rf ../judy-demo; cp -R . ../judy-demo; cd ../judy-demo; rm -f search.*; cp queries/lexical.starter.json queries/lexical.json; clear"
+Key return
+Wait exit
+Show
+Type "judy guide"
+Key return
+Wait /Query ›/
+Sleep 1s
+Type "b"
+Sleep 2s
+Key escape
+Wait /Query ›/
+Sleep 1s
+Type "patio um"
+Sleep 4s
+Key ctrl+c
+Sleep 1s

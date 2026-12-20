@@ -7,7 +7,7 @@ Set Columns 100
 Set Rows 26
 Set FontSize 18
 Set Title "judy — zsh"
-Set WaitTimeout 300s
+Set WaitTimeout 120s
 Set KeyBadges off
 
 Hide
@@ -15,15 +15,12 @@ Type@0ms "cd ${SCENARIO_WORKDIR:-${TMPDIR:-/tmp}/judy-scenarios}; cp queries/lex
 Key return
 Wait exit
 Show
-Say "The snapshot is a file in the repository. The request on this branch passes against it."
 Type "judy compare search.lexical.results.yaml lexical --set search.judgements.yaml --max-regression 0.01 --no-explain | head -4; echo exit=${pipestatus[1]}"
 Key return
 Wait exit
-Say "Now break the request on purpose: put the old starter request back."
 Type "cp queries/lexical.starter.json queries/lexical.json"
 Key return
 Wait exit
-Say "The same compare fails, and a failing compare exits with code 1."
 Type "judy compare search.lexical.results.yaml lexical --set search.judgements.yaml --max-regression 0.01 --no-explain | head -4; echo exit=${pipestatus[1]}"
 Key return
 Wait exit

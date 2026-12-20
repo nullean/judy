@@ -87,7 +87,7 @@
   .footer-links { display: inline-flex; gap: 16px; align-items: center; }
 
   .hero { padding: 96px 0 72px; }
-  .hero .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 56px; align-items: center; }
+  .hero .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 56px; align-items: start; }
   .kicker { color: var(--accent); font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }
   h1 {
     font-family: var(--display);
@@ -241,6 +241,62 @@
   .more-backends { margin-top: 12px; font-size: 12.5px; color: var(--dim); }
   .demo { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #111a22; }
   .demo video, .demo img { display: block; width: 100%; height: auto; }
+
+  /* Works-with tiles in the hero */
+  .tagline { color: var(--muted); max-width: 34em; margin: 0 0 18px; font-size: 15.5px; }
+  .works { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 22px; }
+  .works-label { flex: 0 0 100%; color: var(--dim); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: -2px; }
+  .works .tile { display: inline-flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px;
+                 background: var(--bg2); color: var(--text); font-weight: 600; font-size: 14px; }
+  .works .tile img { display: block; height: 26px; width: auto; }
+  .works .tile.more { border-style: dashed; color: var(--dim); font-weight: 500; }
+  .hero-demo figcaption { padding: 10px 14px; font-size: 12.5px; color: var(--dim); background: var(--bg2); border-top: 1px solid var(--line-soft); }
+
+  /* Install picker: the direct download row has no logo, so it is a plain two-line block */
+  .get-row.dl { display: block; }
+  .get-row.dl .how { display: block; margin-bottom: 4px; }
+  .get-row.dl .dl-link { display: inline-block; }
+
+  /* The lifecycle loop. Five steps take turns; each shows the real output of that step. */
+  .loop { display: grid; grid-template-columns: minmax(0, 15.5rem) minmax(0, 1fr); gap: 28px; margin: 30px 0 26px; align-items: stretch; }
+  .loop-steps { list-style: none; margin: 0; padding: 0; position: relative; display: flex; flex-direction: column; gap: 4px; }
+  .loop-steps::before { content: ""; position: absolute; left: 13px; top: 18px; bottom: 18px; border-left: 1px solid var(--line); }
+  .loop-steps li { position: relative; display: grid; grid-template-columns: 27px 1fr; gap: 10px; align-items: center; padding: 10px 8px 10px 0;
+                   color: var(--dim); animation: stepOn 25s infinite; }
+  .loop-steps .n { position: relative; z-index: 1; width: 27px; height: 27px; border-radius: 50%; display: grid; place-items: center;
+                   background: var(--bg); border: 1px solid var(--line); font-size: 12px; animation: dotOn 25s infinite; animation-delay: inherit; }
+  .loop-steps b { display: block; font-weight: 500; font-size: 14px; color: inherit; }
+  .loop-steps small { display: block; font-size: 11.5px; color: var(--dim); }
+  .loop-steps li:nth-child(1), .loop-steps li:nth-child(1) .n { animation-delay: 0s; }
+  .loop-steps li:nth-child(2), .loop-steps li:nth-child(2) .n { animation-delay: 5s; }
+  .loop-steps li:nth-child(3), .loop-steps li:nth-child(3) .n { animation-delay: 10s; }
+  .loop-steps li:nth-child(4), .loop-steps li:nth-child(4) .n { animation-delay: 15s; }
+  .loop-steps li:nth-child(5), .loop-steps li:nth-child(5) .n { animation-delay: 20s; }
+  @keyframes stepOn { 0%, 19% { color: var(--text); } 20%, 100% { color: var(--dim); } }
+  @keyframes dotOn { 0%, 19% { border-color: var(--accent); color: var(--accent); background: #1b1710; } 20%, 100% { border-color: var(--line); color: var(--dim); background: var(--bg); } }
+  .loop-stage { position: relative; min-height: 14.5rem; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); overflow: hidden; }
+  .loop-stage .pane { position: absolute; inset: 0; padding: 18px 20px; opacity: 0; transform: translateY(6px); animation: paneOn 25s infinite; }
+  .loop-stage .pane:nth-child(1) { animation-delay: 0s; }
+  .loop-stage .pane:nth-child(2) { animation-delay: 5s; }
+  .loop-stage .pane:nth-child(3) { animation-delay: 10s; }
+  .loop-stage .pane:nth-child(4) { animation-delay: 15s; }
+  .loop-stage .pane:nth-child(5) { animation-delay: 20s; }
+  @keyframes paneOn { 0% { opacity: 0; transform: translateY(6px); } 2%, 19% { opacity: 1; transform: none; } 21%, 100% { opacity: 0; transform: none; } }
+  .loop-stage h3 { font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .loop-stage pre { margin: 0; padding: 0; font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); background: none; border: 0; }
+  .loop-stage p { color: var(--muted); font-size: 13px; margin: 12px 0 0; }
+  .loop-stage .svc { display: flex; align-items: center; gap: 14px; margin: 12px 0 0; flex-wrap: wrap; }
+  .loop-stage .svc span { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+  .loop-stage .svc img { height: 20px; width: auto; }
+  .loop-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: 0 50%; animation: bar 5s linear infinite; }
+  @keyframes bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @media (max-width: 860px) { .loop { grid-template-columns: 1fr; } .loop-steps { flex-direction: row; flex-wrap: wrap; } .loop-steps::before { display: none; }
+                              .loop-steps small { display: none; } .loop-stage { min-height: 19rem; } }
+  @media (prefers-reduced-motion: reduce) {
+    .loop-steps li, .loop-steps .n, .loop-bar { animation: none; color: var(--text); }
+    .loop-stage { min-height: 0; display: grid; gap: 1px; background: var(--line); }
+    .loop-stage .pane { position: static; opacity: 1; transform: none; animation: none; background: var(--bg2); }
+  }
   .stage-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 40px; align-items: start; }
   .stage-grid .num { color: var(--accent); font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; }
   .stage-grid h2 { margin: 6px 0 12px; }
@@ -300,12 +356,12 @@
     <div>
       <div class="kicker">For Elasticsearch and Turbopuffer · from nothing to CI</div>
       <h1>Measure, judge and improve your <em>search</em></h1>
-      <div class="board" role="img" aria-label="Works with Elasticsearch and Turbopuffer">
-        <span class="label">works with</span>
-        <span class="flapbox" aria-hidden="true">
-          <span class="flap a"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5h18v3H3zM3 10.5h18v3H3zM3 16h18v3H3z"/></svg>Elasticsearch</span>
-          <span class="flap b"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l9 5v10l-9 5-9-5V7zm0 4L7 9v6l5 3 5-3V9z"/></svg>Turbopuffer</span>
-        </span>
+      <p class="tagline">judy is a command line tool. It helps you write, diagnose, improve and gate the relevance of your search, based on what matters to you.</p>
+      <div class="works" aria-label="Works with Elasticsearch, Turbopuffer and more">
+        <span class="works-label">Works with</span>
+        <span class="tile"><img src="images/brand/backends/elasticsearch.svg" alt="" width="34" height="34"><span>Elasticsearch</span></span>
+        <span class="tile"><img src="images/brand/backends/turbopuffer.svg" alt="" width="52" height="32"><span>Turbopuffer</span></span>
+        <span class="tile more"><span>More coming</span></span>
       </div>
       <p class="lead">
         judy scores your search against queries that people have rated. It asks an LLM to rate the results nobody has rated.
@@ -349,27 +405,9 @@ sudo dnf install ./judy-*.x86_64.rpm</pre></div>
     </div>
     </div>
     <div>
-    <div class="panel" aria-label="judy guide, starting from nothing" id="demo">
-      <div class="panel-bar">● ● ●<span>judy guide · no judy.yaml yet</span></div>
-<pre><span class="t-dim">$</span> judy guide
-
-<span class="t-hi">judy guide</span>
-This guide helps you check and improve your search. It asks a few
-questions and does one step at a time. You can stop at any point
-and run it again later.
-
-<span class="t-hi">Step 1: set up</span> <span class="t-dim">(no judy.yaml yet)</span>
-Which search engine do you use?
-  <span class="t-add">1) Elasticsearch</span>  An index, alias or data stream on a cluster.
-  2) Turbopuffer     A namespace. judy reads its schema and writes
-                     BM25, semantic and hybrid requests.
-
-What I need first
-  A cluster to reach, and the index to search.
-  I keep only the names of environment variables in
-  judy.yaml, never their values.</pre>
-    </div>
-    <p class="more-backends">More backends to come.</p>
+    <figure class="demo hero-demo" id="demo"><video autoplay muted loop playsinline preload="metadata" poster="media/00-guide.jpg" aria-label="judy guide searching an index as you type">
+      <source src="media/00-guide.mp4" type="video/mp4"><img src="media/00-guide.gif" alt="judy guide searching an index as you type" loading="lazy"></video>
+      <figcaption>judy guide, step 2: type a search and the results follow. You pick a page and say why it is right or wrong.</figcaption></figure>
     </div>
   </div>
 </section>
@@ -382,7 +420,7 @@ What I need first
       <p><code>judy guide</code> reads your index and writes a starter request. You write the queries people type and the pages they expect.</p>
       <p><code>judy judge</code> has an LLM judge grade the results, so you do not rate every page. The first score shows where the starter request misses.</p>
     </div>
-      <figure class="demo"><video autoplay muted loop playsinline preload="metadata" poster="media/01-bootstrap.jpg" aria-label="judy judge and judy run on the starter request, ndcg@10 0.213"><source src="media/01-bootstrap.mp4" type="video/mp4"><img src="media/01-bootstrap.gif" alt="judy judge and judy run on the starter request, ndcg@10 0.213" loading="lazy"></video></figure>
+      <figure class="demo"><video autoplay muted loop playsinline preload="metadata" poster="media/01-bootstrap.jpg" aria-label="judy guide reads the folder, reports what it found and has the LLM judge rate the unrated pages"><source src="media/01-bootstrap.mp4" type="video/mp4"><img src="media/01-bootstrap.gif" alt="judy guide reads the folder, reports what it found and has the LLM judge rate the unrated pages" loading="lazy"></video></figure>
   </div>
 </section>
 <section class="band" id="llm-loop">
@@ -419,6 +457,60 @@ What I need first
   </div>
 </section>
 
+<section class="band" id="lifecycle">
+  <div class="wrap">
+    <div class="num" style="color:var(--accent);font-size:12.5px;letter-spacing:.08em;text-transform:uppercase">Through the whole lifecycle</div>
+    <h2>judy stays with you from the first query to the last release</h2>
+    <p class="sub">
+      Not just static files. judy talks to your real query service, whether that is an Elasticsearch index or a Turbopuffer namespace,
+      so every number comes from the search you run.
+    </p>
+    <div class="loop" role="group" aria-label="The loop: rate, propose, run, test, decide">
+      <ol class="loop-steps">
+        <li><span class="n">1</span><span><b>Rate</b><small>queries people typed</small></span></li>
+        <li><span class="n">2</span><span><b>Propose</b><small>a model writes requests</small></span></li>
+        <li><span class="n">3</span><span><b>Run</b><small>on your service</small></span></li>
+        <li><span class="n">4</span><span><b>Test</b><small>on queries it never saw</small></span></li>
+        <li><span class="n">5</span><span><b>Decide</b><small>you adopt, or you stop</small></span></li>
+      </ol>
+      <div class="loop-stage">
+        <div class="pane"><h3>1 · Rate</h3>
+<pre>12 queries · 68 pages rated by the LLM judge
+starter request    ndcg@10  <span class="t-bad">0.213</span>
+                   success@1 0.417</pre>
+          <p>People rate some pages. The LLM judge rates the rest, and a human grade always wins.</p></div>
+        <div class="pane"><h3>2 · Propose</h3>
+<pre><span class="t-hi">prefix-title-only</span>
+  Applies last_as_prefix only to product_name, so a typed
+  fragment completes a title word. The other clauses stay exact.</pre>
+          <p>The model sees 8 of the 12 queries. judy keeps 4 back, and each proposal is a file.</p></div>
+        <div class="pane"><h3>3 · Run</h3>
+<pre>{"rank_by": ["product_name", "BM25", "patio um",
+             {"last_as_prefix": true}]}</pre>
+          <div class="svc"><span><img src="images/brand/backends/elasticsearch.svg" alt="">Elasticsearch</span><span><img src="images/brand/backends/turbopuffer.svg" alt="">Turbopuffer</span></div>
+          <p>judy sends every proposal to the service, query by query, and scores what comes back.</p></div>
+        <div class="pane"><h3>4 · Test</h3>
+<pre>variant            train                  holdout
+<span class="t-hi">prefix-title-only</span>  <span class="t-add">+0.473 (7w 0l, p=0.02)</span>   <span class="t-add">+0.160 (2w 0l)</span>   better on both
+prefix-all-max     +0.398 (7w 1l, p=0.04)  +0.274 (3w 1l)   better on both
+class-boost-2      <span class="t-dim">-0.023 (0w 1l, p=1.00)</span>  <span class="t-dim">-0.007 (0w 1l)</span>   no gain</pre>
+          <p>A proposal that helps only the queries the model saw is marked likely overfit.</p></div>
+        <div class="pane"><h3>5 · Decide</h3>
+<pre><span class="t-dim">Nothing was changed in your configuration.</span>
+cp search.lexical.prefix-title-only.json queries/lexical.json
+judy compare search.lexical.results.yaml lexical --max-regression 0.01
+<span class="t-dim">exit 1 when a query got worse</span></pre>
+          <p>Your configuration stays as it is until you copy the file over it. Then the snapshot guards the change.</p></div>
+        <span class="loop-bar" aria-hidden="true"></span>
+      </div>
+    </div>
+    <ul class="facts">
+      <li><strong>New pages get a label first.</strong> A proposal can find a good page nobody rated. The judge rates it before the compare, so the proposal is not marked down for being right.</li>
+      <li><strong>Every step is a command.</strong> Each has an exit code, and most have <code>--format json</code> and <code>--dry-run</code>. A script or an agent can run the loop.</li>
+    </ul>
+    <p class="sub"><a href="llm/diagnose/">Diagnose →</a> · <a href="llm/suggest/">Suggest →</a></p>
+  </div>
+</section>
 <section class="band" id="how">
   <div class="wrap">
     <h2>How it works</h2>
@@ -478,22 +570,6 @@ What I need first
   </div>
 </section>
 
-<section class="band" id="loop">
-  <div class="wrap">
-    <h2>The model proposes. judy decides.</h2>
-    <p class="sub">
-      A model can write a request in seconds. It cannot tell you whether the request is better. judy runs every proposal
-      on your queries and reports the change in score.
-    </p>
-    <ul class="facts" style="margin-top:26px">
-      <li><strong>The model sees only some queries.</strong> judy keeps a share back. A proposal that helps only the queries the model saw is marked <code>likely overfit</code>.</li>
-      <li><strong>New pages get a label first.</strong> A proposal can find a good page nobody rated. judy has the judge rate it before it compares, so the proposal is not marked down for being right.</li>
-      <li><strong>A proposal is a file.</strong> Your configuration stays as it is until you copy the file over it.</li>
-      <li><strong>Every step is a command.</strong> Each has an exit code, and most have <code>--format json</code> and <code>--dry-run</code>. A script or an agent can run the loop.</li>
-    </ul>
-    <p class="sub"><a href="llm/diagnose/">Diagnose →</a> · <a href="llm/suggest/">Suggest →</a></p>
-  </div>
-</section>
 
 <section class="band" id="works">
   <div class="wrap">
