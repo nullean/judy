@@ -1,0 +1,19 @@
+# Stage 2: a model writes the query. Records the real commands in a terminal; the setup is cut with Hide ... Show.
+# Needs the scenarios' work folder, so run `scenarios/run.sh` first. `reel llm-loop.reel` records it.
+Screen terminal
+Output //docs/media/02-llm-loop.mp4
+Output //docs/media/02-llm-loop.gif
+Set Columns 100
+Set Rows 26
+Set FontSize 18
+Set Title "judy — zsh"
+
+Hide
+Type@0ms "cd ${SCENARIO_WORKDIR:-${TMPDIR:-/tmp}/judy-scenarios}; clear"
+Key return
+Wait exit
+Show
+Say "A model proposes requests. judy measures each on queries the model never saw."
+Type "judy suggest search.judgements.yaml --target lexical --variants 3"
+Key return
+Wait exit
