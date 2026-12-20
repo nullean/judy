@@ -7,7 +7,7 @@ Set Columns 100
 Set Rows 26
 Set FontSize 18
 Set Title "judy — zsh"
-Set WaitTimeout 300s
+Set WaitTimeout 120s
 Set KeyBadges off
 
 Hide
@@ -15,7 +15,6 @@ Type@0ms "cd ${SCENARIO_WORKDIR:-${TMPDIR:-/tmp}/judy-scenarios}; cp queries/lex
 Key return
 Wait exit
 Show
-Say "A model proposes requests. judy measures each on queries the model never saw."
 Type "judy suggest search.judgements.yaml --target lexical --variants 4 --max-calls 400"
 Key return
 Speed 8x

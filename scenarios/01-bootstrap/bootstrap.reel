@@ -1,31 +1,25 @@
-# Stage 1: start from nothing. Records the real commands in a terminal; the setup is cut with Hide ... Show.
-# Needs the scenarios' work folder, so run `scenarios/run.sh` first. `reel bootstrap.reel` records it.
 Screen terminal
 Output //docs/media/01-bootstrap.mp4
 Output //docs/media/01-bootstrap.gif
 Set Columns 100
-Set Rows 26
+Set Rows 28
 Set FontSize 18
 Set Title "judy — zsh"
-Set WaitTimeout 300s
+Set WaitTimeout 120s
 Set KeyBadges off
-
+# Stage 1: judy guide reads the folder, says what it found, and has the LLM judge rate the unrated pages.
 Hide
-Type@0ms "cd ${SCENARIO_WORKDIR:-${TMPDIR:-/tmp}/judy-scenarios}; cp queries/lexical.starter.json queries/lexical.json; mv search.llm.yaml search.llm.bak; clear"
+Type@0ms "cd ${SCENARIO_WORKDIR:-${TMPDIR:-/tmp}/judy-scenarios}; rm -rf ../judy-demo; cp -R . ../judy-demo; cd ../judy-demo; rm -f search.llm.yaml search.lexical.*; cp queries/lexical.starter.json queries/lexical.json; clear"
 Key return
 Wait exit
 Show
-Say "The queries people type, with an LLM judge grading what the search returns."
-Type "judy judge search.judgements.yaml --pool --dry-run"
+Type "judy guide"
 Key return
-Wait exit
-Hide
-Type@0ms "mv search.llm.bak search.llm.yaml; clear"
+Wait /\[y\/n\]/
+Sleep 3s
+Type "y"
 Key return
-Wait exit
-Show
-Say "The first score shows where the vanilla request misses."
-Type "judy run search.judgements.yaml --target lexical --no-explain | head -8"
-Key return
-Wait exit
-Sleep 2s
+Wait /Check a sample/
+Sleep 3s
+Key ctrl+c
+Sleep 1s
