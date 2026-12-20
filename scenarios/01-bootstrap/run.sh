@@ -2,6 +2,8 @@
 # Stage 1: start from nothing. A vanilla query, a judged set, a score that says where it misses.
 . "$(dirname "$0")/../lib.sh"
 workspace
+# a re-run starts from the request judy init wrote, not the one stage 2 adopted
+[ -f queries/lexical.starter.json ] && cp queries/lexical.starter.json queries/lexical.json
 rm -f "$SET".* queries/lexical.starter.json queries/lexical.good.json
 say "write the rubrics: the typed query, the page the whole word finds first, and what the person means"
 printf '%s\n' "$PREFIX_QUERIES" | while IFS=: read -r typed meant; do

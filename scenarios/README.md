@@ -19,3 +19,9 @@ mise run scenarios -- 02                  # one stage (and what it needs before 
 The stages share the work folder `$SCENARIO_WORKDIR` (default `$TMPDIR/judy-scenarios`). The namespace is read only; set
 `SCENARIO_NAMESPACE` to use another. A run labels a few hundred documents with the LLM judge, which costs a few cents.
 The model's proposals vary between runs, so stage 2 can fail on a bad draw: run it again before you suspect a bug.
+
+## Recording
+
+Each stage has a [reel](https://mpdreamz.github.io/reel) script beside it (`bootstrap.reel`, `llm-loop.reel`, `battle-harden.reel`,
+`diagnose.reel`). Run `scenarios/run.sh` first so the work folder exists, then `reel scenarios/01-bootstrap/bootstrap.reel`.
+The script writes `docs/media/NN-name.mp4` and `.gif`. `reel check` validates a script without recording.
