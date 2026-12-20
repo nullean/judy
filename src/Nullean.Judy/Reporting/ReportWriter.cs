@@ -297,8 +297,10 @@ public static class ReportWriter
 		sb.Append('\n');
 	}
 
-	private static void Deltas(StringBuilder sb, string title, IReadOnlyList<QueryDelta> list)
+	private static void Deltas(StringBuilder sb, string title, IReadOnlyList<QueryDelta> all)
 	{
+		// a change that rounds to 0.000 is rank-order drift between runs, and a list of them reads as a real change
+		var list = all.Where(d => Math.Abs(d.Delta) >= 0.0005).ToList();
 		if (list.Count == 0)
 			return;
 		sb.Append('\n').Append(title).Append('\n');
