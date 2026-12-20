@@ -245,6 +245,33 @@
   .stage-grid p { color: var(--muted); margin-bottom: 12px; }
   .stage-grid .panel pre { font-size: 11.5px; }
   @media (max-width: 860px) { .stage-grid { grid-template-columns: 1fr; } }
+
+  /* Hero install picker: radios choose the OS, so it works without script. */
+  .get { margin-top: 26px; max-width: 36em; }
+  .get .sr { position: absolute; opacity: 0; pointer-events: none; }
+  .get-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+  .get-tabs .lbl { font-size: 12px; color: var(--muted); margin-right: 4px; }
+  .get-tabs label { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 99px;
+    font-size: 13px; color: var(--muted); cursor: pointer; background: var(--bg2); user-select: none; }
+  .get-tabs label:hover { color: var(--text); }
+  .get-tabs .g { width: 14px; height: 14px; fill: currentColor; }
+  .get-pane { display: none; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  #os-mac:checked ~ .get-tabs label[for=os-mac], #os-linux:checked ~ .get-tabs label[for=os-linux], #os-win:checked ~ .get-tabs label[for=os-win]
+    { border-color: var(--accent); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+  #os-mac:focus-visible ~ .get-tabs label[for=os-mac], #os-linux:focus-visible ~ .get-tabs label[for=os-linux], #os-win:focus-visible ~ .get-tabs label[for=os-win]
+    { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #os-mac:checked ~ .p-mac, #os-linux:checked ~ .p-linux, #os-win:checked ~ .p-win { display: block; }
+  .get-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 12px; }
+  .get-row + .get-row { border-top: 1px solid var(--line-soft); }
+  .get-row .logo { width: 22px; height: 22px; grid-row: 1/3; }
+  .get-row .logo .g { width: 20px; height: 20px; }
+  .get-row .how { font-size: 11px; color: var(--dim); }
+  .get-row pre { grid-column: 2; margin: 0; padding: 0; font-size: 12.5px; line-height: 1.5; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .get-row .copy { grid-column: 3; grid-row: 1/3; display: none; font: 500 11px var(--mono); color: var(--dim); background: none;
+    border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; cursor: pointer; }
+  .js .get-row .copy { display: block; }
+  .get-row .copy:hover { color: var(--text); border-color: var(--dim); }
+  .get-row.dl .dl-link { grid-column: 1/4; font-size: 12.5px; color: var(--accent); overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -286,7 +313,38 @@
         <a class="btn primary" href="getting-started/">Get started →</a>
         <a class="btn" href="getting-started/elasticsearch/">Try it on your index</a>
       </div>
-      <p class="status"><code>brew install nullean/tap/judy</code> · <a href="#install">more ways to install</a></p>
+    <div class="get" aria-label="Install judy">
+      <input class="sr" type="radio" name="os" id="os-mac" aria-label="macOS" checked/>
+      <input class="sr" type="radio" name="os" id="os-linux" aria-label="Linux"/>
+      <input class="sr" type="radio" name="os" id="os-win" aria-label="Windows"/>
+      <div class="get-tabs"><span class="lbl">install on</span>
+        <label for="os-mac"><svg class="g"><use href="#i-apple"/></svg>macOS</label>
+        <label for="os-linux"><svg class="g"><use href="#i-linux"/></svg>Linux</label>
+        <label for="os-win"><svg class="g"><use href="#i-windows11"/></svg>Windows</label>
+      </div>
+      <div class="get-pane p-mac">
+      <div class="get-row"><span class="logo t-brew"><svg class="g"><use href="#i-homebrew"/></svg></span><span class="how">Homebrew · macOS, Linux</span><button class="copy" type="button" data-copy="brew install nullean/tap/judy" aria-label="Copy the Homebrew command">copy</button><pre>brew install nullean/tap/judy</pre></div>
+      <div class="get-row"><span class="logo t-npm"><svg class="g"><use href="#i-npm"/></svg></span><span class="how">npm · any OS</span><button class="copy" type="button" data-copy="npm install -g @nullean/judy" aria-label="Copy the npm command">copy</button><pre>npm install -g @nullean/judy</pre></div>
+      <div class="get-row"><span class="logo t-net"><svg class="g"><use href="#i-dotnet"/></svg></span><span class="how">.NET tool · any OS</span><button class="copy" type="button" data-copy="dotnet tool install -g Nullean.Judy.Cli" aria-label="Copy the .NET tool command">copy</button><pre>dotnet tool install -g Nullean.Judy.Cli</pre></div>
+      <div class="get-row dl"><span class="how">Direct download · macOS arm64</span><a class="dl-link" data-os="mac" href="https://github.com/nullean/judy/releases/latest">Download from GitHub releases →</a></div>
+      </div>
+      <div class="get-pane p-linux">
+      <div class="get-row"><span class="logo t-brew"><svg class="g"><use href="#i-homebrew"/></svg></span><span class="how">Homebrew · macOS, Linux</span><button class="copy" type="button" data-copy="brew install nullean/tap/judy" aria-label="Copy the Homebrew command">copy</button><pre>brew install nullean/tap/judy</pre></div>
+      <div class="get-row"><span class="logo t-deb"><svg class="g"><use href="#i-debian"/></svg></span><span class="how">Debian and Ubuntu · amd64, arm64</span><button class="copy" type="button" data-copy="gh release download -R nullean/judy -p &#39;judy_*_amd64.deb&#39;&#10;sudo apt install ./judy_*_amd64.deb" aria-label="Copy the Debian and Ubuntu command">copy</button><pre>gh release download -R nullean/judy -p 'judy_*_amd64.deb'
+sudo apt install ./judy_*_amd64.deb</pre></div>
+      <div class="get-row"><span class="logo t-rpm"><svg class="g"><use href="#i-fedora"/></svg></span><span class="how">Fedora and RHEL · x86_64, aarch64</span><button class="copy" type="button" data-copy="gh release download -R nullean/judy -p &#39;judy-*.x86_64.rpm&#39;&#10;sudo dnf install ./judy-*.x86_64.rpm" aria-label="Copy the Fedora and RHEL command">copy</button><pre>gh release download -R nullean/judy -p 'judy-*.x86_64.rpm'
+sudo dnf install ./judy-*.x86_64.rpm</pre></div>
+      <div class="get-row"><span class="logo t-npm"><svg class="g"><use href="#i-npm"/></svg></span><span class="how">npm · any OS</span><button class="copy" type="button" data-copy="npm install -g @nullean/judy" aria-label="Copy the npm command">copy</button><pre>npm install -g @nullean/judy</pre></div>
+      <div class="get-row"><span class="logo t-net"><svg class="g"><use href="#i-dotnet"/></svg></span><span class="how">.NET tool · any OS</span><button class="copy" type="button" data-copy="dotnet tool install -g Nullean.Judy.Cli" aria-label="Copy the .NET tool command">copy</button><pre>dotnet tool install -g Nullean.Judy.Cli</pre></div>
+      <div class="get-row dl"><span class="how">Direct download · x64, arm64</span><a class="dl-link" data-os="linux" href="https://github.com/nullean/judy/releases/latest">Download from GitHub releases →</a></div>
+      </div>
+      <div class="get-pane p-win">
+      <div class="get-row"><span class="logo t-npm"><svg class="g"><use href="#i-npm"/></svg></span><span class="how">npm · any OS</span><button class="copy" type="button" data-copy="npm install -g @nullean/judy" aria-label="Copy the npm command">copy</button><pre>npm install -g @nullean/judy</pre></div>
+      <div class="get-row"><span class="logo t-net"><svg class="g"><use href="#i-dotnet"/></svg></span><span class="how">.NET tool · any OS</span><button class="copy" type="button" data-copy="dotnet tool install -g Nullean.Judy.Cli" aria-label="Copy the .NET tool command">copy</button><pre>dotnet tool install -g Nullean.Judy.Cli</pre></div>
+      <div class="get-row dl"><span class="how">Direct download · x64, arm64</span><a class="dl-link" data-os="win" href="https://github.com/nullean/judy/releases/latest">Download from GitHub releases →</a></div>
+      </div>
+      <p class="status">One native binary · <a href="#install">all install options</a></p>
+    </div>
     </div>
     <div>
     <div class="panel" aria-label="judy guide, starting from nothing" id="demo">
@@ -585,6 +643,26 @@ judy-wands: 42994 products</span></pre>
   </div>
 </footer>
 
-<script>document.documentElement.classList.add('js');</script>
+<script>
+(function () {
+  var root = document.documentElement; root.classList.add('js');
+  var ua = navigator.userAgent || '', plat = navigator.platform || '';
+  var os = /Win/i.test(plat) ? 'win' : /Mac/i.test(plat) && !/iPhone|iPad/.test(ua) ? 'mac' : /Linux|X11/i.test(plat + ua) ? 'linux' : 'mac';
+  var radio = document.getElementById('os-' + os); if (radio) radio.checked = true;
+  var arm = /arm|aarch64/i.test(ua + plat);
+  document.querySelectorAll('.copy').forEach(function (b) { b.addEventListener('click', function () {
+    navigator.clipboard.writeText(b.dataset.copy).then(function () { var t = b.textContent; b.textContent = 'copied'; setTimeout(function () { b.textContent = t; }, 1200); });
+  }); });
+  // Resolve each download link to the exact file for this CPU. The releases page stays the fallback.
+  var want = { mac: /-osx-arm64\.zip$/, linux: arm ? /-linux-arm64\.tar\.gz$/ : /-linux-x64\.tar\.gz$/, win: arm ? /-win-arm64\.zip$/ : /-win-x64\.zip$/ };
+  fetch('https://api.github.com/repos/nullean/judy/releases/latest').then(function (x) { return x.ok ? x.json() : null; }).then(function (rel) {
+    if (!rel) return;
+    document.querySelectorAll('.dl-link').forEach(function (a) {
+      var f = rel.assets.filter(function (x) { return want[a.dataset.os].test(x.name); })[0];
+      if (f) { a.href = f.browser_download_url; a.textContent = f.name + ' ↓'; }
+    });
+  }).catch(function () {});
+})();
+</script>
 </body>
 </html>
