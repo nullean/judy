@@ -7,6 +7,8 @@ Set Columns 100
 Set Rows 26
 Set FontSize 18
 Set Title "judy — zsh"
+Set WaitTimeout 300s
+Set KeyBadges off
 
 Hide
 Type@0ms "cd ${SCENARIO_WORKDIR:-${TMPDIR:-/tmp}/judy-scenarios}; clear"
@@ -21,3 +23,4 @@ Say "How the engine scored one query."
 Type "judy why search.judgements.yaml --query bookc --target lexical | head -6"
 Key return
 Wait exit
+Sleep 2s

@@ -35,3 +35,6 @@ validation/live/*.requests.jsonl
 validation/synthetic/out/
 validation/semantic/out/
 .silk/
+
+# reel caches
+.reel/

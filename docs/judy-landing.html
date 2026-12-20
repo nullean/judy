@@ -239,6 +239,8 @@
   @keyframes flipB { 0%,42% { transform: rotateX(90deg); opacity: 0; } 50%,92% { transform: rotateX(0); opacity: 1; } 100% { transform: rotateX(90deg); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .flap.a, .flap.b { animation: none; } .flap.b { opacity: 0; } }
   .more-backends { margin-top: 12px; font-size: 12.5px; color: var(--dim); }
+  .demo { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #111a22; }
+  .demo video, .demo img { display: block; width: 100%; height: auto; }
   .stage-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 40px; align-items: start; }
   .stage-grid .num { color: var(--accent); font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; }
   .stage-grid h2 { margin: 6px 0 12px; }
@@ -380,14 +382,7 @@ What I need first
       <p><code>judy guide</code> reads your index and writes a starter request. You write the queries people type and the pages they expect.</p>
       <p><code>judy judge</code> has an LLM judge grade the results, so you do not rate every page. The first score shows where the starter request misses.</p>
     </div>
-      <div class="panel"><div class="panel-bar">● ● ●<span>judy run · vanilla request</span></div>
-<pre><span class="t-dim">$</span> judy judge search.judgements.yaml --pool
-<span class="t-hi">labelled 67 of 67 documents</span> with claude-haiku-5-5
-
-<span class="t-dim">$</span> judy run search.judgements.yaml --target lexical
-all
-  ndcg@10    <span class="t-bad">0.256</span>
-  judged@10  1.000</pre></div>
+      <figure class="demo"><video autoplay muted loop playsinline preload="metadata" poster="media/01-bootstrap.jpg" aria-label="judy judge and judy run on the starter request, ndcg@10 0.213"><source src="media/01-bootstrap.mp4" type="video/mp4"><img src="media/01-bootstrap.gif" alt="judy judge and judy run on the starter request, ndcg@10 0.213" loading="lazy"></video></figure>
   </div>
 </section>
 <section class="band" id="llm-loop">
@@ -398,15 +393,7 @@ all
       <p>A model reads the queries that fail and proposes new requests. judy runs each one and has the judge label the pages it finds that nobody rated.</p>
       <p>Then judy scores every proposal on queries the model never saw. You adopt a proposal only when it wins there.</p>
     </div>
-      <div class="panel"><div class="panel-bar">● ● ●<span>judy suggest · held-out queries</span></div>
-<pre><span class="t-hi">ndcg@10 on lexical: 0.211</span>; holdout 4 queries
-
-variant                   train                    holdout                  verdict
-prefix-all-fields         <span class="t-add">+0.408 (7w 0l, p=0.02)</span>   <span class="t-add">+0.299 (2w 1l)</span>   better on both
-prefix-title-only         <span class="t-add">+0.414 (7w 0l, p=0.02)</span>   <span class="t-add">+0.212 (2w 0l)</span>   better on both
-prefix-all-title-boost-5  <span class="t-add">+0.460 (7w 0l, p=0.02)</span>   <span class="t-add">+0.292 (2w 2l)</span>   better on both
-
-<span class="t-dim">adopted prefix-all-fields:</span> ndcg@10 0.256 -&gt; <span class="t-add">0.583</span></pre></div>
+      <figure class="demo"><video autoplay muted loop playsinline preload="metadata" poster="media/02-llm-loop.jpg" aria-label="judy suggest showing four model-written requests scored on training and held-out queries"><source src="media/02-llm-loop.mp4" type="video/mp4"><img src="media/02-llm-loop.gif" alt="judy suggest showing four model-written requests scored on training and held-out queries" loading="lazy"></video></figure>
   </div>
 </section>
 <section class="band" id="battle-harden">
@@ -417,18 +404,7 @@ prefix-all-title-boost-5  <span class="t-add">+0.460 (7w 0l, p=0.02)</span>   <s
       <p>Commit the results file as a snapshot. Every pull request runs <code>judy compare</code> against it.</p>
       <p>A change that makes search worse exits with code 1. The output names the queries that got worse.</p>
     </div>
-      <div class="panel"><div class="panel-bar">● ● ●<span>judy compare · snapshot vs this branch</span></div>
-<pre><span class="t-dim">$</span> judy compare search.lexical.results.yaml lexical \
-    --set search.judgements.yaml --max-regression 0.01
-ndcg@10: lexical -&gt; lexical over 12 paired queries
-  mean 0.583 -&gt; <span class="t-bad">0.211</span>  (-0.372)
-  1 better, 0 same, <span class="t-bad">11 worse</span>   p = 0.0024
-
-most regressed
-   <span class="t-bad">-0.794</span>  0.794 -&gt; 0.000  ottom
-   <span class="t-bad">-0.755</span>  0.755 -&gt; 0.000  shelv
-   <span class="t-bad">-0.727</span>  0.727 -&gt; 0.000  sectio
-<span class="t-dim">exit 1</span></pre></div>
+      <figure class="demo"><video autoplay muted loop playsinline preload="metadata" poster="media/03-battle-harden.jpg" aria-label="judy compare passing, then exiting 1 after the request is broken"><source src="media/03-battle-harden.mp4" type="video/mp4"><img src="media/03-battle-harden.gif" alt="judy compare passing, then exiting 1 after the request is broken" loading="lazy"></video></figure>
   </div>
 </section>
 <section class="band" id="diagnose">
@@ -439,16 +415,7 @@ most regressed
       <p><code>judy issues</code> groups the real misses by what they share. <code>judy why</code> says how the engine scored one query.</p>
       <p>The answer decides the next step. If the rubric was wrong, fix the rubric. If the request is wrong, go back to the model.</p>
     </div>
-      <div class="panel"><div class="panel-bar">● ● ●<span>judy issues · judy why</span></div>
-<pre>issues: <span class="t-hi">6 real misses in 2 groups</span>, costliest first
-
-1. not retrieved (matching), one word: 5 queries
-     e.g. "bookc"  "sectio"  "ottom"
-
-<span class="t-dim">$</span> judy why search.judgements.yaml --query bookc
-wanted:  33618: <span class="t-bad">scores zero in every clause</span> (no BM25
-         term matches it), so Turbopuffer does not return it
-against: the search returned no hits</pre></div>
+      <figure class="demo"><video autoplay muted loop playsinline preload="metadata" poster="media/04-diagnose.jpg" aria-label="judy issues and judy why on a query that misses"><source src="media/04-diagnose.mp4" type="video/mp4"><img src="media/04-diagnose.gif" alt="judy issues and judy why on a query that misses" loading="lazy"></video></figure>
   </div>
 </section>
 
@@ -663,6 +630,20 @@ judy-wands: 42994 products</span></pre>
     });
   }).catch(function () {});
 })();
+
+  // Recorded demos: play them unless the visitor asks for less motion, then show a still with controls.
+  (function () {
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.querySelectorAll('.demo video').forEach(function (v) {
+      if (reduce) { v.removeAttribute('autoplay'); v.pause(); v.controls = true; v.loop = false; }
+    });
+    if (!reduce && 'IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (es) {
+        es.forEach(function (e) { if (e.isIntersecting) { e.target.play().catch(function () {}); } else { e.target.pause(); } });
+      }, { threshold: 0.35 });
+      document.querySelectorAll('.demo video').forEach(function (v) { io.observe(v); });
+    }
+  })();
 </script>
 </body>
 </html>

@@ -7,9 +7,11 @@ Set Columns 100
 Set Rows 26
 Set FontSize 18
 Set Title "judy — zsh"
+Set WaitTimeout 300s
+Set KeyBadges off
 
 Hide
-Type@0ms "cd ${SCENARIO_WORKDIR:-${TMPDIR:-/tmp}/judy-scenarios}; clear"
+Type@0ms "cd ${SCENARIO_WORKDIR:-${TMPDIR:-/tmp}/judy-scenarios}; cp queries/lexical.starter.json queries/lexical.json; mv search.llm.yaml search.llm.bak; clear"
 Key return
 Wait exit
 Show
@@ -17,7 +19,13 @@ Say "The queries people type, with an LLM judge grading what the search returns.
 Type "judy judge search.judgements.yaml --pool --dry-run"
 Key return
 Wait exit
+Hide
+Type@0ms "mv search.llm.bak search.llm.yaml; clear"
+Key return
+Wait exit
+Show
 Say "The first score shows where the vanilla request misses."
 Type "judy run search.judgements.yaml --target lexical --no-explain | head -8"
 Key return
 Wait exit
+Sleep 2s
